@@ -18,6 +18,7 @@ namespace StarCompanion.Features.Companion {
         private bool _animationDirty;
         private string _desiredClip = "Idle";
         private float _resumeIdleAt;
+        private float _requestedActionDuration;
         private string _runningClip = "";
         private string _activeBool = "";
         private bool _playingPlayable;
@@ -42,13 +43,16 @@ namespace StarCompanion.Features.Companion {
             _desiredClip = "Idle";
             _runningClip = "";
             _resumeIdleAt = 0f;
+            _requestedActionDuration = 0f;
             ReleasePreview();
         }
 
         private void RequestAnimation(string clip, float seconds) {
             if (_skin == null) return;
             _desiredClip = clip;
-            _resumeIdleAt = seconds > 0f ? Realtime() + seconds : 0f;
+            // 从实际播放开始计时，避免首次加载动画资源时把动作时长耗尽。
+            _resumeIdleAt = 0f;
+            _requestedActionDuration = seconds;
             _animationDirty = true;
             UpdateAnimation(Realtime());
         }
@@ -60,11 +64,14 @@ namespace StarCompanion.Features.Companion {
             }
             if (_resumeIdleAt > 0f && now >= _resumeIdleAt) {
                 _resumeIdleAt = 0f;
+                _requestedActionDuration = 0f;
                 _desiredClip = "Idle";
                 _animationDirty = true;
             }
             if (_animationLoading) return;
             if (_previewAnimator == null) {
+                if (!_animationDirty) return;
+                _animationDirty = false;
                 // 对局动作来自角色动画控制器，不能继续调用只载入 Walk/Idle
                 // 等单独预览片段的 ExternalAssetManager.PlayAnimationInUI。
                 _animationLoading = true;
@@ -84,7 +91,10 @@ namespace StarCompanion.Features.Companion {
                 if (_desiredClip != "Idle") Tip("当前角色没有“" + _desiredClip + "”动作，已恢复待机。");
                 _desiredClip = "Idle";
                 _resumeIdleAt = 0f;
+                _requestedActionDuration = 0f;
                 TryPlayControllerAction("Idle");
+            } else if (_desiredClip != "Idle" && _requestedActionDuration > 0f) {
+                _resumeIdleAt = now + _requestedActionDuration;
             }
         }
 
