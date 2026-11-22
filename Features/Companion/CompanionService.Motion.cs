@@ -109,6 +109,8 @@ namespace StarCompanion.Features.Companion {
                     _desiredClip = "Idle";
                     return;
                 }
+                // 入场台词与角色动画资源独立：缺少 Show 动画时仍可播放合法入场语音。
+                if (_desiredClip == "Show") RequestActionVoice("Show");
                 Tip("当前角色暂不支持“" + _desiredClip + "”动作。");
                 RestoreControllerPose();
                 _desiredClip = "Idle";

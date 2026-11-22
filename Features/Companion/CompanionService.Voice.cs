@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using CesiumLoader.SDK.Logging;
 using Cysharp.Threading.Tasks;
 using FairyGUI;
+using UnityEngine;
 using UI;
 using Tools;
 
@@ -140,8 +141,14 @@ namespace StarCompanion.Features.Companion {
             _voicePendingEvent = 0;
             if (eventId == 0 || !_voiceEnabled || _home == null) return;
             try {
-                _voicePlayingId = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(
-                    eventId, Stage.inst.gameObject);
+                // 多桌宠不能共用 Stage 的同一个 Wwise GameObject：按角色实例播放，
+                // 避免同一对象的声音实例限制使后进入首页的角色没有台词。
+                GameObject target = _previewObject ?? _walkPreviewObject ?? Stage.inst.gameObject;
+                uint id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(eventId, target);
+                if (id == 0u && target != Stage.inst.gameObject)
+                    id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(
+                        eventId, Stage.inst.gameObject);
+                _voicePlayingId = id;
             } catch (Exception ex) { WarnVoiceOnce("播放角色语音失败：" + ex.Message); }
         }
 
