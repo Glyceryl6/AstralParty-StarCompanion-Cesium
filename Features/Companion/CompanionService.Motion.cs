@@ -21,7 +21,8 @@ namespace StarCompanion.Features.Companion {
         private float _requestedActionDuration;
         private string _runningClip = "";
         private string _activeBool = "";
-        private bool _playingPlayable;
+        private int _baseStateHash;
+        private bool _directState;
         private CharacterAnimator? _previewAnimator;
         private GameObject? _previewObject;
         private bool _hasPrefabHandle;
@@ -44,13 +45,23 @@ namespace StarCompanion.Features.Companion {
             _runningClip = "";
             _resumeIdleAt = 0f;
             _requestedActionDuration = 0f;
+            _baseStateHash = 0;
+            _directState = false;
+            _spriteFitted = false;
+            ReleaseWalkPreview();
             ReleasePreview();
         }
 
         private void RequestAnimation(string clip, float seconds) {
             if (_skin == null) return;
+            if (_walkActive) FinishWalkPreview();
+            // 旧版能加载的独立 Walk 仍保留，控制器尚未就绪时也可直接播放。
+            if (clip == "Walk" && _previewAnimator == null && StartWalkPreview(seconds)) {
+                _desiredClip = "Idle";
+                _animationDirty = false;
+                return;
+            }
             _desiredClip = clip;
-            // 从实际播放开始计时，避免首次加载动画资源时把动作时长耗尽。
             _resumeIdleAt = 0f;
             _requestedActionDuration = seconds;
             _animationDirty = true;
@@ -58,6 +69,7 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void UpdateAnimation(float now) {
+            UpdateWalkPreview(now);
             if (_hero == null || _skin == null || _animation == null || _animation.isDisposed) {
                 if (_hero == null && _host != null) PopulateInitialHero();
                 return;
@@ -66,36 +78,52 @@ namespace StarCompanion.Features.Companion {
                 _resumeIdleAt = 0f;
                 _requestedActionDuration = 0f;
                 _desiredClip = "Idle";
-                _animationDirty = true;
+                RestoreControllerPose();
+                _animationDirty = false;
             }
             if (_animationLoading) return;
             if (_previewAnimator == null) {
                 if (!_animationDirty) return;
                 _animationDirty = false;
-                // 对局动作来自角色动画控制器，不能继续调用只载入 Walk/Idle
-                // 等单独预览片段的 ExternalAssetManager.PlayAnimationInUI。
                 _animationLoading = true;
                 InitializePreviewAsync(_animGeneration, _animation, _skin).Forget();
                 return;
             }
             if (!_animationDirty) return;
             _animationDirty = false;
-            if (_desiredClip == "Idle" && _playingPlayable) {
-                // Playable 独立片段播放过后重新挂上 AnimatorController，保证真正恢复待机。
-                ReleasePreview();
-                _animationDirty = true;
-                UpdateAnimation(now);
+            if (_desiredClip == "Idle") {
+                RestoreControllerPose();
                 return;
             }
             if (!TryPlayControllerAction(_desiredClip)) {
-                if (_desiredClip != "Idle") Tip("当前角色没有“" + _desiredClip + "”动作，已恢复待机。");
+                if (_desiredClip == "Walk" && StartWalkPreview(_requestedActionDuration)) {
+                    _desiredClip = "Idle";
+                    return;
+                }
+                Tip("当前角色暂不支持“" + _desiredClip + "”动作。");
+                RestoreControllerPose();
                 _desiredClip = "Idle";
                 _resumeIdleAt = 0f;
-                _requestedActionDuration = 0f;
-                TryPlayControllerAction("Idle");
-            } else if (_desiredClip != "Idle" && _requestedActionDuration > 0f) {
-                _resumeIdleAt = now + _requestedActionDuration;
+                return;
             }
+            if (_requestedActionDuration > 0f && _previewAnimator?.animator != null)
+                _resumeIdleAt = now + CompanionUnityCalls.Duration(
+                    _previewAnimator.animator, _runningClip, _requestedActionDuration);
+        }
+
+        private void RestoreControllerPose() {
+            CharacterAnimator? character = _previewAnimator;
+            if (character?.animator == null) return;
+            Animator animator = character.animator;
+            if (!string.IsNullOrEmpty(_activeBool)) {
+                SetBoolIfPresent(animator, _activeBool, false);
+                _activeBool = "";
+            }
+            // 不再 Rebind、销毁或重新加载角色；跨状态平滑回到进入动作前的原生待机。
+            if (_baseStateHash != 0 && (_directState || _runningClip != "Idle"))
+                CompanionUnityCalls.CrossFade(animator, _baseStateHash, 0.16f);
+            _directState = false;
+            _runningClip = "Idle";
         }
 
         private async UniTaskVoid InitializePreviewAsync(int generation, GGraph graph,
@@ -136,6 +164,9 @@ namespace StarCompanion.Features.Companion {
                 else graph.SetNativeObject(new GoWrapper(created));
                 graph.displayObject.scale = Vector2.one * 10f;
                 graph.visible = true;
+                _baseStateHash = CompanionUnityCalls.CurrentState(character.animator);
+                if (_baseStateHash == 0) _baseStateHash = CompanionUnityCalls.FindState(character.animator, "Idle");
+                _directState = false;
                 _previewAnimator = character;
                 _previewObject = created;
                 _prefabHandle = prefabHandle;
@@ -147,6 +178,7 @@ namespace StarCompanion.Features.Companion {
                 created = null;
                 if (_fallbackImage != null && !_fallbackImage.isDisposed)
                     _fallbackImage.visible = false;
+                if (_walkActive) graph.alpha = 0f;
                 _animationDirty = true;
             } catch (Exception ex) {
                 if (generation == _animGeneration) {
@@ -169,20 +201,15 @@ namespace StarCompanion.Features.Companion {
 
         private bool TryPlayControllerAction(string clip) {
             CharacterAnimator? character = _previewAnimator;
-            if (character == null || character.animator == null) return false;
+            if (character?.animator == null) return false;
             Animator animator = character.animator;
-            if (clip == "Idle") {
-                // 默认状态交由原版 Animator 状态机恢复，不查找不存在的 Idle 地址资源。
-                _activeBool = "";
-                if (!CompanionUnityCalls.Rebind(animator)) return false;
-                _runningClip = "Idle";
-                return true;
-            }
+            if (clip == "Idle") { RestoreControllerPose(); return true; }
             if (!string.IsNullOrEmpty(_activeBool)) {
                 SetBoolIfPresent(animator, _activeBool, false);
                 _activeBool = "";
             }
-            // 移动与死亡是 Animator 的布尔状态，其余多为触发器。
+            _directState = false;
+            // 对局中 Walk/Die/Hospitalized/Sleep 是保持型状态；完成时释放布尔量。
             if (clip == "Walk" || clip == "Walk-Back" || clip == "Die" ||
                 clip == "Hospitalized" || clip == "Sleep") {
                 if (SetBoolIfPresent(animator, clip, true)) {
@@ -191,18 +218,19 @@ namespace StarCompanion.Features.Companion {
                     return true;
                 }
             }
+            // 攻击、闪避、入场等沿用游戏 CharacterAnimator.TriggerAnime 的触发方式。
             if (TriggerIfPresent(animator, clip)) {
                 _runningClip = clip;
                 return true;
             }
-            // 角色之间存在 Hit_01/Hit_02 等命名差异。
-            if (clip == "Hit" && (TriggerIfPresent(animator, "Hit_01") ||
-                TriggerIfPresent(animator, "Hit_02"))) {
-                _runningClip = clip;
-                return true;
+            if (clip == "Hit") {
+                if (TriggerIfPresent(animator, "Hit_01") || TriggerIfPresent(animator, "Hit_02")) {
+                    _runningClip = "Hit_01";
+                    return true;
+                }
             }
             if (clip == "Cry" && TriggerIfPresent(animator, "Lose")) {
-                _runningClip = clip;
+                _runningClip = "Lose";
                 return true;
             }
             if (clip == "Talent" && SetBoolIfPresent(animator, "Talenting", true)) {
@@ -210,18 +238,16 @@ namespace StarCompanion.Features.Companion {
                 _runningClip = clip;
                 return true;
             }
-            if (CompanionUnityCalls.HasState(animator, clip) &&
-                CompanionUnityCalls.Play(animator, clip)) {
-                _runningClip = clip;
-                return true;
-            }
-            // 有些角色动画以独立 Clip 保存，而不在动画控制器参数中；优先用
-            // 原版 CharacterAnimator 的 Playable 播放，结束后重新建立状态机。
-            foreach (AnimationClip candidate in CompanionUnityCalls.Clips(animator)) {
-                if (candidate != null && string.Equals(CompanionUnityCalls.Name(candidate), clip, StringComparison.OrdinalIgnoreCase)) {
-                    character.PlayAnimationByPlayable(candidate);
-                    _playingPlayable = true;
-                    _runningClip = clip;
+            // 部分控制器把攻击/闪避等直接制作成状态，没有同名触发器。
+            string[] candidates = clip == "Hit" ? new[] { "Hit", "Hit_01", "Hit_02" } :
+                clip == "Cry" ? new[] { "Cry", "Lose" } :
+                clip == "Talent" ? new[] { "Talent", "Talenting" } :
+                new[] { clip };
+            foreach (string candidate in candidates) {
+                int hash = CompanionUnityCalls.FindState(animator, candidate);
+                if (hash != 0 && CompanionUnityCalls.CrossFade(animator, hash, 0.14f)) {
+                    _directState = true;
+                    _runningClip = candidate;
                     return true;
                 }
             }
@@ -247,8 +273,11 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void ReleasePreview() {
+            CharacterAnimator? oldAnimator = _previewAnimator;
             _previewAnimator = null;
-            _playingPlayable = false;
+            _baseStateHash = 0;
+            _directState = false;
+            _spriteFitted = false;
             _activeBool = "";
             GGraph? graph = _animation;
             if (graph != null && !graph.isDisposed) {
@@ -258,6 +287,9 @@ namespace StarCompanion.Features.Companion {
                 } catch (Exception) { /* UI 退出时资源可能先行释放。 */ }
             }
             if (_previewObject != null) {
+                // 与原版角色资源管理器一样，销毁时先解除对动画控制器的引用。
+                if (oldAnimator?.animator != null)
+                    CompanionUnityCalls.ClearController(oldAnimator.animator);
                 CompanionUnityCalls.Destroy(_previewObject);
                 _previewObject = null;
             }
