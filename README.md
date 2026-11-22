@@ -1,6 +1,27 @@
-# 星伴桌宠（StarCompanion）v0.1.4
+# 星伴桌宠（StarCompanion）v0.1.5
 
-适用于《吉星派对》Unity IL2CPP / HybridCLR 游戏的 CesiumLoader Mod。**本包仅包含相对 StarCompanion v0.1.3 的新增与修改源码**，不包含游戏资产、游戏 DLL、SDK DLL 或编译后的 Mod DLL。目标 SDK 版本为 **CesiumLoader 3.8.10**。
+适用于《吉星派对》Unity IL2CPP / HybridCLR 游戏的 CesiumLoader Mod。**本包仅包含相对 StarCompanion v0.1.4 的新增与修改源码**，不包含游戏资产、游戏 DLL、SDK DLL 或编译后的 Mod DLL。目标 SDK 版本为 **CesiumLoader 3.8.10**。
+
+## v0.1.5 修复：右键、菜单显示与语音配置
+
+- **恢复能正常显示的菜单层级**：对比 v0.1.1 与 v0.1.2，v0.1.1 的右键通过 `hit.onRightClick` 触发并将菜单直接附加到 `HomePanel.UIObject`；v0.1.2 起菜单改为 `GRoot.ShowPopup`。本版恢复首页挂载与原生右键释放事件，不再在右键按下阶段抢先弹窗。主菜单、子菜单都属于首页顶层，并用透明全屏点击层实现点击空白关闭（保留横向图片选单及动作列表）。
+- **修复事件层父级不一致**：透明命中层恢复为角色宿主的子组件；精灵可见边界先按首页坐标测量，再换算成宿主局部坐标，防止只命中右下角。菜单弹出与移动仍需在游戏内实测。
+- **修复配置热重载**：补上 `StarCompanionMod.OnConfigChanged`，将运行中更改的 `companion.voiceEnabled` 和 `companion.visible` 应用到当前桌宠，关闭语音时立即停止已有语音和未完成的加载。初始化会打印当前语音状态便于排查。
+- **增加动画自身音效的限时过滤**：在语音关闭时，除阻止 Mod 主动发送的语音外，还尝试读取当前桌宠动画控制器上的 `CharacterAnimationAudio` 音效 ID，使用 CesiumLoader 的 `AudioEvents.BeforeSoundPlay` 在本次动作时段拦截相应的界面音效。过滤器在切换角色、离开首页、关闭 Mod 时移除，不执行全局静音。因游戏动画的某些出场语音可能绕过此入口，无法承诺完全静音。
+
+### 配置文件实际位置
+
+请编辑 **`AstralParty_ModLoader/mods/StarCompanion/config.json`**，而不是 `StarCompanion.json`（那个是 Mod 元数据），也不是加载器根目录的 `doorstop_config.json`。配置键在 JSON **顶层**，名称中包含英文句点，例如：
+
+```json
+{
+  "companion.voiceEnabled": false
+}
+```
+
+如已有配置，只需要修改 `companion.voiceEnabled` 原有的布尔值，不要删除角色、皮肤等其他配置项。SDK 通常每秒检测配置变更并调用 `OnConfigChanged()`；加载时和切换语音时可在 CesiumLoader 日志中看到 `StarCompanion` 记录。`true` 启用、`false` 关闭桌宠动作语音及可识别的动画音效。
+
+**注意**：`CharacterAnimationAudio` 的事件 ID 是配置 ID，某些与其他界面共用。为避免干扰其他声音，过滤只在桌宠本次动作附近短时间生效；未经过 SDK 拦截的直接 Wwise 事件或个别角色的出场音效仍可能播放。若仍听到声音，请提供加载器日志、角色和动作名称以进一步定位。
 
 ## v0.1.4 更新
 
@@ -54,7 +75,7 @@
 | `companion.positionY` | `-1` | 兼容旧版的纵向比例（0–10000） |
 | `companion.positionVisualX` | `-1` | 新版立绘可见范围横向比例（0–10000），`-1` = 尚未拖动 |
 | `companion.positionVisualY` | `-1` | 新版立绘可见范围纵向比例（0–10000），`-1` = 尚未拖动 |
-| `companion.voiceEnabled` | `true` | 是否为入场、动作播放角色对应的原生语音 |
+| `companion.voiceEnabled` | `true` | 是否播放桌宠主动语音，关闭时还尝试过滤本次动作内可识别的原生音效 |
 
 如果旧版本保存的位置仍不理想，可在主菜单执行“重置桌宠位置”。
 
