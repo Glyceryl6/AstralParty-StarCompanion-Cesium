@@ -8,9 +8,9 @@ using UnityEngine;
 namespace StarCompanion.Features.Companion {
     /// <summary>模仿原生深色浮动菜单，用纯 FairyGUI 组件绘制，不依赖不稳定的活动资源。</summary>
     internal sealed partial class CompanionService {
-        private const float MenuWidth = 345f;
-        private const float RowHeight = 45f;
-        private const int MenuPageSize = 7;
+        private const float MenuWidth = 395f;
+        private const float RowHeight = 76f;
+        private const int MenuPageSize = 4;
         private sealed class MenuChoice {
             internal string Label = "";
             internal string? Portrait;
@@ -38,7 +38,7 @@ namespace StarCompanion.Features.Companion {
                 HeroCardData chosen = hero;
                 list.Add(Choice((hero.HeroId == _savedHeroId ? "✓ " : "") + HeroName(hero) +
                         (hero.IsHas ? "" : "（未拥有，仅预览）"),
-                    hero.standingPainting.GetCharacterReady(), () => { SelectHero(chosen, true); CloseMenu(); }));
+                    PortraitForHero(hero.standingPainting), () => { SelectHero(chosen, true); CloseMenu(); }));
             }
             ShowMenu("选择角色", list, 0, ShowRootMenu);
         }
@@ -49,7 +49,7 @@ namespace StarCompanion.Features.Companion {
             foreach (SkinStandingPaintingConfigureItem skin in AvailableSkins(_hero)) {
                 SkinStandingPaintingConfigureItem selected = skin;
                 list.Add(Choice((_savedSkinId == skin.ItemID ? "✓ " : "") + SkinName(skin),
-                    skin.GetCharacterReady(), () => { SelectSkin(selected); CloseMenu(); }));
+                    PortraitForSkin(skin), () => { SelectSkin(selected); CloseMenu(); }));
             }
             ShowMenu("选择皮肤", list, 0, ShowRootMenu);
         }
@@ -133,13 +133,22 @@ namespace StarCompanion.Features.Companion {
             row.AddChild(background);
             float textX = 14f;
             if (!string.IsNullOrEmpty(choice.Portrait)) {
-                var portrait = new GLoader { url = choice.Portrait!, fill = FillType.Scale, touchable = false };
-                portrait.SetSize(40f, RowHeight - 5f);
-                portrait.SetXY(5, 0);
+                // 原生角色/皮肤列表分别使用 GetCharacterPhoto/GetCharacterReady。
+                // 动态创建 GLoader 必须先设置大小、加入 UI，再设 url，否则图片可能不显示。
+                var portraitBg = new GGraph { touchable = false };
+                portraitBg.SetXY(5f, 3f);
+                portraitBg.DrawRect(67f, RowHeight - 10f, 1,
+                    new Color(0.3f, 0.38f, 0.44f, 0.8f),
+                    new Color(0.08f, 0.12f, 0.16f, 0.75f));
+                row.AddChild(portraitBg);
+                var portrait = new GLoader { fill = FillType.Scale, touchable = false };
+                portrait.SetSize(64f, RowHeight - 12f);
+                portrait.SetXY(6f, 5f);
                 row.AddChild(portrait);
-                textX = 49;
+                portrait.url = choice.Portrait!;
+                textX = 80f;
             }
-            var text = MakeLabel(choice.Label, textX, 3, row.width - textX - 5, 36, 16);
+            var text = MakeLabel(choice.Label, textX, 16, row.width - textX - 5, 45, 17);
             text.touchable = false;
             row.AddChild(text);
             row.onClick.Add(() => choice.Action());

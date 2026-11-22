@@ -83,6 +83,16 @@ namespace StarCompanion.Features.Companion {
             InvalidateAnimation();
         }
 
+        private static string PortraitForHero(SkinStandingPaintingConfigureItem skin) {
+            string photo = skin.GetCharacterPhoto();
+            return !string.IsNullOrEmpty(photo) ? photo : skin.GetCharacterThin();
+        }
+
+        private static string PortraitForSkin(SkinStandingPaintingConfigureItem skin) {
+            string ready = skin.GetCharacterReady();
+            return !string.IsNullOrEmpty(ready) ? ready : skin.GetCharacterPhoto();
+        }
+
         private static string HeroName(HeroCardData hero) =>
             hero.InfoConfig.NameID.GetLocal(UIStringType.Character);
 
