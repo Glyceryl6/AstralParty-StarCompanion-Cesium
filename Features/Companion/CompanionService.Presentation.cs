@@ -24,10 +24,11 @@ namespace StarCompanion.Features.Companion {
 
         /// <summary>扩大文字及图片时，同时限制菜单的可见尺寸，避免超出主界面。</summary>
         private void ScalePopupToPage(GComponent page, GComponent popup) {
+            Rect usable = GetMenuViewport(page);
             float scale = Math.Min(PresentationScale(),
-                Math.Min((page.width - 12f) / Math.Max(1f, popup.width),
-                    (page.height - 12f) / Math.Max(1f, popup.height)));
-            popup.SetScale(Math.Max(0.5f, scale), Math.Max(0.5f, scale));
+                Math.Min((usable.width - 12f) / Math.Max(1f, popup.width),
+                    (usable.height - 12f) / Math.Max(1f, popup.height)));
+            popup.SetScale(Math.Max(0.25f, scale), Math.Max(0.25f, scale));
         }
 
         /// <summary>适配主界面大小变化，角色与静态兜底图使用同一显示比例。</summary>

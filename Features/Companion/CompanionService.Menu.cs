@@ -17,6 +17,7 @@ namespace StarCompanion.Features.Companion {
         // GRoot.ShowPopup 在本游戏主界面可能被其他面板遮挡，不再作为桌宠菜单的承载层。
         private GComponent? _menuDismissLayer;
         private GComponent? _submenu;
+        private GObject? _submenuAnchor;
         private string _submenuKind = "";
         private GComponent? _cardContent;
         private GComponent? _cardViewport;
@@ -52,7 +53,7 @@ namespace StarCompanion.Features.Companion {
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             CloseOtherCompanionMenus();
             CloseMenu();
-            var menu = MakePopup("星伴桌宠 " + (_slotIndex + 1), RootWidth, 443f);
+            var menu = MakePopup("星伴桌宠 " + (_slotIndex + 1), RootWidth, 405f);
             int row = 0;
             AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
@@ -70,7 +71,7 @@ namespace StarCompanion.Features.Companion {
                     () => ChangeCompanionCount(-1), _companionCount > 1);
             }
             AddRootCommand(menu, "重置桌宠位置", row++, ResetPosition);
-            AddRootCommand(menu, "关闭菜单", row, CloseMenu);
+            // 空白处点击即可关闭，不再占用一行专门的关闭按钮。
             GComponent page = _home.UIObject;
             // 完全透明，但可接收点击：单击首页空白处关闭菜单。放在菜单后面。
             var dismiss = new GComponent {
@@ -85,25 +86,31 @@ namespace StarCompanion.Features.Companion {
             ScalePopupToPage(page, menu);
             page.AddChild(menu);
             Vector2 at = page.GlobalToLocal(Stage.inst.touchPosition);
+            Rect usable = GetMenuViewport(page);
             float visualWidth = menu.width * menu.scaleX;
             float visualHeight = menu.height * menu.scaleY;
-            float x = at.x + 12f + visualWidth <= page.width - 6f ? at.x + 12f :
+            float x = at.x + 12f + visualWidth <= usable.xMax - 6f ? at.x + 12f :
                 at.x - visualWidth - 12f;
-            x = Math.Max(6f, Math.Min(Math.Max(6f, page.width - visualWidth - 6f), x));
-            float y = Math.Max(6f, Math.Min(Math.Max(6f, page.height - visualHeight - 6f), at.y - 28f));
-            menu.SetXY(x, y);
+            menu.SetXY(ClampMenuCoordinate(x, usable.xMin, usable.xMax, visualWidth),
+                ClampMenuCoordinate(at.y - 28f, usable.yMin, usable.yMax, visualHeight));
             _menu = menu;
+            AttachMenuDrag(menu);
         }
 
-        private static GComponent MakePopup(string title, float width, float height) {
+        private GComponent MakePopup(string title, float width, float height) {
             var menu = new GComponent { name = "StarCompanion_MenuPopup", opaque = true, touchable = true };
             menu.SetSize(width, height);
             var bg = new GGraph { touchable = false };
             bg.DrawRect(width, height, 1, new Color(0.55f, 0.61f, 0.68f, 1f),
                 new Color(0.09f, 0.13f, 0.18f, 0.98f));
             menu.AddChild(bg);
-            var header = MakeLabel(title, 13f, 8f, width - 30f, 33f, 19);
-            header.touchable = false;
+            // 标题栏作为唯一的菜单拖动手柄，避免与列表滚动和子菜单按钮争夺事件。
+            var header = new GComponent { name = "StarCompanion_DragHeader", opaque = true, touchable = true };
+            header.SetXY(1f, 1f);
+            header.SetSize(width - 2f, 40f);
+            var titleText = MakeLabel(title, 12f, 7f, width - 27f, 29f, 19);
+            titleText.touchable = false;
+            header.AddChild(titleText);
             menu.AddChild(header);
             return menu;
         }
@@ -375,22 +382,15 @@ namespace StarCompanion.Features.Companion {
             _submenuKind = kind;
             ScalePopupToPage(page, panel);
             page.AddChild(panel);
-            Vector2 origin = page.GlobalToLocal(anchor.LocalToGlobal(Vector2.zero));
-            Vector2 end = page.GlobalToLocal(anchor.LocalToGlobal(
-                new Vector2(anchor.width, anchor.height)));
-            float visualWidth = panel.width * panel.scaleX;
-            float visualHeight = panel.height * panel.scaleY;
-            float desiredX = Math.Max(origin.x, end.x) + 8f;
-            if (desiredX + visualWidth > page.width - 6f)
-                desiredX = origin.x - visualWidth - 8f;
-            desiredX = Math.Max(6f, Math.Min(Math.Max(6f, page.width - visualWidth - 6f), desiredX));
-            float desiredY = Math.Max(6f, Math.Min(Math.Max(6f, page.height - visualHeight - 6f), origin.y - 20f));
-            panel.SetXY(desiredX, desiredY);
+            _submenuAnchor = anchor;
+            AttachMenuDrag(panel);
+            PositionSubMenu();
         }
 
         private void CloseSubMenu() {
             GComponent? panel = _submenu;
             _submenu = null;
+            _submenuAnchor = null;
             _submenuKind = "";
             _cardContent = null;
             _cardViewport = null;
@@ -411,6 +411,7 @@ namespace StarCompanion.Features.Companion {
             CloseSubMenu();
             GComponent? root = _menu;
             _menu = null;
+            _menuDragPressed = false;
             if (root != null && !root.isDisposed) {
                 try { root.Dispose(); }
                 catch (Exception) { /* 避免窗口切换时残留失效引用。 */ }
