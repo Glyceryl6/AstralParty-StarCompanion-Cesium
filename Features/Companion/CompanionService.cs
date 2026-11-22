@@ -64,13 +64,17 @@ namespace StarCompanion.Features.Companion {
                 config.SetDefault("companion.heroId", 0, ConfigDoc.All("记住上次选择的角色 ID"));
                 config.SetDefault("companion.skinId", 0, ConfigDoc.All("记住上次选择的皮肤 ID"));
                 config.SetDefault("companion.positionX", -1, ConfigDoc.All("桌宠横向位置，-1 表示自动放在装扮按钮左侧"));
-                config.SetDefault("companion.positionY", -1, ConfigDoc.All("桌宠纵向位置，-1 表示自动放在装扮按钮左侧"));
+                config.SetDefault("companion.positionY", -1, ConfigDoc.All("旧版桌宠纵向位置，-1 表示自动定位"));
+                config.SetDefault("companion.positionVisualX", -1, ConfigDoc.All("桌宠可见立绘横向位置比例，-1 表示使用原有位置"));
+                config.SetDefault("companion.positionVisualY", -1, ConfigDoc.All("桌宠可见立绘纵向位置比例，-1 表示使用原有位置"));
                 config.SaveIfDirty();
                 _shown = config.GetBool("companion.visible", true);
                 _savedHeroId = config.GetInt("companion.heroId", 0);
                 _savedSkinId = config.GetInt("companion.skinId", 0);
                 _savedPosX = config.GetInt("companion.positionX", -1);
                 _savedPosY = config.GetInt("companion.positionY", -1);
+                _savedVisualX = config.GetInt("companion.positionVisualX", -1);
+                _savedVisualY = config.GetInt("companion.positionVisualY", -1);
                 _config = config;
             } catch (Exception ex) { SdkLog.Warn("StarCompanion", "读取配置失败：" + ex.Message); }
         }
@@ -122,7 +126,7 @@ namespace StarCompanion.Features.Companion {
             hit.onTouchBegin.Add(OnPetTouchBegin);
             hit.onTouchMove.Add(OnPetTouchMove);
             hit.onTouchEnd.Add(OnPetTouchEnd);
-            // 原生右键释放事件作为兜底，TouchBegin 已打开时不会重复弹出。
+            // 鼠标释放时的原生右键事件兜底；TouchBegin 已打开的菜单不会重复创建。
             hit.onRightClick.Add(OnPetRightClick);
             _hitTarget = hit;
 
@@ -133,9 +137,25 @@ namespace StarCompanion.Features.Companion {
 
         private void Position(GComponent page) {
             if (_host == null || _host.isDisposed || _dragPressed) return;
-            if (_positionInitialized &&
-                Math.Abs(page.width - _positionPageWidth) < 0.5f &&
-                Math.Abs(page.height - _positionPageHeight) < 0.5f) return;
+            bool sameViewport = Math.Abs(page.width - _positionPageWidth) < 0.5f &&
+                Math.Abs(page.height - _positionPageHeight) < 0.5f;
+            if (!sameViewport) _visualPositionRestored = false;
+            // 恢复新位置必须等动态精灵有实际边界；异步加载完成前保留旧坐标作临时位置。
+            if (_savedVisualX >= 0 && _savedVisualY >= 0 &&
+                !_visualPositionRestored && TryGetVisibleSpriteRect(page, out Rect sprite)) {
+                Rect viewport = GetPetMovementViewport(page);
+                float targetX = viewport.xMin + Math.Max(0f, viewport.width - sprite.width) *
+                    Math.Min(10000, _savedVisualX) / 10000f;
+                float targetY = viewport.yMin + Math.Max(0f, viewport.height - sprite.height) *
+                    Math.Min(10000, _savedVisualY) / 10000f;
+                _host.SetXY(_host.x + targetX - sprite.xMin, _host.y + targetY - sprite.yMin);
+                _visualPositionRestored = true;
+                _positionInitialized = true;
+                _positionPageWidth = page.width;
+                _positionPageHeight = page.height;
+                return;
+            }
+            if (_positionInitialized && sameViewport) return;
             if (_savedPosX >= 0 && _savedPosY >= 0) {
                 float rangeX = Math.Max(0f, page.width - _host.width - 16f);
                 float rangeY = Math.Max(0f, page.height - _host.height - 16f);
@@ -201,6 +221,7 @@ namespace StarCompanion.Features.Companion {
             _dragPressed = false;
             _dragMoved = false;
             _positionInitialized = false;
+            _visualPositionRestored = false;
             if (host != null && !host.isDisposed) {
                 try { host.Dispose(); }
                 catch (Exception) { /* 不保留旧 UI 引用。 */ }

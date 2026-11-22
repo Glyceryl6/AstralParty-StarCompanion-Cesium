@@ -5,35 +5,37 @@ using UnityEngine;
 
 namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
-        /// <summary>
-        /// GoWrapper 绘制的角色不是有尺寸的 FairyGUI 图片：精灵可超出 GGraph/host。
-        /// 点击层独立挂在 HomePanel，使用与页面一致的坐标系，不能裁剪到 host。
-        /// 本方法仅移动透明点击层，绝不改动角色渲染对象的尺寸或位置。
-        /// </summary>
+        /// <summary>可见立绘边界（首页坐标）；动画加载中使用静态图范围。</summary>
+        private Rect GetVisiblePetRect(GComponent page) {
+            GComponent? host = _host;
+            if (host == null) return default;
+            GameObject? visible = _walkActive ? _walkPreviewObject : _previewObject;
+            if (visible != null && TryGetVisibleSpriteRect(page, out Rect measured))
+                return measured;
+            if (_fallbackImage != null && !_fallbackImage.isDisposed && _fallbackImage.visible)
+                return new Rect(host.x + _fallbackImage.x, host.y + _fallbackImage.y,
+                    _fallbackImage.width, _fallbackImage.height);
+            return new Rect(host.x, host.y, host.width, host.height);
+        }
+
+        private bool TryGetVisibleSpriteRect(GComponent page, out Rect result) {
+            result = default;
+            GameObject? visible = _walkActive ? _walkPreviewObject : _previewObject;
+            return visible != null && CompanionUnityCalls.TrySpriteRect(visible,
+                page.displayObject.cachedTransform, out result) && IsSensiblePetRect(result, page);
+        }
+
+        /// <summary>点击层随真正立绘移动，不改变角色缩放或位置。</summary>
         private void RefreshPetHitArea() {
             if (_host == null || _host.isDisposed || _hitTarget == null || _hitTarget.isDisposed ||
                 _dragPressed || _home?.UIObject == null || _home.UIObject.isDisposed) return;
-
             GComponent page = _home.UIObject;
-            // 动画未加载、切换角色或预览对象不在渲染层时的稳定兜底命中区。
-            // 独立于 host 的尺寸，可覆盖原版预览比 GGraph 更大的部分。
-            Rect hit = new Rect(_host.x - 26f, _host.y - 34f,
-                _host.width + 52f, _host.height + 68f);
-
-            GameObject? visible = _walkActive ? _walkPreviewObject : _previewObject;
-            if (visible != null && CompanionUnityCalls.TrySpriteRect(visible,
-                    page.displayObject.cachedTransform, out Rect actual) &&
-                IsSensiblePetRect(actual, page)) {
-                // Unity 世界精灵边界已经被换算成 HomePanel 的本地坐标，
-                // 不应再减去 host.x/y，亦不应裁剪为 host 的 220×252。
-                hit = new Rect(actual.xMin - 14f, actual.yMin - 14f,
-                    actual.width + 28f, actual.height + 28f);
-            }
-
-            float left = Math.Max(0f, hit.xMin);
-            float top = Math.Max(0f, hit.yMin);
-            float right = Math.Min(page.width, hit.xMax);
-            float bottom = Math.Min(page.height, hit.yMax);
+            Rect visible = GetVisiblePetRect(page);
+            const float hitPadding = 12f;
+            float left = Math.Max(0f, visible.xMin - hitPadding);
+            float top = Math.Max(0f, visible.yMin - hitPadding);
+            float right = Math.Min(page.width, visible.xMax + hitPadding);
+            float bottom = Math.Min(page.height, visible.yMax + hitPadding);
             if (right <= left + 8f || bottom <= top + 8f) return;
             _hitTarget.SetXY(left, top);
             _hitTarget.SetSize(right - left, bottom - top);
