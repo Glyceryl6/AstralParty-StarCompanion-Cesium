@@ -1,51 +1,54 @@
-# 星伴桌宠（StarCompanion）v0.1.1
+# 星伴桌宠（StarCompanion）v0.1.2
 
-面向《吉星派对》Unity IL2CPP / HybridCLR 的 CesiumLoader Mod。基于 **StarCompanion v0.1.0** 修复；目标 SDK 仍为 **CesiumLoader 3.8.10**。本包为源码增量，不包含游戏资产、CesiumLoader SDK DLL 或编译后的 Mod DLL。
+适用于《吉星派对》Unity IL2CPP / HybridCLR 游戏的 CesiumLoader Mod。**本包仅包含相对 StarCompanion v0.1.1 的新增与修改源码**，不包含游戏资产、游戏 DLL、SDK DLL 或编译后的 Mod DLL。目标 SDK 版本为 **CesiumLoader 3.8.10**。
 
-## 本次更新
+## v0.1.2 更新
 
-- 默认显示在 **HomePanel 中 UI_Home_Button_PlayerInfo（装扮/玩家资料按钮）左侧**，不再按页面最右边缘摆放。根据实际按钮位置确定初始区域，并避开底栏。
-- **按住角色左键拖动**即可移动桌宠；位置以首页可用范围的相对比例保存，改变分辨率或重新进入首页后会自动还原。右键菜单可选择「重置桌宠位置」，回到装扮按钮左侧。
-- 移除角色下方的提示文字。角色整个显示区域使用可响应鼠标的透明组件；**直接右键角色**打开菜单，单击角色播放欢呼动作。
-- 动作改为加载与对局相同的 `CharacterAsset` 动画控制器，不再为攻击、受伤、技能等动作尝试请求不存在的独立 UI 预览资源。优先使用原生触发器/状态，个别动作允许播放角色已打包的动画片段；结束后恢复原版角色状态机待机。角色与皮肤不同，动作列表仍可能存在不可用项目，选择时显示提示，不会持续重复加载。
-- 角色菜单优先显示角色头像立绘，皮肤菜单显示相应的准备立绘。增加缩略图空间，修正动态创建 `GLoader` 时图片加载和尺寸设置的顺序。
-- 保持原有投喂礼物与角色/皮肤选择功能。
+- 修复原先桌宠动画**画面在一处、鼠标命中区域却在右下角**的问题：按 Unity `SpriteRenderer` 当前实际显示范围计算屏幕交互区域，并在首次加载动画时自动调整角色大小与位置。静态图和动画资源尚未加载时，使用可点击的回退区域。
+- **直接在角色身上右键**打开菜单；**按住左键拖动**桌宠，松开时保存相对坐标；位置默认在首页装扮按钮 `UI_Home_Button_PlayerInfo` 左侧，菜单支持“重置桌宠位置”。不再显示底部点击提示。
+- 右键菜单升级为 **FairyGUI 原生弹出层管理**。点击其他空白处可关闭；角色、皮肤、动作、礼物按悬停或点击立即展开旁边的子菜单，不必先关闭菜单再重新打开。
+- **角色及皮肤：横向图片选项列表**，支持鼠标滚轮、拖动列表、左右箭头滚动；选中图片即切换桌宠角色/皮肤，列表不会立刻消失。静态图优先使用每个皮肤配置的 `GetCharacterLevelUp()`，对应游戏中的 **`UT_Hero_LevelUp_`** 系列资源，通过角色升级界面相同的 `GLoader.url` 方法加载；仅在对应配置为空时回退其他图。
+- **动作：持续显示的多按钮列表**，可依次多次点击不同动作，使用列表底部“关闭动作列表”收起。包括入场、待机、走路、后退、受伤、技能、攻击、闪避、死亡、住院、睡眠、欢呼、进食、失落、触电、呕吐。
+- 对局动画优先走游戏 `CharacterAsset` 的控制器：根据动作类型使用原生参数、触发器或合法状态，结束后通过平滑过渡返回待机，避免每次重新创建角色实例；保留游戏角色界面的**独立 Walk 动画回退**，走路与待机之间使用短淡入淡出，完成后释放临时预览。
+- 礼物列表继续使用现有角色数据与服务器投喂接口；未拥有角色或好感度已满不能投喂，只有服务端确认成功才播放进食。
 
 ## 操作
 
-- **右键桌宠本体**：互动菜单，可切换角色、皮肤、动作、投喂礼物、恢复默认位置。
-- **左键单击桌宠**：欢呼；**按住左键拖动**：调整位置并自动保存。
-- 角色/皮肤选择菜单采用分页，显示图片和名称。只改变桌宠预览，不更改账号实际装备的皮肤。
+1. 在首页找到装扮按钮左侧的桌宠。**左键按住角色拖动**并松开，可以保存其位置；单击角色执行一次欢呼。
+2. **右键直接点角色**，展开主菜单；鼠标移到“切换角色”“切换皮肤”“播放动作”或“投喂礼物”上，旁边立即展开对应子菜单，也可点击该行展开。
+3. **角色 / 皮肤 / 礼物**：在横向列表中滚动或拖拽选择；左、右箭头能一次滚动多张。角色和皮肤选择只影响桌宠显示，不改变账号已穿戴皮肤。
+4. **播放动作**：在动作按钮列表中反复点击各项，每次点击请求播放一次；点击“关闭动作列表”只收起子菜单，也可以在主菜单直接切换到其他子菜单。
+5. **关闭菜单**：点击任意空白区域会关闭菜单；主菜单也保留“关闭菜单”按钮。
+6. **恢复默认位置**：右键菜单选择“重置桌宠位置”。
 
 ## 配置
 
-下列配置通过 CesiumLoader 的 `ModConfig` 保存（通常在该 Mod 的 `config.json` 中）：
+使用 CesiumLoader 的 `ModConfig` 保存：
 
-| 键 | 默认值 | 用途 |
+| 配置键 | 默认值 | 说明 |
 |---|---|---|
-| `companion.visible` | `true` | 显示或隐藏桌宠 |
-| `companion.heroId` | `0` | 上次选择的角色 |
-| `companion.skinId` | `0` | 上次选择的皮肤 |
-| `companion.positionX` | `-1` | 横向相对位置，-1 = 自动跟随装扮按钮定位 |
-| `companion.positionY` | `-1` | 纵向相对位置，-1 = 自动跟随装扮按钮定位 |
+| `companion.visible` | `true` | 是否在首页显示桌宠 |
+| `companion.heroId` | `0` | 当前桌宠角色 ID |
+| `companion.skinId` | `0` | 当前桌宠皮肤 ID |
+| `companion.positionX` | `-1` | 拖动后的横向比例（0–10000），`-1` = 自动定位 |
+| `companion.positionY` | `-1` | 拖动后的纵向比例（0–10000），`-1` = 自动定位 |
 
-拖动后横纵位置保存为 0–10000 的整数比例。点击「重置桌宠位置」会把两项恢复为 `-1`。
+如果旧版本保存的位置仍不理想，可在主菜单执行“重置桌宠位置”。
 
-## 构建所需引用
+## 编译依赖
 
-将匹配的 DLL 放入项目 `refs/`，使用 .NET SDK 构建 `netstandard2.0` 项目：
+使用 CesiumLoader SDK **3.8.10** 目标环境和 `netstandard2.0` 项目。将以下匹配游戏版本的引用 DLL 放在 `refs/`：
 
-- `CesiumLoader.SDK.dll`（SDK 3.8.10）
-- `AstralParty.Runtime.dll`（当前游戏版本编译程序集，**只有反编译源码不足以编译**）
-- `UnityEngine.CoreModule.dll`、`UnityEngine.AnimationModule.dll`、`UnityEngine.InputLegacyModule.dll`
-- `Unity.Addressables.dll`、`Unity.ResourceManager.dll`（本次对局动画资源加载新增引用）
-- `UniTask.dll`、`Google.Protobuf.Runtime.dll`
-- 若运行时将 FairyGUI 独立打包，还需 `FairyGUI.dll`
+- `CesiumLoader.SDK.dll`、`AstralParty.Runtime.dll`；
+- `UnityEngine.CoreModule.dll`、`UnityEngine.AnimationModule.dll`、`UnityEngine.InputLegacyModule.dll`；
+- `Unity.Addressables.dll`、`Unity.ResourceManager.dll`；
+- `UniTask.dll`、`Google.Protobuf.Runtime.dll`；
+- 如果 FairyGUI 为独立程序集，则需 `FairyGUI.dll`。
 
-在 Windows 上执行 `dotnet build StarCompanion.csproj -c Release`，将编译后的 `StarCompanion.dll` 和 `StarCompanion.json` 安装至 CesiumLoader 的 `mods/StarCompanion/`，随后重启游戏。
+Windows 下运行：`dotnet build StarCompanion.csproj -c Release`。将得到的 Mod DLL 及 `StarCompanion.json` 放入 `AstralParty_ModLoader/mods/StarCompanion/`。
 
-## 测试与限制
+## 验证边界
 
-本次已检查源码所引用的游戏成员和 FairyGUI 事件模式，并验证 Git 补丁对 v0.1.0 的应用；**没有完整的目标游戏 DLL、资源包和可运行游戏环境，无法在此进行真实编译、资源存在性及运行时点击测试**。
+游戏热更新反编译源码仅用于核对接口与状态名称。**目前没有目标游戏 DLL、对应资源包及运行中的游戏，因此未完成真实编译或游戏内测试**；不同角色动画控制器内的可用参数仍可能有差异，缺失时会给出提示，不能保证所有角色支持所有动作。动作切换为一次播放和短过渡的近似效果，不等同于完整复制对局的状态机与受击判定。
 
-建议在游戏首页验证四项：①角色是否出现在装扮按钮左侧；②直接右键角色是否显示菜单，拖动后是否记住位置；③角色与皮肤是否显示相应立绘；④入场、受伤、技能、进食等动作对当前角色是否有效。部分角色或特殊皮肤在对局本身可能缺少特定动作，代码只会提示不可用，不会伪造资源。
+推荐实测：角色不同皮肤的真实点击区域与拖动、菜单空白处关闭和悬停子菜单、横向列表的鼠标滚轮与拖拽、走路 / 攻击 / 闪避 / 死亡 / 恢复待机、首页退出后资源是否释放。
