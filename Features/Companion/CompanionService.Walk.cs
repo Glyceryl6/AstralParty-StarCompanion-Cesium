@@ -44,6 +44,7 @@ namespace StarCompanion.Features.Companion {
                 // Walk 直接沿用游戏资源加载器收到的 10f 缩放值。
                 // 不再按单帧 SpriteRenderer.bounds 缩小角色，也不对其二次偏移。
                 _walkActive = true;
+                RequestActionVoice("Walk");
                 _walkStopAt = Realtime() + Math.Max(0.6f, seconds);
                 graph.alpha = 0f;
                 graph.visible = true;

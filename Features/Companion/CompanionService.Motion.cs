@@ -54,7 +54,9 @@ namespace StarCompanion.Features.Companion {
         private void RequestAnimation(string clip, float seconds) {
             if (_skin == null) return;
             ArmAnimationSfxMute(seconds);
-            RequestActionVoice(clip);
+            // 切动作时中止上一个角色台词；只有动作真正启动才匹配并播放语音。
+            StopOwnVoice();
+            _voicePendingEvent = 0;
             if (_walkActive) FinishWalkPreview();
             // 旧版能加载的独立 Walk 仍保留，控制器尚未就绪时也可直接播放。
             if (clip == "Walk" && _previewAnimator == null && StartWalkPreview(seconds)) {
@@ -109,6 +111,8 @@ namespace StarCompanion.Features.Companion {
                 _resumeIdleAt = 0f;
                 return;
             }
+            // 不再给不支持的动作配音，也不把防御/商店语音套用到受伤和进食。
+            RequestActionVoice(_desiredClip);
             if (_requestedActionDuration > 0f && _previewAnimator?.animator != null)
                 _resumeIdleAt = now + CompanionUnityCalls.Duration(
                     _previewAnimator.animator, _runningClip, _requestedActionDuration);

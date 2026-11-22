@@ -82,22 +82,16 @@ namespace StarCompanion.Features.Companion {
         }
 
         private int ResolveVoiceEvent(CharacterVoiceConfigure config, string clip) {
+            // 仅使用动作本身有明确游戏语音含义的字段，不再将通用事件音效
+            // EventVoice、商店问候 ShopVoice 或防御语音 DefVoice 误当作受伤、
+            // 吃礼物、闪避、死亡等动作的语音。没有专用语音的动作保持安静。
             switch (clip) {
                 case "Show": return PickRandomShowVoice(config);
                 case "Walk":
                 case "Walk-Back": return config.MoveVoice;
                 case "Attack": return config.AtkVoice;
-                case "Dodge":
-                case "Hit": return config.DefVoice;
                 case "Talent": return config.SkillVoice;
                 case "Cheer": return config.WinVoice;
-                case "Die":
-                case "Cry":
-                case "Hospitalized":
-                case "Electricshock":
-                case "Vomit": return config.EventVoice;
-                case "Eat": return config.ShopVoice != 0 ? config.ShopVoice : config.EventVoice;
-                // 没有对应原生语音配置的动作保持安静，绝不播放其他角色的台词。
                 default: return 0;
             }
         }
@@ -110,7 +104,8 @@ namespace StarCompanion.Features.Companion {
             foreach (int voiceId in config.ShowVoice.Values) {
                 if (voiceId > 0 && seen.Add(voiceId)) candidates.Add(voiceId);
             }
-            if (candidates.Count == 0) return config.SelectVoice;
+            // 选角问候不是入场台词；没有 ShowVoice 时不要播放不相干语音。
+            if (candidates.Count == 0) return 0;
             return candidates[_voiceRandom.Next(candidates.Count)];
         }
 
