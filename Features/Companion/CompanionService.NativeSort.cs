@@ -40,8 +40,9 @@ namespace StarCompanion.Features.Companion {
             string[] names = { "默认", "友情等级", "PVE 等级" };
             for (int i = 0; i < names.Length; i++) {
                 int mode = i;
+                float buttonWidth = (width - 134f) / 3f;
                 var button = AddButton(parent, (_heroSortMode == i ? "✓ " : "") + names[i],
-                    10f + i * 112f, 46f, 107f, 35f, 14);
+                    10f + i * (buttonWidth + 4f), 46f, buttonWidth, 35f, 14);
                 button.onClick.Add(() => ChangeHeroSort(mode));
             }
             var direction = AddButton(parent, _heroSortAscending ? "升序 ↑" : "降序 ↓",
