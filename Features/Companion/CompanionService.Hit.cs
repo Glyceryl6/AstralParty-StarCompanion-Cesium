@@ -37,7 +37,9 @@ namespace StarCompanion.Features.Companion {
             float right = Math.Min(page.width, visible.xMax + hitPadding);
             float bottom = Math.Min(page.height, visible.yMax + hitPadding);
             if (right <= left + 8f || bottom <= top + 8f) return;
-            _hitTarget.SetXY(left, top);
+            // 命中区域使用 host 局部坐标。v0.1.2+ 曾用首页坐标给 host 子组件，
+            // 同时切换父级，导致位置变更时出现不可预期的命中错位。
+            _hitTarget.SetXY(left - _host.x, top - _host.y);
             _hitTarget.SetSize(right - left, bottom - top);
         }
 

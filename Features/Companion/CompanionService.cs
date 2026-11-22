@@ -118,13 +118,13 @@ namespace StarCompanion.Features.Companion {
             host.AddChild(fallback);
             _fallbackImage = fallback;
 
-            // GoWrapper 的实际画面可能超出 host：透明交互层必须是首页的独立子级。
-            // 放在 host 后面确保右键/拖动可命中，且区域会按精灵实际位置更新。
+            // 恢复 v0.1.1 已能响应右键的结构：交互层与角色同一个父组件。
+            // FairyGUI GComponent 默认没有裁剪；允许交互层超出宿主 220×252 的尺寸。
             var hit = new GComponent {
                 name = "StarCompanion_Hit", opaque = true, touchable = true
             };
             hit.SetSize(host.width, host.height);
-            home.UIObject.AddChild(hit);
+            host.AddChild(hit);
             hit.onTouchBegin.Add(OnPetTouchBegin);
             hit.onTouchMove.Add(OnPetTouchMove);
             hit.onTouchEnd.Add(OnPetTouchEnd);

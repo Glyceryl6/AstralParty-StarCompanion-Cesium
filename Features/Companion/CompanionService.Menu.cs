@@ -12,6 +12,9 @@ namespace StarCompanion.Features.Companion {
         private const float MenuRowHeight = 43f;
         private const float CardWidth = 145f;
         private const float CardStep = 150f;
+        // 菜单和透明关闭层挂回 HomePanel，与 v0.1.1 相同的可见层级。
+        // GRoot.ShowPopup 在本游戏主界面可能被其他面板遮挡，不再作为桌宠菜单的承载层。
+        private GComponent? _menuDismissLayer;
         private GComponent? _submenu;
         private string _submenuKind = "";
         private GComponent? _cardContent;
@@ -38,6 +41,7 @@ namespace StarCompanion.Features.Companion {
             };
 
         private void OnPetRightClick() {
+            CesiumLoader.SDK.Logging.SdkLog.Info("StarCompanion", "桌宠收到原生右键事件");
             if (_menu == null || _menu.isDisposed || _menu.parent == null)
                 ShowRootMenu();
         }
@@ -45,6 +49,7 @@ namespace StarCompanion.Features.Companion {
 
         private void ShowRootMenu() {
             if (_hero == null) { Tip("角色数据尚未就绪。"); return; }
+            if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             CloseMenu();
             var menu = MakePopup("星伴桌宠", RootWidth, 355f);
             int row = 0;
@@ -55,9 +60,26 @@ namespace StarCompanion.Features.Companion {
             AddVoiceSwitch(menu, row++);
             AddRootCommand(menu, "重置桌宠位置", row++, ResetPosition);
             AddRootCommand(menu, "关闭菜单", row, CloseMenu);
+            GComponent page = _home.UIObject;
+            // 完全透明，但可接收点击：单击首页空白处关闭菜单。放在菜单后面。
+            var dismiss = new GComponent {
+                name = "StarCompanion_MenuDismiss", opaque = true, touchable = true
+            };
+            dismiss.SetSize(page.width, page.height);
+            // 在释放后关闭，避免 Stage 仍持有已经 Dispose 的 TouchBegin 目标。
+            dismiss.onClick.Add(CloseMenu);
+            dismiss.onRightClick.Add(CloseMenu);
+            page.AddChild(dismiss);
+            _menuDismissLayer = dismiss;
+            page.AddChild(menu);
+            Vector2 at = page.GlobalToLocal(Stage.inst.touchPosition);
+            float x = at.x + 12f + menu.width <= page.width - 6f ? at.x + 12f :
+                at.x - menu.width - 12f;
+            x = Math.Max(6f, Math.Min(Math.Max(6f, page.width - menu.width - 6f), x));
+            float y = Math.Max(6f, Math.Min(Math.Max(6f, page.height - menu.height - 6f), at.y - 28f));
+            menu.SetXY(x, y);
             _menu = menu;
-            // GRoot 管理点击空白关闭及层级，避免在 HomePanel 上残留无效遮挡。
-            GRoot.inst.ShowPopup(menu);
+            CesiumLoader.SDK.Logging.SdkLog.Info("StarCompanion", "已打开桌宠菜单（首页层级）");
         }
 
         private static GComponent MakePopup(string title, float width, float height) {
@@ -304,20 +326,21 @@ namespace StarCompanion.Features.Companion {
         private void OnCardScrollEnd(EventContext context) { _cardScrollPressed = false; }
 
         private void OpenSubMenu(GObject anchor, GComponent panel, string kind) {
-            if (_menu == null || _menu.parent == null || _menu.isDisposed) {
+            if (_menu == null || _menu.parent == null || _menu.isDisposed ||
+                _home?.UIObject == null || _home.UIObject.isDisposed) {
                 panel.Dispose();
                 return;
             }
+            GComponent page = _home.UIObject;
             _submenu = panel;
             _submenuKind = kind;
-            GRoot root = GRoot.inst;
-            root.ShowPopup(panel);
-            Vector2 origin = anchor.LocalToRoot(Vector2.zero, root);
+            page.AddChild(panel);
+            Vector2 origin = page.GlobalToLocal(anchor.LocalToGlobal(Vector2.zero));
             float desiredX = origin.x + anchor.width + 8f;
-            if (desiredX + panel.width > root.width - 6f)
+            if (desiredX + panel.width > page.width - 6f)
                 desiredX = origin.x - panel.width - 8f;
-            desiredX = Math.Max(6f, Math.Min(root.width - panel.width - 6f, desiredX));
-            float desiredY = Math.Max(6f, Math.Min(root.height - panel.height - 6f, origin.y - 20f));
+            desiredX = Math.Max(6f, Math.Min(Math.Max(6f, page.width - panel.width - 6f), desiredX));
+            float desiredY = Math.Max(6f, Math.Min(Math.Max(6f, page.height - panel.height - 6f), origin.y - 20f));
             panel.SetXY(desiredX, desiredY);
         }
 
@@ -333,7 +356,6 @@ namespace StarCompanion.Features.Companion {
             _cardCheckmarks.Clear();
             if (panel != null && !panel.isDisposed) {
                 try {
-                    if (panel.parent != null) GRoot.inst.HidePopup(panel);
                     panel.Dispose();
                 } catch (Exception) { /* 主界面退出时根节点可能已释放。 */ }
             }
@@ -344,10 +366,14 @@ namespace StarCompanion.Features.Companion {
             GComponent? root = _menu;
             _menu = null;
             if (root != null && !root.isDisposed) {
-                try {
-                    if (root.parent != null) GRoot.inst.HidePopup(root);
-                    root.Dispose();
-                } catch (Exception) { /* 避免窗口切换时残留失效引用。 */ }
+                try { root.Dispose(); }
+                catch (Exception) { /* 避免窗口切换时残留失效引用。 */ }
+            }
+            GComponent? dismiss = _menuDismissLayer;
+            _menuDismissLayer = null;
+            if (dismiss != null && !dismiss.isDisposed) {
+                try { dismiss.Dispose(); }
+                catch (Exception) { /* 窗口已被游戏回收。 */ }
             }
         }
 

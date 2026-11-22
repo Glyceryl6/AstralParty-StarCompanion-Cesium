@@ -26,11 +26,8 @@ namespace StarCompanion.Features.Companion {
             if (context.inputEvent == null || _host == null || _host.parent == null) return;
             // 注意：游戏随包 Stage.HandleMouseEvents 的实际映射是 0=左、1=右、2=中，
             // 与部分 FairyGUI 在线文档不同。用 2 会把鼠标中键当成右键。
-            if (context.inputEvent.button == 1) {
-                ShowRootMenu();
-                context.StopPropagation();
-                return;
-            }
+            // 游戏 Stage 在右键抬起时发送 onRightClick；交还给 v0.1.1 原生路径。
+            // 不在 TouchBegin 弹菜单，避免 popup/事件捕获与释放阶段相互冲突。
             if (context.inputEvent.button != 0) return;
             CloseMenu();
             context.CaptureTouch();
