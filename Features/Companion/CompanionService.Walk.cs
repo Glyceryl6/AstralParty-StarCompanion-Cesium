@@ -41,17 +41,8 @@ namespace StarCompanion.Features.Companion {
                     return;
                 }
                 _walkPreviewObject = animator.gameObject;
-                if (_host != null && !_host.isDisposed &&
-                    CompanionUnityCalls.TrySpriteRect(animator.gameObject,
-                        _host.displayObject.cachedTransform, out Rect bounds)) {
-                    float ratio = Math.Min(2.5f, Math.Min(195f / Math.Max(1f, bounds.width),
-                        226f / Math.Max(1f, bounds.height)));
-                    if (ratio > 0.04f) graph.displayObject.scale = Vector2.one * (10f * ratio);
-                    if (CompanionUnityCalls.TrySpriteRect(animator.gameObject,
-                        _host.displayObject.cachedTransform, out bounds))
-                        graph.SetXY(graph.x + _host.width * 0.5f - bounds.center.x,
-                            graph.y + _host.height * 0.5f - bounds.center.y);
-                }
+                // Walk 直接沿用游戏资源加载器收到的 10f 缩放值。
+                // 不再按单帧 SpriteRenderer.bounds 缩小角色，也不对其二次偏移。
                 _walkActive = true;
                 _walkStopAt = Realtime() + Math.Max(0.6f, seconds);
                 graph.alpha = 0f;

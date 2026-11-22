@@ -47,7 +47,6 @@ namespace StarCompanion.Features.Companion {
             _requestedActionDuration = 0f;
             _baseStateHash = 0;
             _directState = false;
-            _spriteFitted = false;
             ReleaseWalkPreview();
             ReleasePreview();
         }
@@ -277,7 +276,6 @@ namespace StarCompanion.Features.Companion {
             _previewAnimator = null;
             _baseStateHash = 0;
             _directState = false;
-            _spriteFitted = false;
             _activeBool = "";
             GGraph? graph = _animation;
             if (graph != null && !graph.isDisposed) {
