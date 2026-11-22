@@ -61,10 +61,14 @@ namespace StarCompanion.Features.Companion {
                 config.SetDefault("companion.visible", true, ConfigDoc.All("是否在首页显示星伴桌宠"));
                 config.SetDefault("companion.heroId", 0, ConfigDoc.All("记住上次选择的角色 ID"));
                 config.SetDefault("companion.skinId", 0, ConfigDoc.All("记住上次选择的皮肤 ID"));
+                config.SetDefault("companion.positionX", -1, ConfigDoc.All("桌宠横向位置，-1 表示自动放在装扮按钮左侧"));
+                config.SetDefault("companion.positionY", -1, ConfigDoc.All("桌宠纵向位置，-1 表示自动放在装扮按钮左侧"));
                 config.SaveIfDirty();
                 _shown = config.GetBool("companion.visible", true);
                 _savedHeroId = config.GetInt("companion.heroId", 0);
                 _savedSkinId = config.GetInt("companion.skinId", 0);
+                _savedPosX = config.GetInt("companion.positionX", -1);
+                _savedPosY = config.GetInt("companion.positionY", -1);
                 _config = config;
             } catch (Exception ex) { SdkLog.Warn("StarCompanion", "读取配置失败：" + ex.Message); }
         }
@@ -108,7 +112,9 @@ namespace StarCompanion.Features.Companion {
             hit.SetSize(host.width, host.height);
             host.AddChild(hit);
             hit.onRightClick.Add(OnPetRightClick);
-            hit.onClick.Add(OnPetClick);
+            hit.onTouchBegin.Add(OnPetTouchBegin);
+            hit.onTouchMove.Add(OnPetTouchMove);
+            hit.onTouchEnd.Add(OnPetTouchEnd);
             _hitTarget = hit;
 
             Position(home.UIObject);
@@ -116,7 +122,20 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void Position(GComponent page) {
-            if (_host == null || _host.isDisposed) return;
+            if (_host == null || _host.isDisposed || _dragPressed) return;
+            if (_positionInitialized &&
+                Math.Abs(page.width - _positionPageWidth) < 0.5f &&
+                Math.Abs(page.height - _positionPageHeight) < 0.5f) return;
+            if (_savedPosX >= 0 && _savedPosY >= 0) {
+                float rangeX = Math.Max(0f, page.width - _host.width - 16f);
+                float rangeY = Math.Max(0f, page.height - _host.height - 16f);
+                _host.SetXY(8f + rangeX * Math.Min(10000, _savedPosX) / 10000f,
+                    8f + rangeY * Math.Min(10000, _savedPosY) / 10000f);
+                _positionInitialized = true;
+                _positionPageWidth = page.width;
+                _positionPageHeight = page.height;
+                return;
+            }
             float x = page.width - _host.width - 310f;
             float y = page.height - _host.height - 110f;
             // 由首页真正的“装扮/玩家资料”按钮定位，而非用整个页面的右边界推算。
@@ -142,6 +161,9 @@ namespace StarCompanion.Features.Companion {
             y = Math.Max(8f, Math.Min(y, maxY));
             if (Math.Abs(_host.x - x) > 0.1f || Math.Abs(_host.y - y) > 0.1f)
                 _host.SetXY(x, y);
+            _positionInitialized = true;
+            _positionPageWidth = page.width;
+            _positionPageHeight = page.height;
         }
 
         internal void Detach() {
@@ -160,6 +182,9 @@ namespace StarCompanion.Features.Companion {
             _home = null;
             _hero = null;
             _skin = null;
+            _dragPressed = false;
+            _dragMoved = false;
+            _positionInitialized = false;
             if (host != null && !host.isDisposed) {
                 try { host.Dispose(); }
                 catch (Exception) { /* 不保留旧 UI 引用。 */ }

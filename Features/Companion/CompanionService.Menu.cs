@@ -27,6 +27,7 @@ namespace StarCompanion.Features.Companion {
                 Choice("切换皮肤", null, ShowSkinMenu),
                 Choice("播放动作", null, ShowActionMenu),
                 Choice("投喂礼物", null, ShowGiftMenu),
+                Choice("重置桌宠位置", null, ResetPosition),
                 Choice("关闭菜单", null, CloseMenu),
             });
         }
