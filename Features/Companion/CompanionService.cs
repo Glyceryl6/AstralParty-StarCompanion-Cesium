@@ -52,6 +52,7 @@ namespace StarCompanion.Features.Companion {
                 if (_home != home || _host == null || _host.isDisposed || _host.parent == null) Mount(home);
                 if (_host != null && !_host.isDisposed) Position(home.UIObject);
                 UpdateAnimation(now);
+                SyncPortraitScale();
                 RefreshPetHitArea();
                 CleanupDismissedMenu();
             } catch (Exception ex) {

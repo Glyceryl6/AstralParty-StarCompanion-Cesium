@@ -1,0 +1,57 @@
+#nullable enable
+using System;
+using FairyGUI;
+using UnityEngine;
+
+namespace StarCompanion.Features.Companion {
+    internal sealed partial class CompanionService {
+        private const float BaseAnimationUiScale = 10f;
+
+        /// <summary>
+        /// 以游戏首页的 FairyGUI 逻辑尺寸为参照统一放大菜单与角色。
+        /// GRoot/UIContentScaler 已负责屏幕像素到 UI 坐标的缩放，这里只增加
+        /// 相对原生 UI 的展示尺寸，不再根据 SpriteRenderer 单帧 bounds 反复缩小。
+        /// </summary>
+        private float PresentationScale() {
+            GComponent? page = _home?.UIObject;
+            if (page == null || page.isDisposed || page.width < 1f || page.height < 1f)
+                return 1.22f;
+            float pageRatio = Math.Min(page.width / 1600f, page.height / 900f);
+            return Math.Max(1.18f, Math.Min(1.35f, 1.22f * pageRatio));
+        }
+
+        private float AnimationUiScale() => BaseAnimationUiScale * PresentationScale();
+
+        /// <summary>扩大文字及图片时，同时限制菜单的可见尺寸，避免超出主界面。</summary>
+        private void ScalePopupToPage(GComponent page, GComponent popup) {
+            float scale = Math.Min(PresentationScale(),
+                Math.Min((page.width - 12f) / Math.Max(1f, popup.width),
+                    (page.height - 12f) / Math.Max(1f, popup.height)));
+            popup.SetScale(Math.Max(0.5f, scale), Math.Max(0.5f, scale));
+        }
+
+        /// <summary>适配主界面大小变化，角色与静态兜底图使用同一显示比例。</summary>
+        private void SyncPortraitScale() {
+            float scale = PresentationScale();
+            float animationScale = BaseAnimationUiScale * scale;
+            if (_previewAnimator != null && _animation != null && !_animation.isDisposed) {
+                if (Math.Abs(_animation.displayObject.scale.x - animationScale) > 0.01f)
+                    _animation.displayObject.scale = Vector2.one * animationScale;
+            }
+            if (_walkActive && _walkGraph != null && !_walkGraph.isDisposed) {
+                if (Math.Abs(_walkGraph.displayObject.scale.x - animationScale) > 0.01f)
+                    _walkGraph.displayObject.scale = Vector2.one * animationScale;
+            }
+            if (_fallbackImage != null && !_fallbackImage.isDisposed && _host != null) {
+                float width = 194f * scale;
+                float height = 238f * scale;
+                if (Math.Abs(width - _fallbackImage.width) > 0.5f ||
+                    Math.Abs(height - _fallbackImage.height) > 0.5f) {
+                    _fallbackImage.SetSize(width, height);
+                    _fallbackImage.SetXY((_host.width - width) * 0.5f,
+                        (_host.height - height) * 0.5f);
+                }
+            }
+        }
+    }
+}

@@ -82,12 +82,15 @@ namespace StarCompanion.Features.Companion {
             dismiss.onRightClick.Add(CloseMenu);
             page.AddChild(dismiss);
             _menuDismissLayer = dismiss;
+            ScalePopupToPage(page, menu);
             page.AddChild(menu);
             Vector2 at = page.GlobalToLocal(Stage.inst.touchPosition);
-            float x = at.x + 12f + menu.width <= page.width - 6f ? at.x + 12f :
-                at.x - menu.width - 12f;
-            x = Math.Max(6f, Math.Min(Math.Max(6f, page.width - menu.width - 6f), x));
-            float y = Math.Max(6f, Math.Min(Math.Max(6f, page.height - menu.height - 6f), at.y - 28f));
+            float visualWidth = menu.width * menu.scaleX;
+            float visualHeight = menu.height * menu.scaleY;
+            float x = at.x + 12f + visualWidth <= page.width - 6f ? at.x + 12f :
+                at.x - visualWidth - 12f;
+            x = Math.Max(6f, Math.Min(Math.Max(6f, page.width - visualWidth - 6f), x));
+            float y = Math.Max(6f, Math.Min(Math.Max(6f, page.height - visualHeight - 6f), at.y - 28f));
             menu.SetXY(x, y);
             _menu = menu;
         }
@@ -369,13 +372,18 @@ namespace StarCompanion.Features.Companion {
             GComponent page = _home.UIObject;
             _submenu = panel;
             _submenuKind = kind;
+            ScalePopupToPage(page, panel);
             page.AddChild(panel);
             Vector2 origin = page.GlobalToLocal(anchor.LocalToGlobal(Vector2.zero));
-            float desiredX = origin.x + anchor.width + 8f;
-            if (desiredX + panel.width > page.width - 6f)
-                desiredX = origin.x - panel.width - 8f;
-            desiredX = Math.Max(6f, Math.Min(Math.Max(6f, page.width - panel.width - 6f), desiredX));
-            float desiredY = Math.Max(6f, Math.Min(Math.Max(6f, page.height - panel.height - 6f), origin.y - 20f));
+            Vector2 end = page.GlobalToLocal(anchor.LocalToGlobal(
+                new Vector2(anchor.width, anchor.height)));
+            float visualWidth = panel.width * panel.scaleX;
+            float visualHeight = panel.height * panel.scaleY;
+            float desiredX = Math.Max(origin.x, end.x) + 8f;
+            if (desiredX + visualWidth > page.width - 6f)
+                desiredX = origin.x - visualWidth - 8f;
+            desiredX = Math.Max(6f, Math.Min(Math.Max(6f, page.width - visualWidth - 6f), desiredX));
+            float desiredY = Math.Max(6f, Math.Min(Math.Max(6f, page.height - visualHeight - 6f), origin.y - 20f));
             panel.SetXY(desiredX, desiredY);
         }
 

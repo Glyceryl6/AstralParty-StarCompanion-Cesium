@@ -35,13 +35,13 @@ namespace StarCompanion.Features.Companion {
             try {
                 // 原游戏 UIRoomHero/ActivityTrial 同样用 Walk 的独立动画资源。
                 CharacterAnimator animator = await ExternalAssetManager.inst.PlayAnimationInUI(
-                    skin, "Walk", graph, 10f);
+                    skin, "Walk", graph, AnimationUiScale());
                 if (generation != _walkGeneration || _walkGraph != graph || graph.isDisposed) {
                     if (!graph.isDisposed) ExternalAssetManager.inst.StopAnimationInUI(graph);
                     return;
                 }
                 _walkPreviewObject = animator.gameObject;
-                // Walk 直接沿用游戏资源加载器收到的 10f 缩放值。
+                // Walk 与完整动作控制器采用同一个首页相对缩放比例。
                 // 不再按单帧 SpriteRenderer.bounds 缩小角色，也不对其二次偏移。
                 _walkActive = true;
                 RequestActionVoice("Walk");

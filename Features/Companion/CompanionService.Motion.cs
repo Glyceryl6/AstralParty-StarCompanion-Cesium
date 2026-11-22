@@ -169,7 +169,7 @@ namespace StarCompanion.Features.Companion {
 
                 if (graph.displayObject is GoWrapper wrapper) wrapper.wrapTarget = created;
                 else graph.SetNativeObject(new GoWrapper(created));
-                graph.displayObject.scale = Vector2.one * 10f;
+                graph.displayObject.scale = Vector2.one * AnimationUiScale();
                 graph.visible = true;
                 _baseStateHash = CompanionUnityCalls.CurrentState(character.animator);
                 if (_baseStateHash == 0) _baseStateHash = CompanionUnityCalls.FindState(character.animator, "Idle");
