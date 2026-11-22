@@ -131,7 +131,7 @@ namespace StarCompanion.Features.Companion {
             host.AddChild(walkGraph);
             _walkGraph = walkGraph;
 
-            var fallback = new GLoader { name = "StarCompanion_Still", touchable = false };
+            var fallback = new TextureLoader { name = "StarCompanion_Still", touchable = false };
             fallback.SetSize(194f, 238f);
             fallback.SetXY(13f, 8f);
             fallback.fill = FillType.Scale;

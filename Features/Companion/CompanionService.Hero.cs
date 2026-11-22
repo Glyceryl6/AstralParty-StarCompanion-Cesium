@@ -32,18 +32,31 @@ namespace StarCompanion.Features.Companion {
         }
 
         private List<SkinStandingPaintingConfigureItem> AvailableSkins(HeroCardData hero) {
+            // 原 GetStandingPaintingsById() 过滤掉部分活动/未拥有皮肤；这里只列配置，
+            // 选中皮肤不修改账号装备。完整列表包含未获得皮肤，方便预览。
             var results = new List<SkinStandingPaintingConfigureItem>();
-            GameLogicManager game = GameLogicManager.inst;
-            int standingPaintingId = CharacterHandle.GetCharacterStandingPainting(hero.HeroId);
-            List<SkinStandingPaintingConfigureItem>? configs =
-                game.heroCard.GetStandingPaintingsById(standingPaintingId);
-            if (configs != null) {
-                foreach (SkinStandingPaintingConfigureItem skin in configs) {
-                    if (skin != null && (skin.IsDefault || game.bag.ExistItem(skin.ItemID))) results.Add(skin);
+            int standingId = CharacterHandle.GetCharacterStandingPainting(hero.HeroId);
+            if (StaticConfigure.Skin?.StandingPaintingDict != null &&
+                StaticConfigure.Skin.StandingPaintingDict.TryGetValue(standingId, out var group)) {
+                foreach (SkinStandingPaintingConfigureItem skin in group.SkinStandingPaintingConfigureItems) {
+                    if (skin != null) results.Add(skin);
                 }
             }
-            if (results.Count == 0 && hero.standingPainting != null) results.Add(hero.standingPainting);
+            if (results.Count == 0 && hero.standingPainting != null)
+                results.Add(hero.standingPainting);
+            results.Sort((a, b) => {
+                bool aOwned = SkinOwned(a), bOwned = SkinOwned(b);
+                if (aOwned != bOwned) return aOwned ? -1 : 1;
+                if (a.IsDefault != b.IsDefault) return a.IsDefault ? -1 : 1;
+                return a.ItemID.CompareTo(b.ItemID);
+            });
             return results;
+        }
+
+        private static bool SkinOwned(SkinStandingPaintingConfigureItem skin) {
+            try {
+                return skin.IsDefault || GameLogicManager.inst.bag.ExistItem(skin.ItemID);
+            } catch (Exception) { return skin.IsDefault; }
         }
 
         private void SelectHero(HeroCardData hero, bool fromUser) {
@@ -64,11 +77,8 @@ namespace StarCompanion.Features.Companion {
 
         private void SelectSkin(SkinStandingPaintingConfigureItem skin) {
             if (_hero == null) return;
-            // 只改变桌宠预览，不暗中替玩家更换账号装备的皮肤。
-            if (!AvailableSkins(_hero).Exists(s => s.ItemID == skin.ItemID)) {
-                Tip("还没有获得这套皮肤。");
-                return;
-            }
+            // 未拥有的皮肤允许本地预览；不会触发任何购买、装备或服务端请求。
+            if (!AvailableSkins(_hero).Exists(s => s.ItemID == skin.ItemID)) return;
             ResetVoiceForSelection();
             _skin = skin;
             _savedSkinId = skin.ItemID;
@@ -102,7 +112,7 @@ namespace StarCompanion.Features.Companion {
         }
 
         private static string HeroName(HeroCardData hero) =>
-            hero.InfoConfig.NameID.GetLocal(UIStringType.Character);
+            hero.InfoConfig.NickID.GetLocal(UIStringType.Character);
 
         private static string SkinName(SkinStandingPaintingConfigureItem skin) {
             try {

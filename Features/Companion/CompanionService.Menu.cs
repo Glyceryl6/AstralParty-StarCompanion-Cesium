@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using FairyGUI;
 using GameLogic;
+using UI;
 using UnityEngine;
 
 namespace StarCompanion.Features.Companion {
@@ -41,7 +42,6 @@ namespace StarCompanion.Features.Companion {
             };
 
         private void OnPetRightClick() {
-            CesiumLoader.SDK.Logging.SdkLog.Info("StarCompanion", "桌宠收到原生右键事件");
             if (_menu == null || _menu.isDisposed || _menu.parent == null)
                 ShowRootMenu();
         }
@@ -56,7 +56,9 @@ namespace StarCompanion.Features.Companion {
             AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
             AddRootCategory(menu, "播放动作", row++, anchor => ShowActionMenu(anchor));
-            AddRootCategory(menu, "投喂礼物", row++, anchor => ShowGiftMenu(anchor));
+            AddRootCategory(menu,
+                CanGiveGift(_hero) ? "投喂礼物" : "投喂礼物（已满级或未解锁）",
+                row++, anchor => ShowGiftMenu(anchor), CanGiveGift(_hero));
             AddVoiceSwitch(menu, row++);
             AddRootCommand(menu, "重置桌宠位置", row++, ResetPosition);
             AddRootCommand(menu, "关闭菜单", row, CloseMenu);
@@ -79,7 +81,6 @@ namespace StarCompanion.Features.Companion {
             float y = Math.Max(6f, Math.Min(Math.Max(6f, page.height - menu.height - 6f), at.y - 28f));
             menu.SetXY(x, y);
             _menu = menu;
-            CesiumLoader.SDK.Logging.SdkLog.Info("StarCompanion", "已打开桌宠菜单（首页层级）");
         }
 
         private static GComponent MakePopup(string title, float width, float height) {
@@ -96,11 +97,15 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void AddRootCategory(GComponent menu, string label, int index,
-            Action<GObject> open) {
+            Action<GObject> open, bool enabled = true) {
             var row = AddButton(menu, label + "   ›", 9f, 45f + MenuRowHeight * index,
                 menu.width - 18f, MenuRowHeight - 3f, 17);
-            row.onRollOver.Add(() => open(row));
-            row.onClick.Add(() => open(row));
+            row.touchable = enabled;
+            row.grayed = !enabled;
+            if (enabled) {
+                row.onRollOver.Add(() => open(row));
+                row.onClick.Add(() => open(row));
+            }
         }
 
         private void AddRootCommand(GComponent menu, string label, int index, Action action) {
@@ -134,14 +139,27 @@ namespace StarCompanion.Features.Companion {
                 width - 20f, 29f, fontSize);
             text.touchable = false;
             row.AddChild(text);
+            // 所有动作和列表操作复用相同的悬停高亮；离开后还原，不依赖 GButton 资源。
+            row.onRollOver.Add(() => {
+                if (row.isDisposed || !row.touchable) return;
+                background.DrawRect(width, height, 1,
+                    new Color(0.56f, 0.72f, 0.91f, 1f),
+                    new Color(0.27f, 0.42f, 0.59f, 1f));
+            });
+            row.onRollOut.Add(() => {
+                if (row.isDisposed) return;
+                background.DrawRect(width, height, 1,
+                    new Color(0.29f, 0.36f, 0.45f, 0.9f),
+                    new Color(0.17f, 0.23f, 0.30f, 0.97f));
+            });
             parent.AddChild(row);
             return row;
         }
 
-        private void ShowHeroMenu(GObject anchor) {
-            if (_submenuKind == "hero" && _submenu?.parent != null) return;
+        private void ShowHeroMenu(GObject anchor, bool refresh = false) {
+            if (!refresh && _submenuKind == "hero" && _submenu?.parent != null) return;
             var choices = new List<MenuChoice>();
-            foreach (HeroCardData hero in AvailableHeroes()) {
+            foreach (HeroCardData hero in SortedHeroes()) {
                 HeroCardData selected = hero;
                 choices.Add(Choice(HeroName(hero) + (hero.IsHas ? "" : "（预览）"),
                     PortraitForHero(hero.standingPainting), () => {
@@ -149,7 +167,7 @@ namespace StarCompanion.Features.Companion {
                         UpdateCardSelection(selected.HeroId);
                     }, hero.HeroId, hero.HeroId == _savedHeroId));
             }
-            ShowCardMenu(anchor, "选择角色（滚轮或左右箭头滑动）", "hero", choices);
+            ShowHeroGridMenu(anchor, choices);
         }
 
         private void ShowSkinMenu(GObject anchor) {
@@ -157,7 +175,8 @@ namespace StarCompanion.Features.Companion {
             var choices = new List<MenuChoice>();
             foreach (SkinStandingPaintingConfigureItem skin in AvailableSkins(_hero)) {
                 SkinStandingPaintingConfigureItem selected = skin;
-                choices.Add(Choice(SkinName(skin), PortraitForSkin(skin), () => {
+                choices.Add(Choice(SkinName(skin) + (SkinOwned(skin) ? "" : "（未拥有·仅预览）"),
+                    PortraitForSkin(skin), () => {
                     SelectSkin(selected);
                     UpdateCardSelection(selected.ItemID);
                 }, skin.ItemID, skin.ItemID == _savedSkinId));
@@ -229,7 +248,8 @@ namespace StarCompanion.Features.Companion {
                     new Color(0.14f, 0.20f, 0.27f, 0.96f));
                 card.AddChild(back);
                 if (!string.IsNullOrEmpty(choice.Portrait)) {
-                    var portrait = new GLoader {
+                    // 动态创建的普通 GLoader 不会走本游戏 TextureManager 的外部资源加载器。
+                var portrait = new TextureLoader {
                         fill = FillType.Scale, align = AlignType.Center,
                         verticalAlign = VertAlignType.Middle, touchable = false
                     };
@@ -354,6 +374,8 @@ namespace StarCompanion.Features.Companion {
             _cardScrollPressed = false;
             _cardScrollDragging = false;
             _cardCheckmarks.Clear();
+            ResetHeroGridReferences();
+            CloseGiftConfirmation();
             if (panel != null && !panel.isDisposed) {
                 try {
                     panel.Dispose();
