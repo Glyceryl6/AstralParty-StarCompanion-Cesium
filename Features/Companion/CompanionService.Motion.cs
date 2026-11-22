@@ -184,6 +184,7 @@ namespace StarCompanion.Features.Companion {
                 _directState = false;
                 _previewAnimator = character;
                 _previewObject = created;
+                CompanionUnityCalls.SetFacing(_previewObject, _faceLeft);
                 SyncAnimationSfxIds(character.animator);
                 _prefabHandle = prefabHandle;
                 _roleHandle = roleHandle;

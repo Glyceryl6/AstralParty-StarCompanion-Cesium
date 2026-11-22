@@ -41,6 +41,7 @@ namespace StarCompanion.Features.Companion {
                     return;
                 }
                 _walkPreviewObject = animator.gameObject;
+                CompanionUnityCalls.SetFacing(_walkPreviewObject, _faceLeft);
                 // Walk 与完整动作控制器采用同一个首页相对缩放比例。
                 // 不再按单帧 SpriteRenderer.bounds 缩小角色，也不对其二次偏移。
                 _walkActive = true;

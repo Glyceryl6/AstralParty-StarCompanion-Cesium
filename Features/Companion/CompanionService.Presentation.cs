@@ -20,7 +20,7 @@ namespace StarCompanion.Features.Companion {
             return Math.Max(1.18f, Math.Min(1.35f, 1.22f * pageRatio));
         }
 
-        private float AnimationUiScale() => BaseAnimationUiScale * PresentationScale();
+        private float AnimationUiScale() => BaseAnimationUiScale * PresentationScale() * (_scalePercent / 100f);
 
         /// <summary>扩大文字及图片时，同时限制菜单的可见尺寸，避免超出主界面。</summary>
         private void ScalePopupToPage(GComponent page, GComponent popup) {
@@ -33,8 +33,8 @@ namespace StarCompanion.Features.Companion {
 
         /// <summary>适配主界面大小变化，角色与静态兜底图使用同一显示比例。</summary>
         private void SyncPortraitScale() {
-            float scale = PresentationScale();
-            float animationScale = BaseAnimationUiScale * scale;
+            float scale = PresentationScale() * (_scalePercent / 100f);
+            float animationScale = AnimationUiScale();
             if (_previewAnimator != null && _animation != null && !_animation.isDisposed) {
                 if (Math.Abs(_animation.displayObject.scale.x - animationScale) > 0.01f)
                     _animation.displayObject.scale = Vector2.one * animationScale;
@@ -52,6 +52,10 @@ namespace StarCompanion.Features.Companion {
                     _fallbackImage.SetXY((_host.width - width) * 0.5f,
                         (_host.height - height) * 0.5f);
                 }
+                // 静态兜底和动态图遵循相同朝向，翻转轴以人物中心为准。
+                _fallbackImage.scaleX = _faceLeft ? -1f : 1f;
+                _fallbackImage.SetXY(_faceLeft ? (_host.width + width) * 0.5f :
+                    (_host.width - width) * 0.5f, (_host.height - height) * 0.5f);
             }
         }
     }

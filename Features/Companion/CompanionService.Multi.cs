@@ -59,12 +59,16 @@ namespace StarCompanion.Features.Companion {
                 if (root._config != null) {
                     // 删除中间实例时，将后续角色、皮肤和位置整体前移。
                     string[] fields = { "heroId", "skinId", "positionX", "positionY",
-                        "positionVisualX", "positionVisualY" };
+                        "positionVisualX", "positionVisualY", "scalePercent" };
                     foreach (string field in fields) {
                         for (int i = _slotIndex; i < count - 1; i++) {
                             int currentValue = root._config.GetInt(root.IndexedKey(i + 1, field), -1);
                             root._config.Set(root.IndexedKey(i, field), currentValue);
                         }
+                    }
+                    for (int i = _slotIndex; i < count - 1; i++) {
+                        bool face = root._config.GetBool(root.IndexedKey(i + 1, "faceLeft"), false);
+                        root._config.Set(root.IndexedKey(i, "faceLeft"), face);
                     }
                 }
             } catch (Exception) { /* 即使无法保留配置，也应能够移除额外桌宠。 */ }

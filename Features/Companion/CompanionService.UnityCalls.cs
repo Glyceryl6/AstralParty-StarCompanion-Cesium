@@ -11,7 +11,21 @@ namespace StarCompanion.Features.Companion {
     /// 参见 CesiumLoader 的 SDK-UnityInterop 约定。
     /// </summary>
     internal static class CompanionUnityCalls {
+        // Unity Transform 的访问与写入隔离在非内联方法，符合 IL2CPP ECall 限制。
         [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RawSetFacing(GameObject target, bool left) {
+            Transform transform = target.transform;
+            Vector3 scale = transform.localScale;
+            scale.x = Math.Abs(scale.x) * (left ? -1f : 1f);
+            transform.localScale = scale;
+        }
+
+        internal static void SetFacing(GameObject? target, bool left) {
+            if (target == null) return;
+            try { RawSetFacing(target, left); }
+            catch (Exception) { /* 新预览资源可能在切换过程中释放。 */ }
+        }
+
         private static GameObject RawInstantiate(GameObject source) =>
             UnityEngine.Object.Instantiate(source);
 

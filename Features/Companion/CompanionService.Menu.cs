@@ -53,7 +53,7 @@ namespace StarCompanion.Features.Companion {
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             CloseOtherCompanionMenus();
             CloseMenu();
-            var menu = MakePopup("星伴桌宠 " + (_slotIndex + 1), RootWidth, 405f);
+            var menu = MakePopup("星伴桌宠 " + (_slotIndex + 1), RootWidth, 443f);
             int row = 0;
             AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
@@ -71,6 +71,7 @@ namespace StarCompanion.Features.Companion {
                     () => ChangeCompanionCount(-1), _companionCount > 1);
             }
             AddRootCommand(menu, "重置桌宠位置", row++, ResetPosition);
+            AddRootCategory(menu, "大小与朝向", row++, anchor => ShowAppearanceMenu(anchor));
             // 空白处点击即可关闭，不再占用一行专门的关闭按钮。
             GComponent page = _home.UIObject;
             // 完全透明，但可接收点击：单击首页空白处关闭菜单。放在菜单后面。

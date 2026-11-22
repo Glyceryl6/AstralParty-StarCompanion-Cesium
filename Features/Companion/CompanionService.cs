@@ -80,7 +80,9 @@ namespace StarCompanion.Features.Companion {
                 config.SetDefault("companion.voiceEnabled", true, ConfigDoc.All("桌宠播放动作时是否播放角色原生语音"));
                 config.SetDefault("companion.count", 1, ConfigDoc.All("首页同时显示桌宠数量，1-4"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
-                config.SetDefault("companion.heroSortAscending", true, ConfigDoc.All("角色列表是否升序"));
+                config.SetDefault("companion.heroSortAscending", false, ConfigDoc.All("角色列表是否升序（默认降序）"));
+                config.SetDefault("companion.scalePercent", 100, ConfigDoc.All("第一位桌宠大小，100 表示原比例"));
+                config.SetDefault("companion.faceLeft", false, ConfigDoc.All("第一位桌宠是否朝左"));
                 if (_slotIndex > 0) {
                     config.SetDefault(SlotKey("heroId"), 0, ConfigDoc.All("额外桌宠的角色 ID"));
                     config.SetDefault(SlotKey("skinId"), 0, ConfigDoc.All("额外桌宠的皮肤 ID"));
@@ -88,6 +90,8 @@ namespace StarCompanion.Features.Companion {
                     config.SetDefault(SlotKey("positionY"), -1, ConfigDoc.All("额外桌宠纵向位置"));
                     config.SetDefault(SlotKey("positionVisualX"), -1, ConfigDoc.All("额外桌宠可见区域横向位置"));
                     config.SetDefault(SlotKey("positionVisualY"), -1, ConfigDoc.All("额外桌宠可见区域纵向位置"));
+                    config.SetDefault(SlotKey("scalePercent"), 100, ConfigDoc.All("额外桌宠大小，100 表示原比例"));
+                    config.SetDefault(SlotKey("faceLeft"), false, ConfigDoc.All("额外桌宠是否朝左"));
                 }
                 config.SaveIfDirty();
                 _shown = config.GetBool("companion.visible", true);
@@ -98,7 +102,9 @@ namespace StarCompanion.Features.Companion {
                 _savedVisualX = config.GetInt(SlotKey("positionVisualX"), -1);
                 _savedVisualY = config.GetInt(SlotKey("positionVisualY"), -1);
                 _heroSortMode = Math.Max(0, Math.Min(2, config.GetInt("companion.heroSort", 0)));
-                _heroSortAscending = config.GetBool("companion.heroSortAscending", true);
+                _heroSortAscending = config.GetBool("companion.heroSortAscending", false);
+                _scalePercent = ClampScalePercent(config.GetInt(SlotKey("scalePercent"), 100));
+                _faceLeft = config.GetBool(SlotKey("faceLeft"), false);
                 if (_slotIndex == 0)
                     _companionCount = Math.Max(1, Math.Min(MaxCompanionCount,
                         config.GetInt("companion.count", 1)));
@@ -115,12 +121,14 @@ namespace StarCompanion.Features.Companion {
                 bool enabled = config.GetBool("companion.voiceEnabled", true);
                 ApplyVoiceToAllCompanions(enabled);
                 _shown = config.GetBool("companion.visible", true);
+                ApplyAppearanceConfig();
                 if (_slotIndex == 0) {
                     _companionCount = Math.Max(1, Math.Min(MaxCompanionCount,
                         config.GetInt("companion.count", 1)));
                     foreach (CompanionService pet in _otherCompanions) {
                         pet._shown = _shown;
                         pet.ApplyVoiceLocally(enabled);
+                        pet.ApplyAppearanceConfig();
                     }
                 }
             } catch (Exception ex) {
