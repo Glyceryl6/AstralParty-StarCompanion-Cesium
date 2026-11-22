@@ -219,7 +219,7 @@ namespace StarCompanion.Features.Companion {
         private void ShowCardMenu(GObject anchor, string title, string kind, List<MenuChoice> choices) {
             CloseSubMenu();
             float width = Math.Min(610f, Math.Max(330f, GRoot.inst.width - 24f));
-            const float height = 270f;
+            float height = kind == "gift" ? 475f : 270f;
             var panel = MakePopup(title, width, height);
             if (choices.Count == 0) {
                 var empty = MakeLabel("暂无可选内容", 24f, 95f, width - 40f, 48f, 18);
@@ -285,6 +285,7 @@ namespace StarCompanion.Features.Companion {
             _cardScroll = Math.Min(_cardMaxScroll,
                 kind == "hero" ? _heroScroll : kind == "skin" ? _skinScroll : _giftScroll);
             content.SetXY(-_cardScroll, 0f);
+            if (kind == "gift") BuildGiftConfirmation(panel, width);
             viewport.displayObject.onMouseWheel.Add(context => {
                 if (context.inputEvent != null) {
                     ScrollCards(-Math.Sign(context.inputEvent.mouseWheelDelta) * CardStep);
