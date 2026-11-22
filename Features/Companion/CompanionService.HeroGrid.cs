@@ -11,6 +11,7 @@ namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
         // 与原版角色面板一致：四列角色、纵向滚动、默认/友情/PVE 三种排序。
         private int _heroSortMode;
+        private bool _heroGridRefreshPending;
         private bool _heroSortAscending;
         private GComponent? _heroGridContent;
         private GComponent? _heroGridViewport;
@@ -158,8 +159,16 @@ namespace StarCompanion.Features.Companion {
                 _config?.Set("companion.heroSortAscending", _heroSortAscending);
                 _config?.SaveIfDirty();
             } catch (Exception) { /* 当前排序在本次菜单中仍有效。 */ }
-            if (_menu != null && !_menu.isDisposed && _menu.numChildren > 2)
-                ShowHeroMenu(_menu.GetChildAt(2), true);
+            // 原版下拉框的 onChanged 回调里不能立即销毁当前下拉框，
+            // 留到下一次更新再刷新，避免弹窗仍在处理鼠标事件时被 Dispose。
+            _heroGridRefreshPending = true;
+        }
+
+        private void RefreshHeroGridAfterSort() {
+            if (!_heroGridRefreshPending) return;
+            _heroGridRefreshPending = false;
+            if (_submenuKind == "hero" && _menu != null && !_menu.isDisposed &&
+                _menu.numChildren > 2) ShowHeroMenu(_menu.GetChildAt(2), true);
         }
 
         private void UpdateHeroGridScroll(float offset) {

@@ -124,7 +124,7 @@ namespace StarCompanion.Features.Companion {
             row.touchable = enabled;
             row.grayed = !enabled;
             if (enabled) {
-                row.onRollOver.Add(() => open(row));
+                row.onRollOver.Add(() => { if (!_menuDragPressed) open(row); });
                 row.onClick.Add(() => open(row));
             }
         }
@@ -136,7 +136,7 @@ namespace StarCompanion.Features.Companion {
             row.touchable = enabled;
             row.grayed = !enabled;
             if (enabled) {
-                row.onRollOver.Add(CloseSubMenu);
+                row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
                 row.onClick.Add(() => action());
             }
         }
@@ -144,7 +144,7 @@ namespace StarCompanion.Features.Companion {
         private void AddVoiceSwitch(GComponent menu, int index) {
             var row = AddButton(menu, _voiceEnabled ? "动作语音：开启" : "动作语音：关闭",
                 9f, 45f + MenuRowHeight * index, menu.width - 18f, MenuRowHeight - 3f, 17);
-            row.onRollOver.Add(CloseSubMenu);
+            row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
             row.onClick.Add(() => {
                 SetVoiceEnabled(!_voiceEnabled);
                 if (row.GetChildAt(1) is GTextField text && !text.isDisposed)

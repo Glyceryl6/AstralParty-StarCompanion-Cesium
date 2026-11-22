@@ -56,6 +56,7 @@ namespace StarCompanion.Features.Companion {
                 TryRevealAnimation(now);
                 RefreshPetHitArea();
                 CleanupDismissedMenu();
+                RefreshHeroGridAfterSort();
             } catch (Exception ex) {
                 if (!_warned) {
                     _warned = true;
