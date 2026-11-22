@@ -78,7 +78,27 @@ namespace StarCompanion.Features.Companion {
                 _savedVisualY = config.GetInt("companion.positionVisualY", -1);
                 _voiceEnabled = config.GetBool("companion.voiceEnabled", true);
                 _config = config;
+                SdkLog.Info("StarCompanion", "已读取动作语音配置：" +
+                    (_voiceEnabled ? "开启" : "关闭") + "（config.json）");
             } catch (Exception ex) { SdkLog.Warn("StarCompanion", "读取配置失败：" + ex.Message); }
+        }
+
+        // SDK 会在 config.json 成功热重载后调用 OnConfigChanged，旧版本只读了一次。
+        internal void ApplyConfigChanges() {
+            ModConfig? config = _config ?? _owner.Config;
+            if (config == null) return;
+            try {
+                bool enabled = config.GetBool("companion.voiceEnabled", true);
+                if (enabled != _voiceEnabled) {
+                    _voiceEnabled = enabled;
+                    if (!enabled) ResetVoiceForSelection();
+                    SyncAnimationSoundFilter();
+                    SdkLog.Info("StarCompanion", "桌宠动作语音" + (enabled ? "已开启" : "已关闭"));
+                }
+                _shown = config.GetBool("companion.visible", true);
+            } catch (Exception ex) {
+                SdkLog.Warn("StarCompanion", "应用热重载配置失败：" + ex.Message);
+            }
         }
 
         private void SaveSelection() {

@@ -12,6 +12,7 @@ namespace StarCompanion {
 
         public override void OnInitialize() => _service = new CompanionService(this);
         public override void OnUpdate() => _service?.Tick();
+        public override void OnConfigChanged() => _service?.ApplyConfigChanges();
         public override void OnSceneLoaded(Scene scene, LoadSceneMode mode) => _service?.Detach();
         public override void OnSceneUnloaded(Scene scene) => _service?.Detach();
         public override void OnUnload() { _service?.Dispose(); _service = null; }
