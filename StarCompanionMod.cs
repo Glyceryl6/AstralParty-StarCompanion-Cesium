@@ -1,0 +1,19 @@
+using CesiumLoader.SDK.Mods;
+using StarCompanion.Features.Companion;
+using UnityEngine.SceneManagement;
+
+namespace StarCompanion {
+    public sealed class StarCompanionMod : ModBase {
+        private CompanionService? _service;
+
+        public override string Name => "StarCompanion";
+        public override string Version => "0.1.0";
+        public override string Description => "可交互的首页动态角色桌宠。";
+
+        public override void OnInitialize() => _service = new CompanionService(this);
+        public override void OnUpdate() => _service?.Tick();
+        public override void OnSceneLoaded(Scene scene, LoadSceneMode mode) => _service?.Detach();
+        public override void OnSceneUnloaded(Scene scene) => _service?.Detach();
+        public override void OnUnload() { _service?.Dispose(); _service = null; }
+    }
+}

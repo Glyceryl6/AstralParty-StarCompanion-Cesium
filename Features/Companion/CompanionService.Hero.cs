@@ -1,0 +1,103 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using GameLogic;
+using Tools;
+using UI;
+
+namespace StarCompanion.Features.Companion {
+    internal sealed partial class CompanionService {
+        private void PopulateInitialHero() {
+            try {
+                List<HeroCardData> heroes = AvailableHeroes();
+                if (heroes.Count == 0) {
+                    if (_caption != null) _caption.text = "等待角色数据加载…";
+                    return;
+                }
+                HeroCardData? chosen = heroes.Find(h => h.HeroId == _savedHeroId)
+                    ?? heroes.Find(h => h.IsHas) ?? heroes[0];
+                SelectHero(chosen, fromUser: false);
+            } catch (Exception ex) { Tip("暂时无法加载角色：" + ex.Message); }
+        }
+
+        private List<HeroCardData> AvailableHeroes() {
+            var results = new List<HeroCardData>();
+            GameLogicManager game = GameLogicManager.inst;
+            if (game == null || !game.initialize || game.heroCard == null) return results;
+            List<HeroCardData>? all = game.heroCard.GetHeroCards(true);
+            if (all == null) return results;
+            foreach (HeroCardData hero in all) {
+                if (hero != null && hero.InfoConfig != null && hero.standingPainting != null)
+                    results.Add(hero);
+            }
+            results.Sort((a, b) => a.HeroId.CompareTo(b.HeroId));
+            return results;
+        }
+
+        private List<SkinStandingPaintingConfigureItem> AvailableSkins(HeroCardData hero) {
+            var results = new List<SkinStandingPaintingConfigureItem>();
+            GameLogicManager game = GameLogicManager.inst;
+            int standingPaintingId = CharacterHandle.GetCharacterStandingPainting(hero.HeroId);
+            List<SkinStandingPaintingConfigureItem>? configs =
+                game.heroCard.GetStandingPaintingsById(standingPaintingId);
+            if (configs != null) {
+                foreach (SkinStandingPaintingConfigureItem skin in configs) {
+                    if (skin != null && (skin.IsDefault || game.bag.ExistItem(skin.ItemID))) results.Add(skin);
+                }
+            }
+            if (results.Count == 0 && hero.standingPainting != null) results.Add(hero.standingPainting);
+            return results;
+        }
+
+        private void SelectHero(HeroCardData hero, bool fromUser) {
+            _hero = hero;
+            _savedHeroId = hero.HeroId;
+            List<SkinStandingPaintingConfigureItem> skins = AvailableSkins(hero);
+            SkinStandingPaintingConfigureItem? selected = skins.Find(s => s.ItemID == _savedSkinId)
+                ?? skins.Find(s => s.ItemID == hero.UseDressId)
+                ?? (skins.Count > 0 ? skins[0] : hero.standingPainting);
+            _skin = selected;
+            _savedSkinId = selected?.ItemID ?? 0;
+            SaveSelection();
+            RenderSelectedHero();
+            RequestAnimation(fromUser ? "Show" : "Idle", fromUser ? 1.6f : 0f);
+        }
+
+        private void SelectSkin(SkinStandingPaintingConfigureItem skin) {
+            if (_hero == null) return;
+            // 只改变桌宠预览，不暗中替玩家更换账号装备的皮肤。
+            if (!AvailableSkins(_hero).Exists(s => s.ItemID == skin.ItemID)) {
+                Tip("还没有获得这套皮肤。");
+                return;
+            }
+            _skin = skin;
+            _savedSkinId = skin.ItemID;
+            SaveSelection();
+            RenderSelectedHero();
+            RequestAnimation("Show", 1.6f);
+        }
+
+        private void RenderSelectedHero() {
+            if (_hero == null || _skin == null) return;
+            if (_fallbackImage != null && !_fallbackImage.isDisposed) {
+                _fallbackImage.url = _skin.GetCharacterReady();
+                _fallbackImage.visible = true;
+            }
+            if (_caption != null && !_caption.isDisposed) {
+                string name = _hero.InfoConfig.NameID.GetLocal(UIStringType.Character);
+                _caption.text = name + "  ·  右键互动";
+            }
+            InvalidateAnimation();
+        }
+
+        private static string HeroName(HeroCardData hero) =>
+            hero.InfoConfig.NameID.GetLocal(UIStringType.Character);
+
+        private static string SkinName(SkinStandingPaintingConfigureItem skin) {
+            try {
+                ItemInfoConfigure? info = skin.ItemID.GetItemInfoConfigure();
+                return info != null ? info.NameID.GetLocal(UIStringType.Item) : "默认外观";
+            } catch (Exception) { return "外观 " + skin.ItemID; }
+        }
+    }
+}
