@@ -31,6 +31,14 @@ namespace StarCompanion.Features.Companion {
         internal CompanionService(ModBase owner) { _owner = owner; }
 
         internal void Tick() {
+            TickSingle();
+            if (_slotIndex == 0) {
+                RebuildAdditionalCompanionsIfNeeded();
+                TickAdditionalCompanions();
+            }
+        }
+
+        private void TickSingle() {
             float now = Realtime();
             if (now < _nextTick) return;
             _nextTick = now + 0.15f;
@@ -68,14 +76,30 @@ namespace StarCompanion.Features.Companion {
                 config.SetDefault("companion.positionVisualX", -1, ConfigDoc.All("桌宠可见立绘横向位置比例，-1 表示使用原有位置"));
                 config.SetDefault("companion.positionVisualY", -1, ConfigDoc.All("桌宠可见立绘纵向位置比例，-1 表示使用原有位置"));
                 config.SetDefault("companion.voiceEnabled", true, ConfigDoc.All("桌宠播放动作时是否播放角色原生语音"));
+                config.SetDefault("companion.count", 1, ConfigDoc.All("首页同时显示桌宠数量，1-4"));
+                config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
+                config.SetDefault("companion.heroSortAscending", true, ConfigDoc.All("角色列表是否升序"));
+                if (_slotIndex > 0) {
+                    config.SetDefault(SlotKey("heroId"), 0, ConfigDoc.All("额外桌宠的角色 ID"));
+                    config.SetDefault(SlotKey("skinId"), 0, ConfigDoc.All("额外桌宠的皮肤 ID"));
+                    config.SetDefault(SlotKey("positionX"), -1, ConfigDoc.All("额外桌宠横向位置"));
+                    config.SetDefault(SlotKey("positionY"), -1, ConfigDoc.All("额外桌宠纵向位置"));
+                    config.SetDefault(SlotKey("positionVisualX"), -1, ConfigDoc.All("额外桌宠可见区域横向位置"));
+                    config.SetDefault(SlotKey("positionVisualY"), -1, ConfigDoc.All("额外桌宠可见区域纵向位置"));
+                }
                 config.SaveIfDirty();
                 _shown = config.GetBool("companion.visible", true);
-                _savedHeroId = config.GetInt("companion.heroId", 0);
-                _savedSkinId = config.GetInt("companion.skinId", 0);
-                _savedPosX = config.GetInt("companion.positionX", -1);
-                _savedPosY = config.GetInt("companion.positionY", -1);
-                _savedVisualX = config.GetInt("companion.positionVisualX", -1);
-                _savedVisualY = config.GetInt("companion.positionVisualY", -1);
+                _savedHeroId = config.GetInt(SlotKey("heroId"), 0);
+                _savedSkinId = config.GetInt(SlotKey("skinId"), 0);
+                _savedPosX = config.GetInt(SlotKey("positionX"), -1);
+                _savedPosY = config.GetInt(SlotKey("positionY"), -1);
+                _savedVisualX = config.GetInt(SlotKey("positionVisualX"), -1);
+                _savedVisualY = config.GetInt(SlotKey("positionVisualY"), -1);
+                _heroSortMode = Math.Max(0, Math.Min(2, config.GetInt("companion.heroSort", 0)));
+                _heroSortAscending = config.GetBool("companion.heroSortAscending", true);
+                if (_slotIndex == 0)
+                    _companionCount = Math.Max(1, Math.Min(MaxCompanionCount,
+                        config.GetInt("companion.count", 1)));
                 _voiceEnabled = config.GetBool("companion.voiceEnabled", true);
                 _config = config;
                 SdkLog.Info("StarCompanion", "已读取动作语音配置：" +
@@ -89,13 +113,16 @@ namespace StarCompanion.Features.Companion {
             if (config == null) return;
             try {
                 bool enabled = config.GetBool("companion.voiceEnabled", true);
-                if (enabled != _voiceEnabled) {
-                    _voiceEnabled = enabled;
-                    if (!enabled) ResetVoiceForSelection();
-                    SyncAnimationSoundFilter();
-                    SdkLog.Info("StarCompanion", "桌宠动作语音" + (enabled ? "已开启" : "已关闭"));
-                }
+                ApplyVoiceToAllCompanions(enabled);
                 _shown = config.GetBool("companion.visible", true);
+                if (_slotIndex == 0) {
+                    _companionCount = Math.Max(1, Math.Min(MaxCompanionCount,
+                        config.GetInt("companion.count", 1)));
+                    foreach (CompanionService pet in _otherCompanions) {
+                        pet._shown = _shown;
+                        pet.ApplyVoiceLocally(enabled);
+                    }
+                }
             } catch (Exception ex) {
                 SdkLog.Warn("StarCompanion", "应用热重载配置失败：" + ex.Message);
             }
@@ -104,8 +131,8 @@ namespace StarCompanion.Features.Companion {
         private void SaveSelection() {
             if (_config == null) return;
             try {
-                _config.Set("companion.heroId", _savedHeroId);
-                _config.Set("companion.skinId", _savedSkinId);
+                _config.Set(SlotKey("heroId"), _savedHeroId);
+                _config.Set(SlotKey("skinId"), _savedSkinId);
                 _config.SaveIfDirty();
             } catch (Exception ex) { SdkLog.Warn("StarCompanion", "保存角色选择失败：" + ex.Message); }
         }
@@ -188,13 +215,13 @@ namespace StarCompanion.Features.Companion {
                 _positionPageHeight = page.height;
                 return;
             }
-            float x = page.width - _host.width - 310f;
+            float x = page.width - _host.width - 310f - _slotIndex * 170f;
             float y = page.height - _host.height - 110f;
             // 由首页真正的“装扮/玩家资料”按钮定位，而非用整个页面的右边界推算。
             if (page is UIHomePanel ui && ui.btn_PlayerGuide != null &&
                 !ui.btn_PlayerGuide.isDisposed) {
                 GObject guide = ui.btn_PlayerGuide;
-                x = guide.x - _host.width - 16f;
+                x = guide.x - _host.width - 16f - _slotIndex * 170f;
                 y = guide.y + guide.height * 0.5f - _host.height * 0.5f;
             }
             float maxY = Math.Max(8f, page.height - _host.height - 8f);
@@ -219,6 +246,7 @@ namespace StarCompanion.Features.Companion {
         }
 
         internal void Detach() {
+            DetachAdditionalCompanions();
             InvalidateAnimation();
             CloseMenu();
             GGraph? graph = _animation;

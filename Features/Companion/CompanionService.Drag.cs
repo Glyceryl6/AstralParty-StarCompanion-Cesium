@@ -140,10 +140,10 @@ namespace StarCompanion.Features.Companion {
         private void SavePositionConfig() {
             if (_config == null) return;
             try {
-                _config.Set("companion.positionX", _savedPosX);
-                _config.Set("companion.positionY", _savedPosY);
-                _config.Set("companion.positionVisualX", _savedVisualX);
-                _config.Set("companion.positionVisualY", _savedVisualY);
+                _config.Set(SlotKey("positionX"), _savedPosX);
+                _config.Set(SlotKey("positionY"), _savedPosY);
+                _config.Set(SlotKey("positionVisualX"), _savedVisualX);
+                _config.Set(SlotKey("positionVisualY"), _savedVisualY);
                 _config.SaveIfDirty();
             } catch (Exception ex) {
                 CesiumLoader.SDK.Logging.SdkLog.Warn("StarCompanion", "保存桌宠位置失败：" + ex.Message);

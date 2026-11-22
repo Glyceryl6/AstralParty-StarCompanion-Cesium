@@ -11,8 +11,10 @@ namespace StarCompanion.Features.Companion {
             try {
                 List<HeroCardData> heroes = AvailableHeroes();
                 if (heroes.Count == 0) return;
+                List<HeroCardData> owned = heroes.FindAll(h => h.IsHas);
                 HeroCardData? chosen = heroes.Find(h => h.HeroId == _savedHeroId)
-                    ?? heroes.Find(h => h.IsHas) ?? heroes[0];
+                    ?? (owned.Count > 0 ? owned[Math.Min(_slotIndex, owned.Count - 1)] :
+                        heroes[Math.Min(_slotIndex, heroes.Count - 1)]);
                 SelectHero(chosen, fromUser: false);
             } catch (Exception ex) { Tip("暂时无法加载角色：" + ex.Message); }
         }

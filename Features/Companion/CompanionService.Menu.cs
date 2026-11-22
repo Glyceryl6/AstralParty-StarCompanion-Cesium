@@ -50,8 +50,9 @@ namespace StarCompanion.Features.Companion {
         private void ShowRootMenu() {
             if (_hero == null) { Tip("角色数据尚未就绪。"); return; }
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
+            CloseOtherCompanionMenus();
             CloseMenu();
-            var menu = MakePopup("星伴桌宠", RootWidth, 355f);
+            var menu = MakePopup("星伴桌宠 " + (_slotIndex + 1), RootWidth, 443f);
             int row = 0;
             AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
@@ -60,6 +61,14 @@ namespace StarCompanion.Features.Companion {
                 CanGiveGift(_hero) ? "投喂礼物" : "投喂礼物（已满级或未解锁）",
                 row++, anchor => ShowGiftMenu(anchor), CanGiveGift(_hero));
             AddVoiceSwitch(menu, row++);
+            AddRootCommand(menu, "增加一位桌宠", row++, () => ChangeCompanionCount(1),
+                (_rootCompanion ?? this)._companionCount < MaxCompanionCount);
+            if (_slotIndex > 0) {
+                AddRootCommand(menu, "移除当前桌宠", row++, RemoveThisCompanion);
+            } else {
+                AddRootCommand(menu, "移除最后一位桌宠", row++,
+                    () => ChangeCompanionCount(-1), _companionCount > 1);
+            }
             AddRootCommand(menu, "重置桌宠位置", row++, ResetPosition);
             AddRootCommand(menu, "关闭菜单", row, CloseMenu);
             GComponent page = _home.UIObject;
@@ -108,11 +117,16 @@ namespace StarCompanion.Features.Companion {
             }
         }
 
-        private void AddRootCommand(GComponent menu, string label, int index, Action action) {
+        private void AddRootCommand(GComponent menu, string label, int index,
+            Action action, bool enabled = true) {
             var row = AddButton(menu, label, 9f, 45f + MenuRowHeight * index,
                 menu.width - 18f, MenuRowHeight - 3f, 17);
-            row.onRollOver.Add(CloseSubMenu);
-            row.onClick.Add(() => action());
+            row.touchable = enabled;
+            row.grayed = !enabled;
+            if (enabled) {
+                row.onRollOver.Add(CloseSubMenu);
+                row.onClick.Add(() => action());
+            }
         }
 
         private void AddVoiceSwitch(GComponent menu, int index) {
