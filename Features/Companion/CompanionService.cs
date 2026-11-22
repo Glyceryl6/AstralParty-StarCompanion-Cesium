@@ -102,8 +102,6 @@ namespace StarCompanion.Features.Companion {
                         config.GetInt("companion.count", 1)));
                 _voiceEnabled = config.GetBool("companion.voiceEnabled", true);
                 _config = config;
-                SdkLog.Info("StarCompanion", "已读取动作语音配置：" +
-                    (_voiceEnabled ? "开启" : "关闭") + "（config.json）");
             } catch (Exception ex) { SdkLog.Warn("StarCompanion", "读取配置失败：" + ex.Message); }
         }
 
@@ -279,7 +277,10 @@ namespace StarCompanion.Features.Companion {
             }
         }
 
-        public void Dispose() => Detach();
+        public void Dispose() {
+            Detach();
+            if (_slotIndex == 0) _otherCompanions.Clear();
+        }
 
         private static GTextField MakeLabel(string text, float x, float y, float width, float height, int size) {
             var label = new GTextField { text = text, singleLine = true };
