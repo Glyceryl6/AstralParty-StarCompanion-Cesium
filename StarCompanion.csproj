@@ -14,6 +14,8 @@
     <Reference Include="UnityEngine.CoreModule"><HintPath>refs\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.InputLegacyModule"><HintPath>refs\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UniTask"><HintPath>refs\UniTask.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Addressables"><HintPath>refs\Unity.Addressables.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.ResourceManager"><HintPath>refs\Unity.ResourceManager.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Google.Protobuf.Runtime"><HintPath>refs\Google.Protobuf.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="FairyGUI" Condition="Exists('refs\FairyGUI.dll')"><HintPath>refs\FairyGUI.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
