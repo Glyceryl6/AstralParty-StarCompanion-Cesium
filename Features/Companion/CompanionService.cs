@@ -122,6 +122,8 @@ namespace StarCompanion.Features.Companion {
             hit.onTouchBegin.Add(OnPetTouchBegin);
             hit.onTouchMove.Add(OnPetTouchMove);
             hit.onTouchEnd.Add(OnPetTouchEnd);
+            // 原生右键释放事件作为兜底，TouchBegin 已打开时不会重复弹出。
+            hit.onRightClick.Add(OnPetRightClick);
             _hitTarget = hit;
 
             Position(home.UIObject);

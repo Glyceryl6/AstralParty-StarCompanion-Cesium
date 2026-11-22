@@ -37,7 +37,10 @@ namespace StarCompanion.Features.Companion {
                 Id = id, Label = text, Portrait = image, Action = onClick, Selected = selected
             };
 
-        private void OnPetRightClick() => ShowRootMenu();
+        private void OnPetRightClick() {
+            if (_menu == null || _menu.isDisposed || _menu.parent == null)
+                ShowRootMenu();
+        }
         private void OnPetClick() => RequestAnimation("Cheer", 1.1f);
 
         private void ShowRootMenu() {
