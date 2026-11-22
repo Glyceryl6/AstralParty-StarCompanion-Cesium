@@ -157,7 +157,8 @@ namespace StarCompanion.Features.Companion {
                 float xMin = float.MaxValue, yMin = float.MaxValue;
                 float xMax = float.MinValue, yMax = float.MinValue;
                 foreach (SpriteRenderer sprite in sprites) {
-                    if (sprite == null || !sprite.enabled || sprite.sprite == null) continue;
+                    if (sprite == null || !sprite.enabled || sprite.sprite == null ||
+                        !sprite.gameObject.activeInHierarchy) continue;
                     Bounds b = RawBounds(sprite);
                     if (b.size.x < 0.001f || b.size.y < 0.001f) continue;
                     Vector3 v = RawInverse(relative, new Vector3(b.min.x, b.min.y, b.center.z));

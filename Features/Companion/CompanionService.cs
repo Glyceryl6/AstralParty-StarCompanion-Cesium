@@ -112,14 +112,13 @@ namespace StarCompanion.Features.Companion {
             host.AddChild(fallback);
             _fallbackImage = fallback;
 
-            // 原透明 GGraph 对鼠标命中不稳定，改为整个角色区域的透明、可命中的组件。
-            // GComponent.opaque 只决定命中测试，不会绘制底色。
+            // GoWrapper 的实际画面可能超出 host：透明交互层必须是首页的独立子级。
+            // 放在 host 后面确保右键/拖动可命中，且区域会按精灵实际位置更新。
             var hit = new GComponent {
                 name = "StarCompanion_Hit", opaque = true, touchable = true
             };
             hit.SetSize(host.width, host.height);
-            host.AddChild(hit);
-            hit.onRightClick.Add(OnPetRightClick);
+            home.UIObject.AddChild(hit);
             hit.onTouchBegin.Add(OnPetTouchBegin);
             hit.onTouchMove.Add(OnPetTouchMove);
             hit.onTouchEnd.Add(OnPetTouchEnd);
@@ -186,7 +185,12 @@ namespace StarCompanion.Features.Companion {
             }
             _fallbackImage = null;
             _walkGraph = null;
+            GComponent? hit = _hitTarget;
             _hitTarget = null;
+            if (hit != null && !hit.isDisposed) {
+                try { hit.Dispose(); }
+                catch (Exception) { /* 关闭首页时事件层可能已被销毁。 */ }
+            }
             GComponent? host = _host;
             _host = null;
             _home = null;

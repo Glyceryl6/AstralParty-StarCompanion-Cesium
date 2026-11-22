@@ -17,8 +17,15 @@ namespace StarCompanion.Features.Companion {
 
         // 坐标从按钮父级（首页）计算，拖动时不受屏幕缩放比例影响。
         private void OnPetTouchBegin(EventContext context) {
-            if (context.inputEvent == null || context.inputEvent.button != 0 ||
-                _host == null || _host.parent == null) return;
+            if (context.inputEvent == null || _host == null || _host.parent == null) return;
+            // Unity FairyGUI 的鼠标按键：0 左，1 中，2 右。
+            // 在右键按下时就打开菜单，不依赖 GoWrapper 不稳定的 onRightClick 命中。
+            if (context.inputEvent.button == 2) {
+                ShowRootMenu();
+                context.StopPropagation();
+                return;
+            }
+            if (context.inputEvent.button != 0) return;
             CloseMenu();
             context.CaptureTouch();
             _dragPressed = true;
