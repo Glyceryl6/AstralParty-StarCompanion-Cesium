@@ -120,13 +120,14 @@ namespace StarCompanion.Features.Companion {
                 if (template == null || roleAsset?.animationController == null)
                     throw new InvalidOperationException("预览角色资源或对局动作控制器缺失");
 
-                created = UnityEngine.Object.Instantiate(template);
-                CharacterAnimator? character = created.GetComponent<CharacterAnimator>();
-                if (character == null) character = created.GetComponentInChildren<CharacterAnimator>();
+                created = CompanionUnityCalls.Instantiate(template);
+                if (created == null) throw new InvalidOperationException("无法创建桌宠动画对象");
+                CharacterAnimator? character = CompanionUnityCalls.Character(created);
                 if (character == null || character.animator == null)
                     throw new InvalidOperationException("角色预览对象缺少动画组件");
-                character.animator.runtimeAnimatorController = roleAsset.animationController;
-                character.animator.Rebind();
+                if (!CompanionUnityCalls.SetController(character.animator, roleAsset.animationController) ||
+                    !CompanionUnityCalls.Rebind(character.animator))
+                    throw new InvalidOperationException("角色动作控制器初始化失败");
                 float scale = skin.SkinScale.Count > 0 ? skin.SkinScale[0] * 4f : 4f;
                 character.defaultAnimationScale = scale;
                 if (generation != _animGeneration || graph.isDisposed) return;
@@ -156,7 +157,7 @@ namespace StarCompanion.Features.Companion {
                     _animationDirty = false;
                 }
             } finally {
-                if (created != null) UnityEngine.Object.Destroy(created);
+                CompanionUnityCalls.Destroy(created);
                 if (hasRole) Addressables.Release(roleHandle);
                 if (hasPrefab) Addressables.Release(prefabHandle);
                 if (generation == _animGeneration) {
@@ -173,7 +174,7 @@ namespace StarCompanion.Features.Companion {
             if (clip == "Idle") {
                 // 默认状态交由原版 Animator 状态机恢复，不查找不存在的 Idle 地址资源。
                 _activeBool = "";
-                animator.Rebind();
+                if (!CompanionUnityCalls.Rebind(animator)) return false;
                 _runningClip = "Idle";
                 return true;
             }
@@ -209,15 +210,15 @@ namespace StarCompanion.Features.Companion {
                 _runningClip = clip;
                 return true;
             }
-            if (animator.HasState(0, Animator.StringToHash(clip))) {
-                animator.Play(clip, 0, 0f);
+            if (CompanionUnityCalls.HasState(animator, clip) &&
+                CompanionUnityCalls.Play(animator, clip)) {
                 _runningClip = clip;
                 return true;
             }
             // 有些角色动画以独立 Clip 保存，而不在动画控制器参数中；优先用
             // 原版 CharacterAnimator 的 Playable 播放，结束后重新建立状态机。
-            foreach (AnimationClip candidate in animator.runtimeAnimatorController.animationClips) {
-                if (candidate != null && string.Equals(candidate.name, clip, StringComparison.OrdinalIgnoreCase)) {
+            foreach (AnimationClip candidate in CompanionUnityCalls.Clips(animator)) {
+                if (candidate != null && string.Equals(CompanionUnityCalls.Name(candidate), clip, StringComparison.OrdinalIgnoreCase)) {
                     character.PlayAnimationByPlayable(candidate);
                     _playingPlayable = true;
                     _runningClip = clip;
@@ -228,20 +229,18 @@ namespace StarCompanion.Features.Companion {
         }
 
         private static bool SetBoolIfPresent(Animator animator, string name, bool value) {
-            foreach (AnimatorControllerParameter param in animator.parameters) {
+            foreach (AnimatorControllerParameter param in CompanionUnityCalls.Parameters(animator)) {
                 if (param.name == name && param.type == AnimatorControllerParameterType.Bool) {
-                    animator.SetBool(name, value);
-                    return true;
+                    return CompanionUnityCalls.SetBool(animator, name, value);
                 }
             }
             return false;
         }
 
         private static bool TriggerIfPresent(Animator animator, string name) {
-            foreach (AnimatorControllerParameter param in animator.parameters) {
+            foreach (AnimatorControllerParameter param in CompanionUnityCalls.Parameters(animator)) {
                 if (param.name == name && param.type == AnimatorControllerParameterType.Trigger) {
-                    animator.SetTrigger(name);
-                    return true;
+                    return CompanionUnityCalls.Trigger(animator, name);
                 }
             }
             return false;
@@ -259,8 +258,7 @@ namespace StarCompanion.Features.Companion {
                 } catch (Exception) { /* UI 退出时资源可能先行释放。 */ }
             }
             if (_previewObject != null) {
-                try { UnityEngine.Object.Destroy(_previewObject); }
-                catch (Exception) { /* 游戏切换场景可能已经销毁实例。 */ }
+                CompanionUnityCalls.Destroy(_previewObject);
                 _previewObject = null;
             }
             if (_hasRoleHandle) {
