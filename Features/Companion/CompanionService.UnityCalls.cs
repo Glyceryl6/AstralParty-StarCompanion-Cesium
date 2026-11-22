@@ -67,6 +67,15 @@ namespace StarCompanion.Features.Companion {
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
+        private static CharacterAnimationAudio[] RawAnimationSounds(Animator animator) =>
+            animator.GetBehaviours<CharacterAnimationAudio>();
+
+        internal static CharacterAnimationAudio[] AnimationSounds(Animator animator) {
+            try { return RawAnimationSounds(animator) ?? Array.Empty<CharacterAnimationAudio>(); }
+            catch (Exception) { return Array.Empty<CharacterAnimationAudio>(); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static AnimatorControllerParameter[] RawParameters(Animator animator) => animator.parameters;
 
         internal static AnimatorControllerParameter[] Parameters(Animator animator) {

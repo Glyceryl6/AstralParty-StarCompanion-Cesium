@@ -26,6 +26,7 @@ namespace StarCompanion.Features.Companion {
             if (_voiceEnabled == enabled) return;
             _voiceEnabled = enabled;
             if (!enabled) ResetVoiceForSelection();
+            SyncAnimationSoundFilter();
             try {
                 if (_config != null) {
                     _config.Set("companion.voiceEnabled", enabled);

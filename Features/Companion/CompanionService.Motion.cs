@@ -53,6 +53,7 @@ namespace StarCompanion.Features.Companion {
 
         private void RequestAnimation(string clip, float seconds) {
             if (_skin == null) return;
+            ArmAnimationSfxMute(seconds);
             RequestActionVoice(clip);
             if (_walkActive) FinishWalkPreview();
             // 旧版能加载的独立 Walk 仍保留，控制器尚未就绪时也可直接播放。
@@ -95,6 +96,8 @@ namespace StarCompanion.Features.Companion {
                 RestoreControllerPose();
                 return;
             }
+            // 资源可能在请求后异步加载；触发真实动作前重新延长静音窗口。
+            ArmAnimationSfxMute(_requestedActionDuration);
             if (!TryPlayControllerAction(_desiredClip)) {
                 if (_desiredClip == "Walk" && StartWalkPreview(_requestedActionDuration)) {
                     _desiredClip = "Idle";
@@ -169,6 +172,7 @@ namespace StarCompanion.Features.Companion {
                 _directState = false;
                 _previewAnimator = character;
                 _previewObject = created;
+                SyncAnimationSfxIds(character.animator);
                 _prefabHandle = prefabHandle;
                 _roleHandle = roleHandle;
                 _hasPrefabHandle = true;
@@ -273,6 +277,7 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void ReleasePreview() {
+            ClearAnimationSoundFilter();
             CharacterAnimator? oldAnimator = _previewAnimator;
             _previewAnimator = null;
             _baseStateHash = 0;
