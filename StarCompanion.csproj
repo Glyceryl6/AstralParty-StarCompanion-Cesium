@@ -1,56 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
-    <PropertyGroup>
-        <TargetFramework>netstandard2.0</TargetFramework>
-        <LangVersion>latest</LangVersion>
-        <Nullable>enable</Nullable>
-        <AssemblyName>StarCompanion</AssemblyName>
-        <RootNamespace>StarCompanion</RootNamespace>
-        <Version>0.1.2</Version>
-    </PropertyGroup>
-    <!-- 编译引用使用 CesiumLoader SDK 3.8.10 的 refs；增量源码包不包含第三方 DLL。 -->
-    <ItemGroup>
-        <Reference Include="CesiumLoader.SDK">
-            <HintPath>refs\CesiumLoader.SDK.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="AstralParty.Runtime">
-            <HintPath>refs\AstralParty.Runtime.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="UnityEngine.CoreModule">
-            <HintPath>refs\UnityEngine.CoreModule.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="UnityEngine.AnimationModule">
-            <HintPath>refs\UnityEngine.AnimationModule.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="UnityEngine.InputLegacyModule">
-            <HintPath>refs\UnityEngine.InputLegacyModule.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="Unity.Addressables">
-            <HintPath>refs\Unity.Addressables.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="Unity.ResourceManager">
-            <HintPath>refs\Unity.ResourceManager.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="Google.Protobuf.Runtime">
-            <HintPath>refs\Google.Protobuf.Runtime.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="FairyGUI" Condition="Exists('refs\FairyGUI.dll')">
-            <HintPath>refs\FairyGUI.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="UniTask">
-            <HintPath>refs\UniTask.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-    </ItemGroup>
-    <ItemGroup>
-        <None Update="StarCompanion.json" CopyToOutputDirectory="PreserveNewest"/>
-    </ItemGroup>
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>StarCompanion</AssemblyName>
+    <RootNamespace>StarCompanion</RootNamespace>
+    <Version>0.1.3</Version>
+  </PropertyGroup>
+  <!-- 编译引用使用 CesiumLoader SDK 3.8.10 的 refs；增量源码包不包含第三方 DLL。 -->
+  <ItemGroup>
+    <Reference Include="CesiumLoader.SDK"><HintPath>refs\CesiumLoader.SDK.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="AstralParty.Runtime"><HintPath>refs\AstralParty.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>refs\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AnimationModule"><HintPath>refs\UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.InputLegacyModule"><HintPath>refs\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UniTask"><HintPath>refs\UniTask.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Addressables"><HintPath>refs\Unity.Addressables.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.ResourceManager"><HintPath>refs\Unity.ResourceManager.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Google.Protobuf.Runtime"><HintPath>refs\Google.Protobuf.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="FairyGUI" Condition="Exists('refs\FairyGUI.dll')"><HintPath>refs\FairyGUI.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <ItemGroup><None Update="StarCompanion.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>
