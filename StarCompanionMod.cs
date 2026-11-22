@@ -7,7 +7,7 @@ namespace StarCompanion {
         private CompanionService? _service;
 
         public override string Name => "StarCompanion";
-        public override string Version => "0.1.7";
+        public override string Version => "0.1.8";
         public override string Description => "可交互的首页动态角色桌宠。";
 
         public override void OnInitialize() => _service = new CompanionService(this);
