@@ -143,7 +143,8 @@ namespace StarCompanion.Features.Companion {
             UpdateHeroGridScroll(_heroGridScroll);
             viewport.displayObject.onMouseWheel.Add(context => {
                 if (context.inputEvent != null) {
-                    UpdateHeroGridScroll(_heroGridScroll -
+                    // 与原生 ScrollPane.SetPosY 相同，正滚轮向列表下方滚动。
+                    UpdateHeroGridScroll(_heroGridScroll +
                         Math.Sign(context.inputEvent.mouseWheelDelta) * rowHeight);
                     context.StopPropagation();
                 }

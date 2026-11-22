@@ -305,7 +305,8 @@ namespace StarCompanion.Features.Companion {
             if (kind == "gift") BuildGiftConfirmation(panel, width);
             viewport.displayObject.onMouseWheel.Add(context => {
                 if (context.inputEvent != null) {
-                    ScrollCards(-Math.Sign(context.inputEvent.mouseWheelDelta) * CardStep);
+                    // 与 FairyGUI ScrollPane 一致：正滚轮增大滚动位置。
+                    ScrollCards(Math.Sign(context.inputEvent.mouseWheelDelta) * CardStep);
                     context.StopPropagation();
                 }
             });
