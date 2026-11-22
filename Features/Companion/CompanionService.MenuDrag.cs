@@ -50,6 +50,27 @@ namespace StarCompanion.Features.Companion {
             context.StopPropagation();
         }
 
+        private void ConstrainOpenMenuToViewport() {
+            if (_home?.UIObject == null || _home.UIObject.isDisposed ||
+                _menu == null || _menu.isDisposed || _menu.parent == null) return;
+            GComponent page = _home.UIObject;
+            Rect usable = GetMenuViewport(page);
+            if (_menuDismissLayer != null && !_menuDismissLayer.isDisposed) {
+                _menuDismissLayer.SetXY(usable.xMin, usable.yMin);
+                _menuDismissLayer.SetSize(usable.width, usable.height);
+            }
+            if (_menuDragPressed) return;
+            ScalePopupToPage(page, _menu);
+            _menu.SetXY(ClampMenuCoordinate(_menu.x, usable.xMin, usable.xMax,
+                    _menu.width * _menu.scaleX),
+                ClampMenuCoordinate(_menu.y, usable.yMin, usable.yMax,
+                    _menu.height * _menu.scaleY));
+            if (_submenu != null && !_submenu.isDisposed) {
+                ScalePopupToPage(page, _submenu);
+                PositionSubMenu();
+            }
+        }
+
         private void PositionSubMenu() {
             GComponent? panel = _submenu;
             GObject? anchor = _submenuAnchor;

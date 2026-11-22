@@ -78,7 +78,9 @@ namespace StarCompanion.Features.Companion {
             var dismiss = new GComponent {
                 name = "StarCompanion_MenuDismiss", opaque = true, touchable = true
             };
-            dismiss.SetSize(page.width, page.height);
+            Rect usable = GetMenuViewport(page);
+            dismiss.SetSize(usable.width, usable.height);
+            dismiss.SetXY(usable.xMin, usable.yMin);
             // 在释放后关闭，避免 Stage 仍持有已经 Dispose 的 TouchBegin 目标。
             dismiss.onClick.Add(CloseMenu);
             dismiss.onRightClick.Add(CloseMenu);
@@ -87,7 +89,6 @@ namespace StarCompanion.Features.Companion {
             ScalePopupToPage(page, menu);
             page.AddChild(menu);
             Vector2 at = page.GlobalToLocal(Stage.inst.touchPosition);
-            Rect usable = GetMenuViewport(page);
             float visualWidth = menu.width * menu.scaleX;
             float visualHeight = menu.height * menu.scaleY;
             float x = at.x + 12f + visualWidth <= usable.xMax - 6f ? at.x + 12f :
@@ -433,6 +434,7 @@ namespace StarCompanion.Features.Companion {
         private void CleanupDismissedMenu() {
             if (_menu != null && (_menu.isDisposed || _menu.parent == null)) CloseMenu();
             else if (_submenu != null && (_submenu.isDisposed || _submenu.parent == null)) CloseSubMenu();
+            ConstrainOpenMenuToViewport();
         }
     }
 }

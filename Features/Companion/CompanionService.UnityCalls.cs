@@ -26,6 +26,7 @@ namespace StarCompanion.Features.Companion {
             catch (Exception) { /* 新预览资源可能在切换过程中释放。 */ }
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static GameObject RawInstantiate(GameObject source) =>
             UnityEngine.Object.Instantiate(source);
 
