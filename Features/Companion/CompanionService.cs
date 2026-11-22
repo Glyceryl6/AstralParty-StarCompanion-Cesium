@@ -44,6 +44,8 @@ namespace StarCompanion.Features.Companion {
                 if (_home != home || _host == null || _host.isDisposed || _host.parent == null) Mount(home);
                 if (_host != null && !_host.isDisposed) Position(home.UIObject);
                 UpdateAnimation(now);
+                RefreshPetHitArea();
+                CleanupDismissedMenu();
             } catch (Exception ex) {
                 if (!_warned) {
                     _warned = true;
@@ -97,6 +99,12 @@ namespace StarCompanion.Features.Companion {
             host.AddChild(animation);
             _animation = animation;
 
+            var walkGraph = new GGraph { name = "StarCompanion_Walk", touchable = false, visible = false };
+            walkGraph.SetSize(220f, 252f);
+            walkGraph.SetXY(0f, 0f);
+            host.AddChild(walkGraph);
+            _walkGraph = walkGraph;
+
             var fallback = new GLoader { name = "StarCompanion_Still", touchable = false };
             fallback.SetSize(194f, 238f);
             fallback.SetXY(13f, 8f);
@@ -118,6 +126,7 @@ namespace StarCompanion.Features.Companion {
             _hitTarget = hit;
 
             Position(home.UIObject);
+            RefreshPetHitArea();
             PopulateInitialHero();
         }
 
@@ -176,6 +185,7 @@ namespace StarCompanion.Features.Companion {
                 catch (Exception) { /* 场景资源已被系统销毁。 */ }
             }
             _fallbackImage = null;
+            _walkGraph = null;
             _hitTarget = null;
             GComponent? host = _host;
             _host = null;

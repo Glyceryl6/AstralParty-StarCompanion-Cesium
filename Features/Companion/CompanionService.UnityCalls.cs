@@ -50,6 +50,15 @@ namespace StarCompanion.Features.Companion {
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RawClearController(Animator animator) =>
+            animator.runtimeAnimatorController = null;
+
+        internal static void ClearController(Animator animator) {
+            try { RawClearController(animator); }
+            catch (Exception) { /* 已释放的原生角色会在销毁时清理。 */ }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private static void RawRebind(Animator animator) => animator.Rebind();
 
         internal static bool Rebind(Animator animator) {
@@ -127,6 +136,90 @@ namespace StarCompanion.Features.Companion {
                 if (controller == null) return Array.Empty<AnimationClip>();
                 return RawClips(controller) ?? Array.Empty<AnimationClip>();
             } catch (Exception) { return Array.Empty<AnimationClip>(); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static SpriteRenderer[] RawSprites(GameObject obj) =>
+            obj.GetComponentsInChildren<SpriteRenderer>(true);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Bounds RawBounds(SpriteRenderer sprite) => sprite.bounds;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Vector3 RawInverse(Transform relative, Vector3 point) =>
+            relative.InverseTransformPoint(point);
+
+        // 以 FairyGUI 宿主为坐标基准，把 Unity 精灵的世界包围盒换算成 UI 点击区域。
+        internal static bool TrySpriteRect(GameObject obj, Transform relative, out Rect rect) {
+            rect = default;
+            try {
+                SpriteRenderer[] sprites = RawSprites(obj);
+                float xMin = float.MaxValue, yMin = float.MaxValue;
+                float xMax = float.MinValue, yMax = float.MinValue;
+                foreach (SpriteRenderer sprite in sprites) {
+                    if (sprite == null || !sprite.enabled || sprite.sprite == null) continue;
+                    Bounds b = RawBounds(sprite);
+                    if (b.size.x < 0.001f || b.size.y < 0.001f) continue;
+                    Vector3 v = RawInverse(relative, new Vector3(b.min.x, b.min.y, b.center.z));
+                    xMin = Math.Min(xMin, v.x); xMax = Math.Max(xMax, v.x);
+                    yMin = Math.Min(yMin, -v.y); yMax = Math.Max(yMax, -v.y);
+                    v = RawInverse(relative, new Vector3(b.max.x, b.max.y, b.center.z));
+                    xMin = Math.Min(xMin, v.x); xMax = Math.Max(xMax, v.x);
+                    yMin = Math.Min(yMin, -v.y); yMax = Math.Max(yMax, -v.y);
+                    v = RawInverse(relative, new Vector3(b.min.x, b.max.y, b.center.z));
+                    xMin = Math.Min(xMin, v.x); xMax = Math.Max(xMax, v.x);
+                    yMin = Math.Min(yMin, -v.y); yMax = Math.Max(yMax, -v.y);
+                    v = RawInverse(relative, new Vector3(b.max.x, b.min.y, b.center.z));
+                    xMin = Math.Min(xMin, v.x); xMax = Math.Max(xMax, v.x);
+                    yMin = Math.Min(yMin, -v.y); yMax = Math.Max(yMax, -v.y);
+                }
+                if (xMax <= xMin || yMax <= yMin) return false;
+                rect = Rect.MinMaxRect(xMin, yMin, xMax, yMax);
+                return true;
+            } catch (Exception) { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RawCrossFade(Animator animator, int hash, float seconds) =>
+            animator.CrossFadeInFixedTime(hash, seconds, 0, 0f);
+
+        internal static bool CrossFade(Animator animator, int hash, float seconds = 0.14f) {
+            if (hash == 0) return false;
+            try { RawCrossFade(animator, hash, seconds); return true; }
+            catch (Exception) { return false; }
+        }
+
+        internal static int FindState(Animator animator, string name) {
+            string[] candidates = { "Base Layer." + name, name };
+            foreach (string candidate in candidates) {
+                int hash = Hash(candidate);
+                if (hash == 0) continue;
+                try { if (RawHasState(animator, hash)) return hash; }
+                catch (Exception) { /* 兼容个别裁剪后的动画控制器。 */ }
+            }
+            return 0;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int RawCurrentState(Animator animator) =>
+            animator.GetCurrentAnimatorStateInfo(0).fullPathHash;
+
+        internal static int CurrentState(Animator animator) {
+            try { return RawCurrentState(animator); }
+            catch (Exception) { return 0; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static float RawClipLength(AnimationClip clip) => clip.length;
+
+        internal static float Duration(Animator animator, string name, float requested) {
+            try {
+                foreach (AnimationClip clip in Clips(animator)) {
+                    if (clip != null && string.Equals(Name(clip), name, StringComparison.OrdinalIgnoreCase))
+                        return Math.Max(requested, RawClipLength(clip));
+                }
+            } catch (Exception) { /* 使用菜单中给出的缺省时长。 */ }
+            return requested;
         }
     }
 }
