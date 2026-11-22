@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using FairyGUI;
 using Core.Net;
 using Cysharp.Threading.Tasks;
 using GameLogic;
@@ -18,7 +19,8 @@ namespace StarCompanion.Features.Companion {
             return levels.Count > 0 && hero.LV < levels[levels.Count - 1].Id;
         }
 
-        private void ShowGiftMenu() {
+        private void ShowGiftMenu(GObject anchor) {
+            if (_submenuKind == "gift" && _submenu?.parent != null) return;
             if (!CanGiveGift(_hero)) { Tip("角色好感度已满，或角色尚未解锁。"); return; }
             GameLogicManager game = GameLogicManager.inst;
             List<int>? ids = game.bag.GetItemsByType(ItemType.Gift);
@@ -32,10 +34,10 @@ namespace StarCompanion.Features.Companion {
                     if (id == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && _hero!.LV >= 5) continue;
                     int giftId = id;
                     list.Add(Choice(item.NameID.GetLocal(UIStringType.Item) + "  ×" + owned,
-                        item.ShowIcon, () => GiveGift(giftId)));
+                        item.ShowIcon, () => GiveGift(giftId), id: giftId));
                 }
             }
-            ShowMenu("投喂礼物（每次 1 个）", list, 0, ShowRootMenu);
+            ShowCardMenu(anchor, "投喂礼物（每次 1 个）", "gift", list);
         }
 
         private void GiveGift(int itemId) {
@@ -66,7 +68,6 @@ namespace StarCompanion.Features.Companion {
                     Tip("当前角色不能使用这件礼物。"); return;
                 }
                 _sendingGift = true;
-                CloseMenu();
                 RPCAsyncResult result = game.heroCard.RequestRoleCardUpLvC2S(heroId, itemId, 1);
                 result.OnFinished.AddOnce(response => {
                     _sendingGift = false;

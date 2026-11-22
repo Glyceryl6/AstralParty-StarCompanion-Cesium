@@ -6,162 +6,339 @@ using GameLogic;
 using UnityEngine;
 
 namespace StarCompanion.Features.Companion {
-    /// <summary>模仿原生深色浮动菜单，用纯 FairyGUI 组件绘制，不依赖不稳定的活动资源。</summary>
+    /// <summary>使用 FairyGUI 的 Popup 栈实现可连续操作的右键菜单与横向图片选择。</summary>
     internal sealed partial class CompanionService {
-        private const float MenuWidth = 395f;
-        private const float RowHeight = 76f;
-        private const int MenuPageSize = 4;
+        private const float RootWidth = 228f;
+        private const float MenuRowHeight = 43f;
+        private const float CardWidth = 145f;
+        private const float CardStep = 150f;
+        private GComponent? _submenu;
+        private string _submenuKind = "";
+        private GComponent? _cardContent;
+        private GComponent? _cardViewport;
+        private float _cardScroll;
+        private float _cardMaxScroll;
+        private string _cardScrollKind = "";
+        private float _heroScroll;
+        private float _skinScroll;
+        private float _giftScroll;
+        private readonly Dictionary<int, GTextField> _cardCheckmarks = new Dictionary<int, GTextField>();
+
         private sealed class MenuChoice {
+            internal int Id;
             internal string Label = "";
             internal string? Portrait;
+            internal bool Selected;
             internal Action Action = () => { };
         }
+
+        private static MenuChoice Choice(string text, string? image, Action onClick,
+            int id = 0, bool selected = false) => new MenuChoice {
+                Id = id, Label = text, Portrait = image, Action = onClick, Selected = selected
+            };
 
         private void OnPetRightClick() => ShowRootMenu();
         private void OnPetClick() => RequestAnimation("Cheer", 1.1f);
 
         private void ShowRootMenu() {
             if (_hero == null) { Tip("角色数据尚未就绪。"); return; }
-            ShowMenu("星伴桌宠", new List<MenuChoice> {
-                Choice("切换角色", null, ShowHeroMenu),
-                Choice("切换皮肤", null, ShowSkinMenu),
-                Choice("播放动作", null, ShowActionMenu),
-                Choice("投喂礼物", null, ShowGiftMenu),
-                Choice("重置桌宠位置", null, ResetPosition),
-                Choice("关闭菜单", null, CloseMenu),
-            });
-        }
-
-        private void ShowHeroMenu() {
-            var list = new List<MenuChoice>();
-            foreach (HeroCardData hero in AvailableHeroes()) {
-                HeroCardData chosen = hero;
-                list.Add(Choice((hero.HeroId == _savedHeroId ? "✓ " : "") + HeroName(hero) +
-                        (hero.IsHas ? "" : "（未拥有，仅预览）"),
-                    PortraitForHero(hero.standingPainting), () => { SelectHero(chosen, true); CloseMenu(); }));
-            }
-            ShowMenu("选择角色", list, 0, ShowRootMenu);
-        }
-
-        private void ShowSkinMenu() {
-            if (_hero == null) return;
-            var list = new List<MenuChoice>();
-            foreach (SkinStandingPaintingConfigureItem skin in AvailableSkins(_hero)) {
-                SkinStandingPaintingConfigureItem selected = skin;
-                list.Add(Choice((_savedSkinId == skin.ItemID ? "✓ " : "") + SkinName(skin),
-                    PortraitForSkin(skin), () => { SelectSkin(selected); CloseMenu(); }));
-            }
-            ShowMenu("选择皮肤", list, 0, ShowRootMenu);
-        }
-
-        private void ShowActionMenu() {
-            var list = new List<MenuChoice>();
-            AddAction(list, "待机 / 防御准备", "Idle", 0f);
-            AddAction(list, "入场", "Show", 1.8f);
-            AddAction(list, "走路", "Walk", 2.0f);
-            AddAction(list, "受伤", "Hit", 1.2f);
-            AddAction(list, "负面事件 / 失落", "Cry", 2f);
-            AddAction(list, "使用技能", "Talent", 2.2f);
-            AddAction(list, "攻击", "Attack", 1.5f);
-            AddAction(list, "闪避", "Dodge", 1.2f);
-            AddAction(list, "欢呼", "Cheer", 1.6f);
-            AddAction(list, "进食", "Eat", 1.8f);
-            AddAction(list, "负面事件 / 触电", "Electricshock", 1.7f);
-            AddAction(list, "负面事件 / 呕吐", "Vomit", 1.6f);
-            ShowMenu("选择动作", list, 0, ShowRootMenu);
-        }
-
-        private void AddAction(List<MenuChoice> list, string label, string clip, float seconds) {
-            list.Add(Choice(label, null, () => { RequestAnimation(clip, seconds); CloseMenu(); }));
-        }
-
-        private static MenuChoice Choice(string text, string? image, Action onClick) =>
-            new MenuChoice { Label = text, Portrait = image, Action = onClick };
-
-        private void ShowMenu(string title, List<MenuChoice> choices, int page = 0, Action? goBack = null) {
             CloseMenu();
-            if (_home?.UIObject == null || _home.UIObject.isDisposed || _host == null) return;
-            if (choices.Count == 0) choices.Add(Choice("这里暂无可选内容", null, () => { }));
-            int pageCount = Math.Max(1, (choices.Count + MenuPageSize - 1) / MenuPageSize);
-            page = Math.Max(0, Math.Min(page, pageCount - 1));
-            int start = page * MenuPageSize;
-            int end = Math.Min(start + MenuPageSize, choices.Count);
-            int rowCount = end - start + (goBack != null ? 1 : 0) +
-                (page > 0 ? 1 : 0) + (page < pageCount - 1 ? 1 : 0);
-            float height = 47 + rowCount * RowHeight + 8;
-            var menu = new GComponent { name = "StarCompanion_Menu", opaque = true };
-            menu.SetSize(MenuWidth, height);
-            var bg = new GGraph { name = "MenuBackground", touchable = false };
-            bg.DrawRect(MenuWidth, height, 2,
-                new Color(0.58f, 0.54f, 0.41f, 0.97f), new Color(0.11f, 0.15f, 0.2f, 0.97f));
-            menu.AddChild(bg);
-            GTextField heading = MakeLabel(title, 18, 8, MenuWidth - 40, 33, 21);
-            heading.touchable = false;
-            menu.AddChild(heading);
+            var menu = MakePopup("星伴桌宠", RootWidth, 312f);
             int row = 0;
-            for (int i = start; i < end; i++) AddRow(menu, choices[i], row++);
-            if (page > 0) {
-                int previous = page - 1;
-                AddRow(menu, Choice("◀ 上一页  (" + (page + 1) + "/" + pageCount + ")", null,
-                    () => ShowMenu(title, choices, previous, goBack)), row++);
-            }
-            if (page < pageCount - 1) {
-                int next = page + 1;
-                AddRow(menu, Choice("下一页 ▶  (" + (page + 1) + "/" + pageCount + ")", null,
-                    () => ShowMenu(title, choices, next, goBack)), row++);
-            }
-            if (goBack != null) AddRow(menu, Choice("‹ 返回上一级", null, goBack), row++);
-            _home.UIObject.AddChild(menu);
-            float menuX = Math.Max(8f, Math.Min(_home.UIObject.width - MenuWidth - 8f,
-                _host.x - MenuWidth + 52f));
-            float menuY = Math.Max(8f, Math.Min(_home.UIObject.height - height - 8f,
-                _host.y + _host.height - height));
-            menu.SetXY(menuX, menuY);
+            AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
+            AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
+            AddRootCategory(menu, "播放动作", row++, anchor => ShowActionMenu(anchor));
+            AddRootCategory(menu, "投喂礼物", row++, anchor => ShowGiftMenu(anchor));
+            AddRootCommand(menu, "重置桌宠位置", row++, ResetPosition);
+            AddRootCommand(menu, "关闭菜单", row, CloseMenu);
             _menu = menu;
+            // GRoot 管理点击空白关闭及层级，避免在 HomePanel 上残留无效遮挡。
+            GRoot.inst.ShowPopup(menu);
         }
 
-        private static void AddRow(GComponent menu, MenuChoice choice, int index) {
-            float y = 46f + index * RowHeight;
-            var row = new GComponent { opaque = true, touchable = true };
-            row.SetXY(8f, y);
-            row.SetSize(MenuWidth - 16f, RowHeight - 3f);
+        private static GComponent MakePopup(string title, float width, float height) {
+            var menu = new GComponent { name = "StarCompanion_MenuPopup", opaque = true, touchable = true };
+            menu.SetSize(width, height);
+            var bg = new GGraph { touchable = false };
+            bg.DrawRect(width, height, 1, new Color(0.55f, 0.61f, 0.68f, 1f),
+                new Color(0.09f, 0.13f, 0.18f, 0.98f));
+            menu.AddChild(bg);
+            var header = MakeLabel(title, 13f, 8f, width - 30f, 33f, 19);
+            header.touchable = false;
+            menu.AddChild(header);
+            return menu;
+        }
+
+        private void AddRootCategory(GComponent menu, string label, int index,
+            Action<GObject> open) {
+            var row = AddButton(menu, label + "   ›", 9f, 45f + MenuRowHeight * index,
+                menu.width - 18f, MenuRowHeight - 3f, 17);
+            row.onRollOver.Add(() => open(row));
+            row.onClick.Add(() => open(row));
+        }
+
+        private void AddRootCommand(GComponent menu, string label, int index, Action action) {
+            var row = AddButton(menu, label, 9f, 45f + MenuRowHeight * index,
+                menu.width - 18f, MenuRowHeight - 3f, 17);
+            row.onRollOver.Add(CloseSubMenu);
+            row.onClick.Add(() => action());
+        }
+
+        private static GComponent AddButton(GComponent parent, string label, float x,
+            float y, float width, float height, int fontSize = 17) {
+            var row = new GComponent { name = "StarCompanion_Option", opaque = true, touchable = true };
+            row.SetSize(width, height);
+            row.SetXY(x, y);
             var background = new GGraph { touchable = false };
-            background.DrawRect(MenuWidth - 16f, RowHeight - 3f, 1,
-                new Color(0.38f, 0.42f, 0.48f, 0.65f),
-                index % 2 == 0 ? new Color(0.18f, 0.24f, 0.31f, 0.96f) :
-                    new Color(0.16f, 0.21f, 0.28f, 0.96f));
+            background.DrawRect(width, height, 1, new Color(0.29f, 0.36f, 0.45f, 0.9f),
+                new Color(0.17f, 0.23f, 0.30f, 0.97f));
             row.AddChild(background);
-            float textX = 14f;
-            if (!string.IsNullOrEmpty(choice.Portrait)) {
-                // 原生角色/皮肤列表分别使用 GetCharacterPhoto/GetCharacterReady。
-                // 动态创建 GLoader 必须先设置大小、加入 UI，再设 url，否则图片可能不显示。
-                var portraitBg = new GGraph { touchable = false };
-                portraitBg.SetXY(5f, 3f);
-                portraitBg.DrawRect(67f, RowHeight - 10f, 1,
-                    new Color(0.3f, 0.38f, 0.44f, 0.8f),
-                    new Color(0.08f, 0.12f, 0.16f, 0.75f));
-                row.AddChild(portraitBg);
-                var portrait = new GLoader { fill = FillType.Scale, touchable = false };
-                portrait.SetSize(64f, RowHeight - 12f);
-                portrait.SetXY(6f, 5f);
-                row.AddChild(portrait);
-                portrait.url = choice.Portrait!;
-                textX = 80f;
-            }
-            var text = MakeLabel(choice.Label, textX, 16, row.width - textX - 5, 45, 17);
+            var text = MakeLabel(label, 12f, Math.Max(4f, (height - 27f) * 0.5f),
+                width - 20f, 29f, fontSize);
             text.touchable = false;
             row.AddChild(text);
-            row.onClick.Add(() => choice.Action());
-            menu.AddChild(row);
+            parent.AddChild(row);
+            return row;
+        }
+
+        private void ShowHeroMenu(GObject anchor) {
+            if (_submenuKind == "hero" && _submenu?.parent != null) return;
+            var choices = new List<MenuChoice>();
+            foreach (HeroCardData hero in AvailableHeroes()) {
+                HeroCardData selected = hero;
+                choices.Add(Choice(HeroName(hero) + (hero.IsHas ? "" : "（预览）"),
+                    PortraitForHero(hero.standingPainting), () => {
+                        SelectHero(selected, true);
+                        UpdateCardSelection(selected.HeroId);
+                    }, hero.HeroId, hero.HeroId == _savedHeroId));
+            }
+            ShowCardMenu(anchor, "选择角色（滚轮或左右箭头滑动）", "hero", choices);
+        }
+
+        private void ShowSkinMenu(GObject anchor) {
+            if (_hero == null || (_submenuKind == "skin" && _submenu?.parent != null)) return;
+            var choices = new List<MenuChoice>();
+            foreach (SkinStandingPaintingConfigureItem skin in AvailableSkins(_hero)) {
+                SkinStandingPaintingConfigureItem selected = skin;
+                choices.Add(Choice(SkinName(skin), PortraitForSkin(skin), () => {
+                    SelectSkin(selected);
+                    UpdateCardSelection(selected.ItemID);
+                }, skin.ItemID, skin.ItemID == _savedSkinId));
+            }
+            ShowCardMenu(anchor, "选择皮肤（滚轮或左右箭头滑动）", "skin", choices);
+        }
+
+        private void ShowActionMenu(GObject anchor) {
+            if (_submenuKind == "action" && _submenu?.parent != null) return;
+            // 可点击任意次数；动作执行不销毁列表，保持与 Windows 子菜单一致的交互。
+            CloseSubMenu();
+            var actions = new (string Name, string Clip, float Seconds)[] {
+                ("待机 / 防御准备", "Idle", 0f), ("入场", "Show", 1.8f),
+                ("走路", "Walk", 2f), ("向后走", "Walk-Back", 2f),
+                ("受伤", "Hit", 1.3f), ("失落", "Cry", 1.8f),
+                ("使用技能", "Talent", 2.1f), ("攻击", "Attack", 1.6f),
+                ("闪避", "Dodge", 1.2f), ("死亡", "Die", 2.7f),
+                ("住院", "Hospitalized", 2.3f), ("睡眠", "Sleep", 2.4f),
+                ("欢呼", "Cheer", 1.6f), ("进食", "Eat", 1.8f),
+                ("触电", "Electricshock", 1.7f), ("呕吐", "Vomit", 1.6f)
+            };
+            const int columns = 3;
+            const float itemWidth = 147f;
+            const float itemHeight = 43f;
+            float width = columns * itemWidth + 22f;
+            int rows = (actions.Length + columns - 1) / columns;
+            float height = 55f + rows * itemHeight + 49f;
+            var panel = MakePopup("播放动作（选择后菜单保持打开）", width, height);
+            for (int i = 0; i < actions.Length; i++) {
+                var action = actions[i];
+                var button = AddButton(panel, action.Name, 10f + i % columns * itemWidth,
+                    51f + i / columns * itemHeight, itemWidth - 5f, itemHeight - 4f, 15);
+                button.onClick.Add(() => RequestAnimation(action.Clip, action.Seconds));
+            }
+            var close = AddButton(panel, "关闭动作列表", 10f, height - 48f, width - 20f, 37f, 16);
+            close.onClick.Add(CloseSubMenu);
+            OpenSubMenu(anchor, panel, "action");
+        }
+
+        private void ShowCardMenu(GObject anchor, string title, string kind, List<MenuChoice> choices) {
+            CloseSubMenu();
+            float width = Math.Min(610f, Math.Max(330f, GRoot.inst.width - 24f));
+            const float height = 270f;
+            var panel = MakePopup(title, width, height);
+            if (choices.Count == 0) {
+                var empty = MakeLabel("暂无可选内容", 24f, 95f, width - 40f, 48f, 18);
+                panel.AddChild(empty);
+                OpenSubMenu(anchor, panel, kind);
+                return;
+            }
+            var viewport = new GComponent { name = "StarCompanion_HorizontalList", opaque = true };
+            float viewWidth = width - 90f;
+            viewport.SetSize(viewWidth, 186f);
+            viewport.SetXY(45f, 48f);
+            // FairyGUI 原生裁剪容器，不依靠逐页替换项目。
+            viewport.rootContainer.clipRect = new Rect(0f, 0f, viewWidth, 186f);
+            panel.AddChild(viewport);
+            var content = new GComponent { opaque = false, name = "StarCompanion_ScrollContent" };
+            content.SetSize(choices.Count * CardStep, 186f);
+            viewport.AddChild(content);
+            _cardCheckmarks.Clear();
+            for (int i = 0; i < choices.Count; i++) {
+                MenuChoice choice = choices[i];
+                var card = new GComponent { name = "StarCompanion_Card", opaque = true, touchable = true };
+                card.SetSize(CardWidth, 181f);
+                card.SetXY(i * CardStep, 1f);
+                var back = new GGraph { touchable = false };
+                back.DrawRect(CardWidth, 181f, 1, new Color(0.37f, 0.42f, 0.48f, 1f),
+                    new Color(0.14f, 0.20f, 0.27f, 0.96f));
+                card.AddChild(back);
+                if (!string.IsNullOrEmpty(choice.Portrait)) {
+                    var portrait = new GLoader {
+                        fill = FillType.Scale, align = AlignType.Center,
+                        verticalAlign = VertAlignType.Middle, touchable = false
+                    };
+                    portrait.SetXY(5f, 4f);
+                    portrait.SetSize(135f, 138f);
+                    card.AddChild(portrait);
+                    portrait.url = choice.Portrait!;
+                }
+                var check = MakeLabel(choice.Selected ? "✓" : "", 8f, 5f, 26f, 29f, 22);
+                check.touchable = false;
+                card.AddChild(check);
+                _cardCheckmarks[choice.Id] = check;
+                var text = MakeLabel(choice.Label, 6f, 147f, 134f, 30f, 14);
+                text.touchable = false;
+                card.AddChild(text);
+                card.tooltips = choice.Label;
+                card.onClick.Add(() => {
+                    if (_cardScrollDragging) return;
+                    choice.Action();
+                });
+                content.AddChild(card);
+            }
+            AddScrollArrow(panel, "◀", 6f, 104f, () => ScrollCards(-CardStep * 2));
+            AddScrollArrow(panel, "▶", width - 39f, 104f,
+                () => ScrollCards(CardStep * 2));
+            var foot = MakeLabel("滚轮 / 拖动列表查看 · 选择后可继续操作", 46f, 238f, width - 70f, 27f, 13);
+            foot.touchable = false;
+            panel.AddChild(foot);
+            _cardContent = content;
+            _cardViewport = viewport;
+            _cardScrollKind = kind;
+            _cardMaxScroll = Math.Max(0f, choices.Count * CardStep - 5f - viewWidth);
+            _cardScroll = Math.Min(_cardMaxScroll,
+                kind == "hero" ? _heroScroll : kind == "skin" ? _skinScroll : _giftScroll);
+            content.SetXY(-_cardScroll, 0f);
+            viewport.displayObject.onMouseWheel.Add(context => {
+                if (context.inputEvent != null) {
+                    ScrollCards(-Math.Sign(context.inputEvent.mouseWheelDelta) * CardStep);
+                    context.StopPropagation();
+                }
+            });
+            viewport.onTouchBegin.Add(OnCardScrollBegin);
+            viewport.onTouchMove.Add(OnCardScrollMove);
+            viewport.onTouchEnd.Add(OnCardScrollEnd);
+            OpenSubMenu(anchor, panel, kind);
+        }
+
+        private static GComponent AddScrollArrow(GComponent parent, string label, float x,
+            float y, Action action) {
+            var button = AddButton(parent, label, x, y, 33f, 43f, 19);
+            button.onClick.Add(() => action());
+            return button;
+        }
+
+        private void UpdateCardSelection(int id) {
+            foreach (KeyValuePair<int, GTextField> pair in _cardCheckmarks)
+                if (!pair.Value.isDisposed) pair.Value.text = pair.Key == id ? "✓" : "";
+        }
+
+        private void ScrollCards(float delta) {
+            if (_cardContent == null || _cardContent.isDisposed) return;
+            _cardScroll = Math.Max(0f, Math.Min(_cardMaxScroll, _cardScroll + delta));
+            _cardContent.SetXY(-_cardScroll, 0f);
+            if (_cardScrollKind == "hero") _heroScroll = _cardScroll;
+            else if (_cardScrollKind == "skin") _skinScroll = _cardScroll;
+            else if (_cardScrollKind == "gift") _giftScroll = _cardScroll;
+        }
+
+        private bool _cardScrollPressed;
+        private bool _cardScrollDragging;
+        private Vector2 _cardScrollStartPointer;
+        private float _cardScrollStartOffset;
+
+        private void OnCardScrollBegin(EventContext context) {
+            if (context.inputEvent == null || context.inputEvent.button != 0) return;
+            _cardScrollPressed = true;
+            _cardScrollDragging = false;
+            if (_cardViewport == null) return;
+            _cardScrollStartPointer = _cardViewport.GlobalToLocal(context.inputEvent.position);
+            _cardScrollStartOffset = _cardScroll;
+            context.CaptureTouch();
+        }
+
+        private void OnCardScrollMove(EventContext context) {
+            if (!_cardScrollPressed || context.inputEvent == null || _submenu == null) return;
+            if (_cardViewport == null) return;
+            float dx = _cardViewport.GlobalToLocal(context.inputEvent.position).x -
+                _cardScrollStartPointer.x;
+            if (!_cardScrollDragging && Math.Abs(dx) < 10f) return;
+            _cardScrollDragging = true;
+            ScrollCards(_cardScrollStartOffset - dx - _cardScroll);
+        }
+
+        private void OnCardScrollEnd(EventContext context) { _cardScrollPressed = false; }
+
+        private void OpenSubMenu(GObject anchor, GComponent panel, string kind) {
+            if (_menu == null || _menu.parent == null || _menu.isDisposed) {
+                panel.Dispose();
+                return;
+            }
+            _submenu = panel;
+            _submenuKind = kind;
+            GRoot root = GRoot.inst;
+            root.ShowPopup(panel);
+            Vector2 origin = anchor.LocalToRoot(Vector2.zero, root);
+            float desiredX = origin.x + anchor.width + 8f;
+            if (desiredX + panel.width > root.width - 6f)
+                desiredX = origin.x - panel.width - 8f;
+            desiredX = Math.Max(6f, Math.Min(root.width - panel.width - 6f, desiredX));
+            float desiredY = Math.Max(6f, Math.Min(root.height - panel.height - 6f, origin.y - 20f));
+            panel.SetXY(desiredX, desiredY);
+        }
+
+        private void CloseSubMenu() {
+            GComponent? panel = _submenu;
+            _submenu = null;
+            _submenuKind = "";
+            _cardContent = null;
+            _cardViewport = null;
+            _cardScrollKind = "";
+            _cardScrollPressed = false;
+            _cardScrollDragging = false;
+            _cardCheckmarks.Clear();
+            if (panel != null && !panel.isDisposed) {
+                try {
+                    if (panel.parent != null) GRoot.inst.HidePopup(panel);
+                    panel.Dispose();
+                } catch (Exception) { /* 主界面退出时根节点可能已释放。 */ }
+            }
         }
 
         private void CloseMenu() {
-            GComponent? menu = _menu;
+            CloseSubMenu();
+            GComponent? root = _menu;
             _menu = null;
-            if (menu != null && !menu.isDisposed) {
-                try { menu.Dispose(); }
-                catch (Exception) { /* 正在关闭主界面。 */ }
+            if (root != null && !root.isDisposed) {
+                try {
+                    if (root.parent != null) GRoot.inst.HidePopup(root);
+                    root.Dispose();
+                } catch (Exception) { /* 避免窗口切换时残留失效引用。 */ }
             }
+        }
+
+        private void CleanupDismissedMenu() {
+            if (_menu != null && (_menu.isDisposed || _menu.parent == null)) CloseMenu();
+            else if (_submenu != null && (_submenu.isDisposed || _submenu.parent == null)) CloseSubMenu();
         }
     }
 }

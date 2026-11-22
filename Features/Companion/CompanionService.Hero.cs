@@ -77,18 +77,23 @@ namespace StarCompanion.Features.Companion {
         private void RenderSelectedHero() {
             if (_hero == null || _skin == null) return;
             if (_fallbackImage != null && !_fallbackImage.isDisposed) {
-                _fallbackImage.url = _skin.GetCharacterReady();
+                string still = _skin.GetCharacterLevelUp();
+                _fallbackImage.url = !string.IsNullOrEmpty(still) ? still : _skin.GetCharacterReady();
                 _fallbackImage.visible = true;
             }
             InvalidateAnimation();
         }
 
         private static string PortraitForHero(SkinStandingPaintingConfigureItem skin) {
+            string levelUp = skin.GetCharacterLevelUp();
+            if (!string.IsNullOrEmpty(levelUp)) return levelUp;
             string photo = skin.GetCharacterPhoto();
             return !string.IsNullOrEmpty(photo) ? photo : skin.GetCharacterThin();
         }
 
         private static string PortraitForSkin(SkinStandingPaintingConfigureItem skin) {
+            string levelUp = skin.GetCharacterLevelUp();
+            if (!string.IsNullOrEmpty(levelUp)) return levelUp;
             string ready = skin.GetCharacterReady();
             return !string.IsNullOrEmpty(ready) ? ready : skin.GetCharacterPhoto();
         }
