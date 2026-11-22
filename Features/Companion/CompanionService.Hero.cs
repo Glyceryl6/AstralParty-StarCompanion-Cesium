@@ -10,10 +10,7 @@ namespace StarCompanion.Features.Companion {
         private void PopulateInitialHero() {
             try {
                 List<HeroCardData> heroes = AvailableHeroes();
-                if (heroes.Count == 0) {
-                    if (_caption != null) _caption.text = "等待角色数据加载…";
-                    return;
-                }
+                if (heroes.Count == 0) return;
                 HeroCardData? chosen = heroes.Find(h => h.HeroId == _savedHeroId)
                     ?? heroes.Find(h => h.IsHas) ?? heroes[0];
                 SelectHero(chosen, fromUser: false);
@@ -82,10 +79,6 @@ namespace StarCompanion.Features.Companion {
             if (_fallbackImage != null && !_fallbackImage.isDisposed) {
                 _fallbackImage.url = _skin.GetCharacterReady();
                 _fallbackImage.visible = true;
-            }
-            if (_caption != null && !_caption.isDisposed) {
-                string name = _hero.InfoConfig.NameID.GetLocal(UIStringType.Character);
-                _caption.text = name + "  ·  右键互动";
             }
             InvalidateAnimation();
         }

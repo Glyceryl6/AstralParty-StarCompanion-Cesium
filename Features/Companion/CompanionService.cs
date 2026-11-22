@@ -17,9 +17,8 @@ namespace StarCompanion.Features.Companion {
         private HomePanel? _home;
         private GComponent? _host;
         private GGraph? _animation;
-        private GGraph? _hitTarget;
+        private GComponent? _hitTarget;
         private GLoader? _fallbackImage;
-        private GTextField? _caption;
         private GComponent? _menu;
         private HeroCardData? _hero;
         private SkinStandingPaintingConfigureItem? _skin;
@@ -43,7 +42,7 @@ namespace StarCompanion.Features.Companion {
                     return;
                 }
                 if (_home != home || _host == null || _host.isDisposed || _host.parent == null) Mount(home);
-                if (_host != null && !_host.isDisposed) Position(host: home.UIObject);
+                if (_host != null && !_host.isDisposed) Position(home.UIObject);
                 UpdateAnimation(now);
             } catch (Exception ex) {
                 if (!_warned) {
@@ -82,64 +81,67 @@ namespace StarCompanion.Features.Companion {
         private void Mount(HomePanel home) {
             Detach();
             _home = home;
-            var host = new GComponent { name = "StarCompanion_Pet" };
-            host.SetSize(240f, 295f);
-            host.opaque = false;
-            // 放在首页自己的 FairyGUI 层内，返回或换场景时不残留覆盖层。
+            var host = new GComponent { name = "StarCompanion_Pet", opaque = false };
+            host.SetSize(220f, 252f);
+            // 桌宠属于首页页面，离开 HomePanel 后即随页面销毁。
             home.UIObject.AddChild(host);
             _host = host;
 
-            var animation = new GGraph { name = "StarCompanion_Animation" };
-            animation.SetSize(210f, 247f);
-            animation.SetXY(15f, 0f);
-            animation.touchable = false;
+            var animation = new GGraph { name = "StarCompanion_Animation", touchable = false };
+            animation.SetSize(220f, 252f);
+            animation.SetXY(0f, 0f);
             host.AddChild(animation);
             _animation = animation;
 
-            var fallback = new GLoader { name = "StarCompanion_Still" };
-            fallback.SetSize(185f, 228f);
-            fallback.SetXY(24f, 12f);
+            var fallback = new GLoader { name = "StarCompanion_Still", touchable = false };
+            fallback.SetSize(194f, 238f);
+            fallback.SetXY(13f, 8f);
             fallback.fill = FillType.Scale;
-            fallback.touchable = false;
             host.AddChild(fallback);
             _fallbackImage = fallback;
 
-            // GGraph 的动画承载层可能没有 FairyGUI 的点击区域，另设透明命中层。
-            var hit = new GGraph { name = "StarCompanion_Hit", touchable = true };
-            hit.DrawRect(210f, 232f, 0, Color.clear, new Color(1f, 1f, 1f, 0.002f));
-            hit.SetXY(15f, 0f);
+            // 原透明 GGraph 对鼠标命中不稳定，改为整个角色区域的透明、可命中的组件。
+            // GComponent.opaque 只决定命中测试，不会绘制底色。
+            var hit = new GComponent {
+                name = "StarCompanion_Hit", opaque = true, touchable = true
+            };
+            hit.SetSize(host.width, host.height);
+            host.AddChild(hit);
             hit.onRightClick.Add(OnPetRightClick);
             hit.onClick.Add(OnPetClick);
-            host.AddChild(hit);
             _hitTarget = hit;
 
-            var caption = MakeLabel("右键角色 · 星伴桌宠", 15, 238, 213, 35, 16);
-            caption.align = AlignType.Center;
-            caption.touchable = true;
-            caption.onRightClick.Add(OnPetRightClick);
-            caption.onClick.Add(OnPetClick);
-            host.AddChild(caption);
-            _caption = caption;
             Position(home.UIObject);
             PopulateInitialHero();
         }
 
-        private void Position(GComponent host) {
-            if (_host == null) return;
-            // 底栏的实际 UI 是独立面板，尝试读取其相对位置；失败时使用安全边距。
-            float x = Math.Max(8f, host.width - 265f);
-            float y = Math.Max(8f, host.height - 395f);
+        private void Position(GComponent page) {
+            if (_host == null || _host.isDisposed) return;
+            float x = page.width - _host.width - 310f;
+            float y = page.height - _host.height - 110f;
+            // 由首页真正的“装扮/玩家资料”按钮定位，而非用整个页面的右边界推算。
+            if (page is UIHomePanel ui && ui.btn_PlayerGuide != null &&
+                !ui.btn_PlayerGuide.isDisposed) {
+                GObject guide = ui.btn_PlayerGuide;
+                x = guide.x - _host.width - 16f;
+                y = guide.y + guide.height * 0.5f - _host.height * 0.5f;
+            }
+            float maxY = Math.Max(8f, page.height - _host.height - 8f);
             try {
                 if (UIManager.inst.bottomMenuPanel is BottomMenuPanel bottom &&
-                    bottom.UIObject != null && bottom.UIObject.visible && !bottom.UIObject.isDisposed) {
-                    GComponent bar = bottom.UIObject;
-                    // 不同分辨率底栏会自适应，保留与其顶部足够的间距。
-                    float barTop = bar.y;
-                    if (barTop > 0f && barTop < host.height)
-                        y = Math.Max(8f, Math.Min(y, barTop - _host.height - 12f));
+                    bottom.UIObject != null && bottom.UIObject.visible &&
+                    !bottom.UIObject.isDisposed) {
+                    // 使用屏幕全局坐标转换，避免将独立 BottomMenuPanel 的 y 误当成首页坐标。
+                    float top = page.GlobalToLocal(
+                        bottom.UIObject.LocalToGlobal(Vector2.zero)).y;
+                    if (top > _host.height + 8f && top < page.height)
+                        maxY = Math.Min(maxY, top - _host.height - 8f);
                 }
-            } catch (Exception) { /* 异 UI 容器坐标系时回退到页面相对定位。 */ }
-            if (Math.Abs(_host.x - x) > 0.1f || Math.Abs(_host.y - y) > 0.1f) _host.SetXY(x, y);
+            } catch (Exception) { /* 底栏暂未就绪时仍可使用首页坐标。 */ }
+            x = Math.Max(8f, Math.Min(x, Math.Max(8f, page.width - _host.width - 8f)));
+            y = Math.Max(8f, Math.Min(y, maxY));
+            if (Math.Abs(_host.x - x) > 0.1f || Math.Abs(_host.y - y) > 0.1f)
+                _host.SetXY(x, y);
         }
 
         internal void Detach() {
@@ -153,7 +155,6 @@ namespace StarCompanion.Features.Companion {
             }
             _fallbackImage = null;
             _hitTarget = null;
-            _caption = null;
             GComponent? host = _host;
             _host = null;
             _home = null;
