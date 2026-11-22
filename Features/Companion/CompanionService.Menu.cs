@@ -99,6 +99,14 @@ namespace StarCompanion.Features.Companion {
             AttachMenuDrag(menu);
         }
 
+        private void RefreshRootMenuTitle() {
+            if (_hero == null || _menu == null || _menu.isDisposed || _menu.numChildren < 2)
+                return;
+            if (_menu.GetChildAt(1) is GComponent header && header.numChildren > 0 &&
+                header.GetChildAt(0) is GTextField title && !title.isDisposed)
+                title.text = HeroDisplayName(_hero);
+        }
+
         private GComponent MakePopup(string title, float width, float height) {
             var menu = new GComponent { name = "StarCompanion_MenuPopup", opaque = true, touchable = true };
             menu.SetSize(width, height);

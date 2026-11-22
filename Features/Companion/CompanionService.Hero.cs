@@ -72,6 +72,7 @@ namespace StarCompanion.Features.Companion {
             _skin = selected;
             _savedSkinId = selected?.ItemID ?? 0;
             SaveSelection();
+            RefreshRootMenuTitle();
             RenderSelectedHero();
             // 首次进入首页与手动换角均视为入场，播放一次对应动作及随机入场语音。
             RequestAnimation("Show", 1.6f);
