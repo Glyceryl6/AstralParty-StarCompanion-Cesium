@@ -4,13 +4,14 @@ using System.Collections.Generic;
 using FairyGUI;
 using GameLogic;
 using UI;
+using Tools;
 using UnityEngine;
 
 namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
         // 与原版角色面板一致：四列角色、纵向滚动、默认/友情/PVE 三种排序。
         private int _heroSortMode;
-        private bool _heroSortAscending = true;
+        private bool _heroSortAscending;
         private GComponent? _heroGridContent;
         private GComponent? _heroGridViewport;
         private GComponent? _heroGridTrack;
@@ -51,18 +52,9 @@ namespace StarCompanion.Features.Companion {
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             GComponent page = _home.UIObject;
             float width = Math.Min(700f, Math.Max(370f, page.width - 16f));
-            float height = Math.Min(595f, Math.Max(355f, page.height - 16f));
-            var panel = MakePopup("选择角色（与角色面板顺序一致）", width, height);
-            string[] labels = { "默认", "友情等级", "PVE 等级" };
-            for (int i = 0; i < labels.Length; i++) {
-                int mode = i;
-                var b = AddButton(panel, (_heroSortMode == i ? "✓ " : "") + labels[i],
-                    9f + i * 116f, 46f, 111f, 35f, 14);
-                b.onClick.Add(() => ChangeHeroSort(mode));
-            }
-            var order = AddButton(panel, _heroSortAscending ? "升序 ↑" : "降序 ↓",
-                width - 116f, 46f, 104f, 35f, 14);
-            order.onClick.Add(() => ChangeHeroSort(_heroSortMode, true));
+            float height = Math.Min(595f, Math.Max(355f, GetMenuViewport(page).height - 16f));
+            var panel = MakePopup("选择角色", width, height);
+            AddOriginalHeroSortControls(panel, width);
 
             float viewportWidth = width - 50f;
             float viewportHeight = height - 118f;
@@ -109,7 +101,9 @@ namespace StarCompanion.Features.Companion {
                 tick.touchable = false;
                 card.AddChild(tick);
                 _cardCheckmarks[choice.Id] = tick;
-                var text = MakeLabel(choice.Label, 4f, 123f, cardWidth - 8f, 31f, 13);
+                var text = MakeLabel(choice.Label, 4f, 120f, cardWidth - 8f, 37f, 13);
+                text.singleLine = false;
+                text.align = AlignType.Center;
                 text.touchable = false;
                 card.AddChild(text);
                 card.tooltips = choice.Label;
@@ -152,10 +146,6 @@ namespace StarCompanion.Features.Companion {
             scrollbar.onTouchBegin.Add(OnHeroScrollbarBegin);
             scrollbar.onTouchMove.Add(OnHeroScrollbarMove);
             scrollbar.onTouchEnd.Add(context => _heroGridThumbDragging = false);
-            var footer = MakeLabel("四列展示 · 滚轮或拖动右侧滚动条", 10f,
-                height - 27f, width - 20f, 23f, 13);
-            footer.touchable = false;
-            panel.AddChild(footer);
             OpenSubMenu(anchor, panel, "hero");
         }
 

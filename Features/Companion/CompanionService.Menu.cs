@@ -53,7 +53,7 @@ namespace StarCompanion.Features.Companion {
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             CloseOtherCompanionMenus();
             CloseMenu();
-            var menu = MakePopup("星伴桌宠 " + (_slotIndex + 1), RootWidth, 443f);
+            var menu = MakePopup(HeroDisplayName(_hero), RootWidth, 443f);
             int row = 0;
             AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));

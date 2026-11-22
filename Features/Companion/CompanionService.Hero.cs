@@ -117,8 +117,12 @@ namespace StarCompanion.Features.Companion {
             return !string.IsNullOrEmpty(ready) ? ready : skin.GetCharacterPhoto();
         }
 
+        private static string HeroDisplayName(HeroCardData hero) =>
+            hero.InfoConfig.NameID.GetLocal(UIStringType.Character);
+
         private static string HeroName(HeroCardData hero) =>
-            hero.InfoConfig.NickID.GetLocal(UIStringType.Character);
+            hero.InfoConfig.NickID.GetLocal(UIStringType.Character) + "（" +
+            HeroDisplayName(hero) + "）";
 
         private static string SkinName(SkinStandingPaintingConfigureItem skin) {
             try {
