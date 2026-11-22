@@ -67,6 +67,7 @@ namespace StarCompanion.Features.Companion {
                 config.SetDefault("companion.positionY", -1, ConfigDoc.All("旧版桌宠纵向位置，-1 表示自动定位"));
                 config.SetDefault("companion.positionVisualX", -1, ConfigDoc.All("桌宠可见立绘横向位置比例，-1 表示使用原有位置"));
                 config.SetDefault("companion.positionVisualY", -1, ConfigDoc.All("桌宠可见立绘纵向位置比例，-1 表示使用原有位置"));
+                config.SetDefault("companion.voiceEnabled", true, ConfigDoc.All("桌宠播放动作时是否播放角色原生语音"));
                 config.SaveIfDirty();
                 _shown = config.GetBool("companion.visible", true);
                 _savedHeroId = config.GetInt("companion.heroId", 0);
@@ -75,6 +76,7 @@ namespace StarCompanion.Features.Companion {
                 _savedPosY = config.GetInt("companion.positionY", -1);
                 _savedVisualX = config.GetInt("companion.positionVisualX", -1);
                 _savedVisualY = config.GetInt("companion.positionVisualY", -1);
+                _voiceEnabled = config.GetBool("companion.voiceEnabled", true);
                 _config = config;
             } catch (Exception ex) { SdkLog.Warn("StarCompanion", "读取配置失败：" + ex.Message); }
         }
@@ -222,6 +224,7 @@ namespace StarCompanion.Features.Companion {
             _dragMoved = false;
             _positionInitialized = false;
             _visualPositionRestored = false;
+            ResetVoiceForSelection();
             if (host != null && !host.isDisposed) {
                 try { host.Dispose(); }
                 catch (Exception) { /* 不保留旧 UI 引用。 */ }

@@ -47,6 +47,7 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void SelectHero(HeroCardData hero, bool fromUser) {
+            ResetVoiceForSelection();
             _hero = hero;
             _savedHeroId = hero.HeroId;
             List<SkinStandingPaintingConfigureItem> skins = AvailableSkins(hero);
@@ -57,7 +58,8 @@ namespace StarCompanion.Features.Companion {
             _savedSkinId = selected?.ItemID ?? 0;
             SaveSelection();
             RenderSelectedHero();
-            RequestAnimation(fromUser ? "Show" : "Idle", fromUser ? 1.6f : 0f);
+            // 首次进入首页与手动换角均视为入场，播放一次对应动作及随机入场语音。
+            RequestAnimation("Show", 1.6f);
         }
 
         private void SelectSkin(SkinStandingPaintingConfigureItem skin) {
@@ -67,6 +69,7 @@ namespace StarCompanion.Features.Companion {
                 Tip("还没有获得这套皮肤。");
                 return;
             }
+            ResetVoiceForSelection();
             _skin = skin;
             _savedSkinId = skin.ItemID;
             SaveSelection();

@@ -46,12 +46,13 @@ namespace StarCompanion.Features.Companion {
         private void ShowRootMenu() {
             if (_hero == null) { Tip("角色数据尚未就绪。"); return; }
             CloseMenu();
-            var menu = MakePopup("星伴桌宠", RootWidth, 312f);
+            var menu = MakePopup("星伴桌宠", RootWidth, 355f);
             int row = 0;
             AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
             AddRootCategory(menu, "播放动作", row++, anchor => ShowActionMenu(anchor));
             AddRootCategory(menu, "投喂礼物", row++, anchor => ShowGiftMenu(anchor));
+            AddVoiceSwitch(menu, row++);
             AddRootCommand(menu, "重置桌宠位置", row++, ResetPosition);
             AddRootCommand(menu, "关闭菜单", row, CloseMenu);
             _menu = menu;
@@ -85,6 +86,17 @@ namespace StarCompanion.Features.Companion {
                 menu.width - 18f, MenuRowHeight - 3f, 17);
             row.onRollOver.Add(CloseSubMenu);
             row.onClick.Add(() => action());
+        }
+
+        private void AddVoiceSwitch(GComponent menu, int index) {
+            var row = AddButton(menu, _voiceEnabled ? "动作语音：开启" : "动作语音：关闭",
+                9f, 45f + MenuRowHeight * index, menu.width - 18f, MenuRowHeight - 3f, 17);
+            row.onRollOver.Add(CloseSubMenu);
+            row.onClick.Add(() => {
+                SetVoiceEnabled(!_voiceEnabled);
+                if (row.GetChildAt(1) is GTextField text && !text.isDisposed)
+                    text.text = _voiceEnabled ? "动作语音：开启" : "动作语音：关闭";
+            });
         }
 
         private static GComponent AddButton(GComponent parent, string label, float x,

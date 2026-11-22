@@ -53,6 +53,7 @@ namespace StarCompanion.Features.Companion {
 
         private void RequestAnimation(string clip, float seconds) {
             if (_skin == null) return;
+            RequestActionVoice(clip);
             if (_walkActive) FinishWalkPreview();
             // 旧版能加载的独立 Walk 仍保留，控制器尚未就绪时也可直接播放。
             if (clip == "Walk" && _previewAnimator == null && StartWalkPreview(seconds)) {
