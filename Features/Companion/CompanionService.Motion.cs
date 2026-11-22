@@ -21,6 +21,8 @@ namespace StarCompanion.Features.Companion {
         private float _requestedActionDuration;
         private string _runningClip = "";
         private string _activeBool = "";
+        private bool _awaitingAnimationReveal;
+        private float _animationRevealDeadline;
         private int _baseStateHash;
         private bool _directState;
         private CharacterAnimator? _previewAnimator;
@@ -38,6 +40,8 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void InvalidateAnimation() {
+            _awaitingAnimationReveal = false;
+            _animationRevealDeadline = 0f;
             _animGeneration++;
             _animationLoading = false;
             _animationDirty = true;
@@ -170,6 +174,10 @@ namespace StarCompanion.Features.Companion {
                 if (graph.displayObject is GoWrapper wrapper) wrapper.wrapTarget = created;
                 else graph.SetNativeObject(new GoWrapper(created));
                 graph.displayObject.scale = Vector2.one * AnimationUiScale();
+                // 异步换角时先隐藏新画面，待测得可见边界、恢复位置后再淡入。
+                // 避免画面先在默认坐标出现、下一帧才移到保存的位置。
+                GTween.Kill(graph);
+                graph.alpha = 0f;
                 graph.visible = true;
                 _baseStateHash = CompanionUnityCalls.CurrentState(character.animator);
                 if (_baseStateHash == 0) _baseStateHash = CompanionUnityCalls.FindState(character.animator, "Idle");
@@ -186,7 +194,10 @@ namespace StarCompanion.Features.Companion {
                 created = null;
                 if (_fallbackImage != null && !_fallbackImage.isDisposed)
                     _fallbackImage.visible = false;
-                if (_walkActive) graph.alpha = 0f;
+                _awaitingAnimationReveal = true;
+                _animationRevealDeadline = Realtime() + 0.24f;
+                // 在异步加载结束的同一帧优先尝试校正位置，避免等到下个 Tick。
+                TryRevealAnimation(Realtime());
                 _animationDirty = true;
             } catch (Exception ex) {
                 if (generation == _animGeneration) {
@@ -205,6 +216,38 @@ namespace StarCompanion.Features.Companion {
                     if (_previewAnimator != null) UpdateAnimation(Realtime());
                 }
             }
+        }
+
+        private void TryRevealAnimation(float now) {
+            if (!_awaitingAnimationReveal || _animation == null || _animation.isDisposed ||
+                _home?.UIObject == null || _home.UIObject.isDisposed) return;
+            GComponent page = _home.UIObject;
+            // 存在保存的可见位置时，至少尝试一次测量新的角色精灵边界。
+            bool measured = TryGetVisibleSpriteRect(page, out Rect visible);
+            if (measured) {
+                if (_savedVisualX >= 0 && _savedVisualY >= 0) Position(page);
+                // 放大后的动态角色按实际可见范围贴齐首页可用区域，
+                // 避免恢复旧位置时先出现在角落，或初始角色覆盖底部菜单。
+                if (TryGetVisibleSpriteRect(page, out Rect positioned))
+                    KeepNewPortraitInViewport(page, positioned);
+            }
+            bool needsMeasurement = _savedVisualX >= 0 && _savedVisualY >= 0 &&
+                !_visualPositionRestored;
+            if (needsMeasurement && !measured && now < _animationRevealDeadline) return;
+            _awaitingAnimationReveal = false;
+            _animationRevealDeadline = 0f;
+            if (!_walkActive) _animation.TweenFade(1f, 0.14f);
+        }
+
+        private void KeepNewPortraitInViewport(GComponent page, Rect visible) {
+            if (_host == null || _dragPressed) return;
+            Rect viewport = GetPetMovementViewport(page);
+            float dx = LimitDragDelta(0f,
+                viewport.xMin - visible.xMin, viewport.xMax - visible.xMax);
+            float dy = LimitDragDelta(0f,
+                viewport.yMin - visible.yMin, viewport.yMax - visible.yMax);
+            if (Math.Abs(dx) > 0.5f || Math.Abs(dy) > 0.5f)
+                _host.SetXY(_host.x + dx, _host.y + dy);
         }
 
         private bool TryPlayControllerAction(string clip) {

@@ -53,6 +53,7 @@ namespace StarCompanion.Features.Companion {
                 if (_host != null && !_host.isDisposed) Position(home.UIObject);
                 UpdateAnimation(now);
                 SyncPortraitScale();
+                TryRevealAnimation(now);
                 RefreshPetHitArea();
                 CleanupDismissedMenu();
             } catch (Exception ex) {
@@ -161,6 +162,8 @@ namespace StarCompanion.Features.Companion {
             fallback.SetSize(194f, 238f);
             fallback.SetXY(13f, 8f);
             fallback.fill = FillType.Scale;
+            // 仅当动态资源确实加载失败时显示兜底图，不在角色切换时闪出静态立绘。
+            fallback.visible = false;
             host.AddChild(fallback);
             _fallbackImage = fallback;
 

@@ -94,8 +94,12 @@ namespace StarCompanion.Features.Companion {
             if (_fallbackImage != null && !_fallbackImage.isDisposed) {
                 string still = _skin.GetCharacterLevelUp();
                 _fallbackImage.url = !string.IsNullOrEmpty(still) ? still : _skin.GetCharacterReady();
-                _fallbackImage.visible = true;
+                // 角色/皮肤切换期间不显示升级静态立绘；只在动画加载失败后兜底。
+                _fallbackImage.visible = false;
             }
+            // 切换体型不同的角色后，恢复的应是可见边界对应的相同位置。
+            if (_savedVisualX >= 0 && _savedVisualY >= 0)
+                _visualPositionRestored = false;
             InvalidateAnimation();
         }
 
