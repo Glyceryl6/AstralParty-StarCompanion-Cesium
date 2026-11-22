@@ -206,7 +206,7 @@ namespace StarCompanion.Features.Companion {
                     UpdateCardSelection(selected.ItemID);
                 }, skin.ItemID, skin.ItemID == _savedSkinId));
             }
-            ShowCardMenu(anchor, "选择皮肤（滚轮或左右箭头滑动）", "skin", choices);
+            ShowCardMenu(anchor, "选择皮肤", "skin", choices);
         }
 
         private void ShowActionMenu(GObject anchor) {
@@ -244,7 +244,7 @@ namespace StarCompanion.Features.Companion {
         private void ShowCardMenu(GObject anchor, string title, string kind, List<MenuChoice> choices) {
             CloseSubMenu();
             float width = Math.Min(610f, Math.Max(330f, GRoot.inst.width - 24f));
-            float height = kind == "gift" ? 475f : 270f;
+            float height = kind == "gift" ? 475f : kind == "skin" ? 282f : 270f;
             var panel = MakePopup(title, width, height);
             if (choices.Count == 0) {
                 var empty = MakeLabel("暂无可选内容", 24f, 95f, width - 40f, 48f, 18);
@@ -300,9 +300,11 @@ namespace StarCompanion.Features.Companion {
             AddScrollArrow(panel, "◀", 6f, 104f, () => ScrollCards(-CardStep * 2));
             AddScrollArrow(panel, "▶", width - 39f, 104f,
                 () => ScrollCards(CardStep * 2));
-            var foot = MakeLabel("滚轮 / 拖动列表查看 · 选择后可继续操作", 46f, 238f, width - 70f, 27f, 13);
-            foot.touchable = false;
-            panel.AddChild(foot);
+            if (kind != "skin") {
+                var foot = MakeLabel("选择后可继续操作", 46f, 238f, width - 70f, 27f, 13);
+                foot.touchable = false;
+                panel.AddChild(foot);
+            }
             _cardContent = content;
             _cardViewport = viewport;
             _cardScrollKind = kind;
@@ -311,6 +313,7 @@ namespace StarCompanion.Features.Companion {
                 kind == "hero" ? _heroScroll : kind == "skin" ? _skinScroll : _giftScroll);
             content.SetXY(-_cardScroll, 0f);
             if (kind == "gift") BuildGiftConfirmation(panel, width);
+            if (kind == "skin") BuildSkinScrollbar(panel, viewWidth, choices.Count * CardStep);
             viewport.displayObject.onMouseWheel.Add(context => {
                 if (context.inputEvent != null) {
                     // 与 FairyGUI ScrollPane 一致：正滚轮增大滚动位置。
@@ -340,6 +343,7 @@ namespace StarCompanion.Features.Companion {
             if (_cardContent == null || _cardContent.isDisposed) return;
             _cardScroll = Math.Max(0f, Math.Min(_cardMaxScroll, _cardScroll + delta));
             _cardContent.SetXY(-_cardScroll, 0f);
+            UpdateSkinScrollbarThumb();
             if (_cardScrollKind == "hero") _heroScroll = _cardScroll;
             else if (_cardScrollKind == "skin") _skinScroll = _cardScroll;
             else if (_cardScrollKind == "gift") _giftScroll = _cardScroll;
@@ -400,6 +404,7 @@ namespace StarCompanion.Features.Companion {
             _cardScrollDragging = false;
             _cardCheckmarks.Clear();
             ResetHeroGridReferences();
+            ResetSkinScrollbar();
             CloseGiftConfirmation();
             if (panel != null && !panel.isDisposed) {
                 try {
