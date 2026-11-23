@@ -114,10 +114,14 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void RememberIdleVisualSize() {
-            if (_battleClipPlaying || _previewObject == null || _home?.UIObject == null) return;
+            if (_battleClipPlaying || _runningClip != "Idle" ||
+                _previewObject == null || _home?.UIObject == null) return;
             if (CompanionUnityCalls.TrySpriteRect(_previewObject,
                 _home.UIObject.displayObject.cachedTransform, out Rect visible) &&
-                visible.height > 12f && visible.height < _home.UIObject.height * 1.4f)
+                visible.height > 12f && visible.height < _home.UIObject.height * 1.4f &&
+                (_lastIdleSpriteHeight <= 0f ||
+                    (visible.height > _lastIdleSpriteHeight * 0.65f &&
+                     visible.height < _lastIdleSpriteHeight * 1.4f)))
                 _lastIdleSpriteHeight = visible.height;
         }
 

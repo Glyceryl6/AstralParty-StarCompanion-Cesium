@@ -51,7 +51,15 @@ namespace StarCompanion.Features.Companion {
             }
             ShowRootMenu();
         }
-        private void OnPetClick() => RequestAnimation("Cheer", 1.1f);
+        private void OnPetClick() {
+            if (!IsMonster) { RequestAnimation("Cheer", 1.1f); return; }
+            // 怪物不一定有欢呼：左键也从其真实存在的片段里挑一个动作。
+            foreach (CompanionAction action in AvailableActions()) {
+                if (action.Clip == "Idle") continue;
+                RequestAnimation(action.Clip, action.Duration);
+                return;
+            }
+        }
 
         private void ShowRootMenu() {
             if (_hero == null && _monster == null) { Tip("桌宠数据尚未就绪。"); return; }
@@ -300,7 +308,7 @@ namespace StarCompanion.Features.Companion {
             _actionViewport = viewport;
             _actionScroll = 0f;
             _actionMaxScroll = Math.Max(0f, rows * itemHeight - viewportHeight);
-            viewport.onMouseWheel.Add(context => {
+            viewport.displayObject.onMouseWheel.Add(context => {
                 if (context.inputEvent == null) return;
                 ScrollActions(Math.Sign(context.inputEvent.mouseWheelDelta) * itemHeight);
                 context.StopPropagation();
