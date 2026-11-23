@@ -63,8 +63,7 @@ namespace StarCompanion.Features.Companion {
                 row++, anchor => ShowGiftMenu(anchor), CanGiveGift(_hero));
             AddVoiceSwitch(menu, row++);
             AddGlobalVoiceSwitch(menu, row++);
-            AddRootCommand(menu, "增加一位桌宠", row++, () => ChangeCompanionCount(1),
-                (_rootCompanion ?? this)._companionCount < MaxCompanionCount);
+            AddRootCommand(menu, "增加一位桌宠", row++, () => ChangeCompanionCount(1));
             if (_slotIndex > 0) {
                 AddRootCommand(menu, "移除当前桌宠", row++, RemoveThisCompanion);
             } else {
