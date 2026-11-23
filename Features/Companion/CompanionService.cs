@@ -129,8 +129,10 @@ namespace StarCompanion.Features.Companion {
                 _shown = config.GetBool("companion.visible", true);
                 ApplyAppearanceConfig();
                 if (_slotIndex == 0) {
-                    _companionCount = Math.Max(1, Math.Min(MaxCompanionCount,
+                    int nextCount = Math.Max(1, Math.Min(MaxCompanionCount,
                         config.GetInt("companion.count", 1)));
+                    if (nextCount != _companionCount) OnHomeRosterChanged();
+                    _companionCount = nextCount;
                     foreach (CompanionService pet in _otherCompanions) {
                         pet._shown = _shown;
                         pet.ApplyVoiceLocally(enabled);
@@ -262,6 +264,10 @@ namespace StarCompanion.Features.Companion {
         }
 
         internal void Detach() {
+            if (_slotIndex == 0) {
+                CancelHomeLinkageVoice();
+                _homeLinkageEvaluated = false;
+            }
             DetachAdditionalCompanions();
             InvalidateAnimation();
             CloseMenu();

@@ -62,6 +62,7 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void SelectHero(HeroCardData hero, bool fromUser) {
+            if (fromUser) OnHomeRosterChanged();
             ResetVoiceForSelection();
             _hero = hero;
             _savedHeroId = hero.HeroId;
@@ -83,6 +84,7 @@ namespace StarCompanion.Features.Companion {
             if (_hero == null) return;
             // 未拥有的皮肤允许本地预览；不会触发任何购买、装备或服务端请求。
             if (!AvailableSkins(_hero).Exists(s => s.ItemID == skin.ItemID)) return;
+            OnHomeRosterChanged();
             ResetVoiceForSelection();
             _skin = skin;
             _savedSkinId = skin.ItemID;

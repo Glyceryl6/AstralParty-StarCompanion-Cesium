@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using Tools;
+using UI;
 
 namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
@@ -69,6 +70,17 @@ namespace StarCompanion.Features.Companion {
             LinkageVoiceCandidate chosen = matches[_voiceRandom.Next(matches.Count)];
             _homeLinkageSpeaker = chosen.Speaker;
             chosen.Speaker.RequestLinkageVoice(chosen.EventId, chosen.BankId);
+        }
+
+        private void OnHomeRosterChanged() {
+            CompanionService root = _rootCompanion ?? this;
+            root.CancelHomeLinkageVoice();
+            // 更改角色或桌宠数量不是「进入首页」，不应重新自动播放入场语音。
+            // 下一次真正离开并返回 HomePanel 时再重新评估联动。
+            root._homeLinkageEvaluated = true;
+            root.ResetVoiceForSelection();
+            foreach (CompanionService pet in root._otherCompanions)
+                pet.ResetVoiceForSelection();
         }
 
         private void CancelHomeLinkageVoice() {

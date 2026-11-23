@@ -48,6 +48,7 @@ namespace StarCompanion.Features.Companion {
             CompanionService root = _rootCompanion ?? this;
             int count = Math.Max(1, Math.Min(MaxCompanionCount, root._companionCount + delta));
             if (root._companionCount == count) return;
+            root.OnHomeRosterChanged();
             root._companionCount = count;
             root.SaveCompanionCount();
             CloseMenu();
@@ -76,6 +77,7 @@ namespace StarCompanion.Features.Companion {
                     }
                 }
             } catch (Exception) { /* 即使无法保留配置，也应能够移除额外桌宠。 */ }
+            root.OnHomeRosterChanged();
             root._companionCount = count - 1;
             root.SaveCompanionCount();
             // 强制在下一次更新重建次要实例，以便应用移动后的配置。
