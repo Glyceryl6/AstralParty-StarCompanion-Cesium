@@ -9,6 +9,7 @@ namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
         // UIManager 只在首次打开角色面板时加载 Hero 包。首页桌宠需自己提前加载，
         // 且必须 await Atlas 完成，不能只检查包名是否存在。
+        private static string? _nativePreviewButtonUrl;
         private static bool _nativeUiLoading;
         private static bool _nativeUiReady;
         private static bool _nativeUiFailed;
@@ -86,6 +87,18 @@ namespace StarCompanion.Features.Companion {
                     typeof(UIMessageBoxWindow));
                 UIObjectFactory.SetPackageItemExtension(UIMessageBox_Button_DoubleStatus.URL,
                     typeof(UIMessageBox_Button_DoubleStatus));
+                // 在游戏角色面板打开前提取真实的 btn_Preview 样式 URL。
+                // 原生 GButton 可由此 URL 独立创建，不需要保留 HeroPanel 实例。
+                UIHeroPanel? previewTemplate = null;
+                try {
+                    previewTemplate = UIHeroPanel.CreateInstance();
+                    _nativePreviewButtonUrl = previewTemplate?.btn_Preview?.resourceURL;
+                } catch (Exception) {
+                    // 少数版本的预览控件不存在时使用 Hero_Button_UpgradeOperate。
+                    _nativePreviewButtonUrl = null;
+                } finally {
+                    try { previewTemplate?.Dispose(); } catch (Exception) { }
+                }
                 _nativeUiReady = true;
             } catch (Exception ex) {
                 _nativeUiFailed = true;

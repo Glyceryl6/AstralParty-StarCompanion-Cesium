@@ -131,7 +131,7 @@ namespace StarCompanion.Features.Companion {
             header.SetXY(2f, 2f);
             header.SetSize(Math.Max(72f, width - 56f), 38f);
             popup.AddChild(header);
-            if (popup.GetChild("StarCompanion_OriginalMessageBoxWindow") == null) {
+            if (popup.GetChild("StarCompanion_NativeFrame") == null) {
                 var text = MakeLabel(title, 12f, 8f, width - 62f, 29f, 17);
                 text.name = "StarCompanion_FallbackTitle";
                 text.touchable = false;
@@ -193,16 +193,15 @@ namespace StarCompanion.Features.Companion {
 
         private static GComponent AddButton(GComponent parent, string label, float x,
             float y, float width, float height, int fontSize = 17) {
-            // 使用可交互的原生 GButton（包含原生悬停/按下状态），不再把 GButton
-            // 当成不会响应事件的背景贴片叠在自绘按钮下面。
+            // 使用角色面板 btn_Preview 同款原生资源，不能再将一个按钮当背景、
+            // 另画一个 GGraph/GTextField 当点击面；缩放控制在布局尺寸内。
             GButton? button = null;
             if (_nativeUiReady) {
                 try {
-                    button = UIPackage.CreateObject("Hero", "Hero_Button_UpgradeOperate") as GButton;
-                    if (button == null || button.width <= 1f || button.height <= 1f) {
-                        button?.Dispose();
-                        button = null;
-                    }
+                    if (!string.IsNullOrEmpty(_nativePreviewButtonUrl))
+                        button = UIPackage.CreateObjectFromURL(_nativePreviewButtonUrl) as GButton;
+                    if (button == null)
+                        button = UIHero_Button_UpgradeOperate.CreateInstance();
                 } catch (Exception) {
                     if (button != null && button.parent == null && !button.isDisposed)
                         button.Dispose();
@@ -210,20 +209,18 @@ namespace StarCompanion.Features.Companion {
                 }
             }
             if (button != null) {
-                // 以原按钮高度为缩放基准，水平加宽采用 FairyGUI 布局，
-                // 避免同时拉扁背景与字形。
-                float factor = height / button.height;
-                button.SetSize(width / factor, button.height);
-                button.SetScale(factor, factor);
+                // FairyGUI GButton 的 SetSize 会使用其原生九宫格/组件布局。
+                // 不使用 SetScale(factor,factor)，避免文字锯齿与点击范围不一致。
+                button.SetScale(1f, 1f);
+                button.SetSize(width, height);
                 button.SetXY(x, y);
-                button.name = "StarCompanion_OriginalButton";
+                button.name = "StarCompanion_NativeButton";
                 button.title = label;
-                button.titleFontSize = Math.Max(12,
-                    (int)Math.Round(fontSize / Math.Max(0.1f, factor)));
+                button.titleFontSize = Math.Max(13, fontSize);
                 parent.AddChild(button);
                 return button;
             }
-            // 原版包未能加载时仅作为兜底，不能再额外叠加第二套可点击按钮。
+            // 仅当原版 UI 包加载失败时降级，确保菜单依然可操作。
             var row = new GComponent {
                 name = "StarCompanion_FallbackButton", opaque = true, touchable = true
             };
