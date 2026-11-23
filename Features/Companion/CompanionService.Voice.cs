@@ -16,8 +16,6 @@ namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
         private bool _voiceEnabled = true;  // 总开关
         private bool _individualVoiceEnabled = true;
-        private string VoiceKeyForSlot(int slot) => "companion.voice.slot" + slot + ".enabled";
-        private string IndividualVoiceKey() => VoiceKeyForSlot(_slotIndex);
         private bool CanPlayIndividualVoice() => _voiceEnabled && _individualVoiceEnabled;
 
         private void SetIndividualVoiceEnabled(bool enabled) {
@@ -25,15 +23,12 @@ namespace StarCompanion.Features.Companion {
             _individualVoiceEnabled = enabled;
             if (!enabled) ResetVoiceForSelection();
             SyncAnimationSoundFilter();
-            try {
-                _config?.Set(IndividualVoiceKey(), enabled);
-                _config?.SaveIfDirty();
-            } catch (Exception ex) { SdkLog.Warn("StarCompanion", "保存角色语音设置失败：" + ex.Message); }
+            PersistProfile(profile => profile.VoiceEnabled = enabled);
         }
 
         private void ApplyIndividualVoiceFromConfig() {
-            if (_config == null) return;
-            bool enabled = _config.GetBool(IndividualVoiceKey(), true);
+            if (_profile == null) return;
+            bool enabled = _profile.VoiceEnabled;
             if (enabled == _individualVoiceEnabled) return;
             _individualVoiceEnabled = enabled;
             if (!enabled) ResetVoiceForSelection();

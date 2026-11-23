@@ -12,22 +12,18 @@ namespace StarCompanion.Features.Companion {
         private static int ClampScalePercent(int value) => Math.Max(50, Math.Min(200, value));
 
         private void ApplyAppearanceConfig() {
-            if (_config == null) return;
-            int percent = ClampScalePercent(_config.GetInt(SlotKey("scalePercent"), 100));
-            bool left = _config.GetBool(SlotKey("faceLeft"), false);
+            if (_profile == null) return;
+            int percent = ClampScalePercent(_profile.ScalePercent);
+            bool left = _profile.FaceLeft;
             if (percent != _scalePercent) SetPetScale(percent, false);
             if (left != _faceLeft) SetPetFacing(left, false);
         }
 
         private void SaveAppearanceConfig() {
-            if (_config == null) return;
-            try {
-                _config.Set(SlotKey("scalePercent"), _scalePercent);
-                _config.Set(SlotKey("faceLeft"), _faceLeft);
-                _config.SaveIfDirty();
-            } catch (Exception ex) {
-                SdkLog.Warn("StarCompanion", "保存大小或朝向失败：" + ex.Message);
-            }
+            PersistProfile(profile => {
+                profile.ScalePercent = _scalePercent;
+                profile.FaceLeft = _faceLeft;
+            });
         }
 
         private void SetPetScale(int percent, bool persist = true) {

@@ -72,49 +72,41 @@ namespace StarCompanion.Features.Companion {
                 ModConfig? config = _owner.Config;
                 if (config == null && _owner.Context != null) config = ModConfig.ForMod(_owner.Context);
                 if (config == null) return;
+                // 必须先迁移旧值，再让 SDK 保存新版全局配置；
+                // 某些 SDK 版本在保存时会整理未注册的旧配置项。
+                if (_slotIndex == 0 && _rosterStore == null)
+                    _rosterStore = CompanionRosterStore.Open(config);
                 config.SetDefault("companion.visible", true, ConfigDoc.All("是否在首页显示星伴桌宠"));
-                config.SetDefault("companion.heroId", 0, ConfigDoc.All("记住上次选择的角色 ID"));
-                config.SetDefault("companion.skinId", 0, ConfigDoc.All("记住上次选择的皮肤 ID"));
-                config.SetDefault("companion.positionX", -1, ConfigDoc.All("桌宠横向位置，-1 表示自动放在装扮按钮左侧"));
-                config.SetDefault("companion.positionY", -1, ConfigDoc.All("旧版桌宠纵向位置，-1 表示自动定位"));
-                config.SetDefault("companion.positionVisualX", -1, ConfigDoc.All("桌宠可见立绘横向位置比例，-1 表示使用原有位置"));
-                config.SetDefault("companion.positionVisualY", -1, ConfigDoc.All("桌宠可见立绘纵向位置比例，-1 表示使用原有位置"));
+                // 角色、皮肤、位置和独立设置迁移到 companions.xml；
+                // 不再在 SDK 中为每个桌宠注册固定编号的配置项。
                 config.SetDefault("companion.voiceEnabled", true, ConfigDoc.All("桌宠播放动作时是否播放角色原生语音"));
                 config.SetDefault("companion.linkageVoiceEnabled", true, ConfigDoc.All("是否允许联动角色语音"));
                 config.SetDefault("companion.playLinkageOnHomeEnter", false, ConfigDoc.All("多桌宠返回首页是否播放联动语音，默认关闭以保持安静"));
-                config.SetDefault(IndividualVoiceKey(), true, ConfigDoc.All("当前编号桌宠的独立语音开关，受全局总开关约束"));
-                config.SetDefault("companion.count", 1, ConfigDoc.All("首页同时显示桌宠数量，1-4"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
                 config.SetDefault("companion.heroSortAscending", false, ConfigDoc.All("角色列表是否升序（默认降序）"));
-                config.SetDefault("companion.scalePercent", 100, ConfigDoc.All("第一位桌宠大小，100 表示原比例"));
-                config.SetDefault("companion.faceLeft", false, ConfigDoc.All("第一位桌宠是否朝左"));
-                if (_slotIndex > 0) {
-                    config.SetDefault(SlotKey("heroId"), 0, ConfigDoc.All("额外桌宠的角色 ID"));
-                    config.SetDefault(SlotKey("skinId"), 0, ConfigDoc.All("额外桌宠的皮肤 ID"));
-                    config.SetDefault(SlotKey("positionX"), -1, ConfigDoc.All("额外桌宠横向位置"));
-                    config.SetDefault(SlotKey("positionY"), -1, ConfigDoc.All("额外桌宠纵向位置"));
-                    config.SetDefault(SlotKey("positionVisualX"), -1, ConfigDoc.All("额外桌宠可见区域横向位置"));
-                    config.SetDefault(SlotKey("positionVisualY"), -1, ConfigDoc.All("额外桌宠可见区域纵向位置"));
-                    config.SetDefault(SlotKey("scalePercent"), 100, ConfigDoc.All("额外桌宠大小，100 表示原比例"));
-                    config.SetDefault(SlotKey("faceLeft"), false, ConfigDoc.All("额外桌宠是否朝左"));
-                }
                 config.SaveIfDirty();
                 _shown = config.GetBool("companion.visible", true);
-                _savedHeroId = config.GetInt(SlotKey("heroId"), 0);
-                _savedSkinId = config.GetInt(SlotKey("skinId"), 0);
-                _savedPosX = config.GetInt(SlotKey("positionX"), -1);
-                _savedPosY = config.GetInt(SlotKey("positionY"), -1);
-                _savedVisualX = config.GetInt(SlotKey("positionVisualX"), -1);
-                _savedVisualY = config.GetInt(SlotKey("positionVisualY"), -1);
+                if (_slotIndex == 0) {
+                    _profile = _rosterStore!.Profiles[0];
+                    _companionCount = _rosterStore.Profiles.Count;
+                } else if (_profile == null && _rootCompanion?._rosterStore != null &&
+                    _slotIndex < _rootCompanion._rosterStore.Profiles.Count) {
+                    _profile = _rootCompanion._rosterStore.Profiles[_slotIndex];
+                }
+                if (_profile != null) {
+                    _savedHeroId = _profile.HeroId;
+                    _savedSkinId = _profile.SkinId;
+                    _savedPosX = _profile.PositionX;
+                    _savedPosY = _profile.PositionY;
+                    _savedVisualX = _profile.VisualX;
+                    _savedVisualY = _profile.VisualY;
+                    _scalePercent = ClampScalePercent(_profile.ScalePercent);
+                    _faceLeft = _profile.FaceLeft;
+                    _individualVoiceEnabled = _profile.VoiceEnabled;
+                }
                 _heroSortMode = Math.Max(0, Math.Min(2, config.GetInt("companion.heroSort", 0)));
                 _heroSortAscending = config.GetBool("companion.heroSortAscending", false);
-                _scalePercent = ClampScalePercent(config.GetInt(SlotKey("scalePercent"), 100));
-                _faceLeft = config.GetBool(SlotKey("faceLeft"), false);
-                if (_slotIndex == 0)
-                    _companionCount = Math.Max(1, Math.Min(MaxCompanionCount,
-                        config.GetInt("companion.count", 1)));
                 _voiceEnabled = config.GetBool("companion.voiceEnabled", true);
-                _individualVoiceEnabled = config.GetBool(IndividualVoiceKey(), true);
                 _linkageVoiceEnabled = config.GetBool("companion.linkageVoiceEnabled", true);
                 _playLinkageOnHomeEnter = config.GetBool("companion.playLinkageOnHomeEnter", false);
                 _config = config;
@@ -137,10 +129,9 @@ namespace StarCompanion.Features.Companion {
                 _shown = config.GetBool("companion.visible", true);
                 ApplyAppearanceConfig();
                 if (_slotIndex == 0) {
-                    int nextCount = Math.Max(1, Math.Min(MaxCompanionCount,
-                        config.GetInt("companion.count", 1)));
-                    if (nextCount != _companionCount) OnHomeRosterChanged();
-                    _companionCount = nextCount;
+                    // 热重载只同步全局开关。桌宠列表以独立的动态记录为准，
+                    // 不能再让旧的 companion.count 覆盖新列表。
+                    _companionCount = _rosterStore?.Profiles.Count ?? _companionCount;
                     foreach (CompanionService pet in _otherCompanions) {
                         pet._shown = _shown;
                         pet.ApplyVoiceLocally(enabled);
@@ -154,12 +145,10 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void SaveSelection() {
-            if (_config == null) return;
-            try {
-                _config.Set(SlotKey("heroId"), _savedHeroId);
-                _config.Set(SlotKey("skinId"), _savedSkinId);
-                _config.SaveIfDirty();
-            } catch (Exception ex) { SdkLog.Warn("StarCompanion", "保存角色选择失败：" + ex.Message); }
+            PersistProfile(profile => {
+                profile.HeroId = _savedHeroId;
+                profile.SkinId = _savedSkinId;
+            });
         }
 
         private void Mount(HomePanel home) {
@@ -242,14 +231,19 @@ namespace StarCompanion.Features.Companion {
                 _positionPageHeight = page.height;
                 return;
             }
-            float x = page.width - _host.width - 310f - _slotIndex * 170f;
-            float y = page.height - _host.height - 110f;
+            // 多桌宠按可用宽度自动换行，而不是第 5 位以后继续向屏幕外平移。
+            // 界面空间有限时允许重叠，但绝不以此限制创建数量。
+            int perRow = Math.Max(1, (int)(Math.Max(170f, page.width - 380f) / 170f));
+            int column = _slotIndex % perRow;
+            int row = _slotIndex / perRow;
+            float x = page.width - _host.width - 310f - column * 170f;
+            float y = page.height - _host.height - 110f - row * 86f;
             // 由首页真正的“装扮/玩家资料”按钮定位，而非用整个页面的右边界推算。
             if (page is UIHomePanel ui && ui.btn_PlayerGuide != null &&
                 !ui.btn_PlayerGuide.isDisposed) {
                 GObject guide = ui.btn_PlayerGuide;
-                x = guide.x - _host.width - 16f - _slotIndex * 170f;
-                y = guide.y + guide.height * 0.5f - _host.height * 0.5f;
+                x = guide.x - _host.width - 16f - column * 170f;
+                y = guide.y + guide.height * 0.5f - _host.height * 0.5f - row * 86f;
             }
             float maxY = Math.Max(8f, page.height - _host.height - 8f);
             try {
@@ -273,6 +267,7 @@ namespace StarCompanion.Features.Companion {
         }
 
         internal void Detach() {
+            _pendingNativeMenuOpen = false;
             if (_slotIndex == 0) {
                 CancelHomeLinkageVoice();
                 _homeLinkageEvaluated = false;
