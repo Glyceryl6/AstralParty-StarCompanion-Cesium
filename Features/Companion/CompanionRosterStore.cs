@@ -13,6 +13,7 @@ namespace StarCompanion.Features.Companion {
     /// 桌宠个体配置。读写的是受控、固定结构的 XML 子集，而不是通用 XML 文档：
     /// 游戏 IL2CPP 构建可能裁剪了 System.Xml.XmlReader.Create/XmlWriter.Create。
     /// 保留原 companions.xml 路径与旧格式，避免升级时丢失用户数据。
+    /// 验证失败只抛 System.FormatException，避免引用游戏裁剪掉的 InvalidDataException。
     /// </summary>
     internal sealed class CompanionRosterStore {
         internal sealed class Profile {
@@ -48,7 +49,7 @@ namespace StarCompanion.Features.Companion {
                     if (contents.IndexOf("<!", StringComparison.Ordinal) >= 0 ||
                         contents.IndexOf("<companions", StringComparison.Ordinal) < 0 ||
                         contents.IndexOf("</companions>", StringComparison.Ordinal) < 0)
-                        throw new InvalidDataException("桌宠配置不是有效的 companions 文件");
+                        throw new FormatException("桌宠配置不是有效的 companions 文件");
                     var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     int scan = 0;
                     while (true) {
@@ -60,10 +61,10 @@ namespace StarCompanion.Features.Companion {
                             continue;
                         }
                         int end = contents.IndexOf('>', after);
-                        if (end < 0) throw new InvalidDataException("桌宠数据标签不完整");
+                        if (end < 0) throw new FormatException("桌宠数据标签不完整");
                         string attributes = contents.Substring(after, end - after);
                         if (!attributes.TrimEnd().EndsWith("/", StringComparison.Ordinal))
-                            throw new InvalidDataException("桌宠数据标签必须自闭合");
+                            throw new FormatException("桌宠数据标签必须自闭合");
                         Profile profile = ReadProfile(ParseAttributes(attributes));
                         if (!ids.Add(profile.Id)) profile.Id = Guid.NewGuid().ToString("N");
                         result.Profiles.Add(profile);
@@ -112,17 +113,17 @@ namespace StarCompanion.Features.Companion {
                 if (i >= input.Length) break;
                 int nameStart = i;
                 while (i < input.Length && (char.IsLetterOrDigit(input[i]) || input[i] == '_')) i++;
-                if (nameStart == i) throw new InvalidDataException("无效的桌宠属性名");
+                if (nameStart == i) throw new FormatException("无效的桌宠属性名");
                 string name = input.Substring(nameStart, i - nameStart);
                 while (i < input.Length && char.IsWhiteSpace(input[i])) i++;
-                if (i >= input.Length || input[i++] != '=') throw new InvalidDataException("桌宠属性缺少等号");
+                if (i >= input.Length || input[i++] != '=') throw new FormatException("桌宠属性缺少等号");
                 while (i < input.Length && char.IsWhiteSpace(input[i])) i++;
                 if (i >= input.Length || (input[i] != '\"' && input[i] != '\''))
-                    throw new InvalidDataException("桌宠属性缺少引号");
+                    throw new FormatException("桌宠属性缺少引号");
                 char quote = input[i++];
                 int valueStart = i;
                 while (i < input.Length && input[i] != quote) i++;
-                if (i >= input.Length) throw new InvalidDataException("桌宠属性未闭合");
+                if (i >= input.Length) throw new FormatException("桌宠属性未闭合");
                 result[name] = DecodeXml(input.Substring(valueStart, i - valueStart));
                 i++;
             }
