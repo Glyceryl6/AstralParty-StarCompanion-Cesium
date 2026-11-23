@@ -19,8 +19,7 @@ namespace StarCompanion.Features.Companion {
         private void EnsureNativeUi() {
             // 游戏可能在关闭原生窗口时卸载包；不依赖永远有效的静态 ready 标志。
             if (_nativeUiReady && (UIPackage.GetByName("Common") == null ||
-                UIPackage.GetByName("Hero") == null ||
-                UIPackage.GetByName("MessageBox") == null)) {
+                UIPackage.GetByName("Hero") == null)) {
                 _nativeUiReady = false;
                 _nativeUiApplied = false;
             }
@@ -55,11 +54,8 @@ namespace StarCompanion.Features.Companion {
                     await UIPackage.AddPackageAsync("Common", string.Empty);
                 if (UIPackage.GetByName("Hero") == null)
                     await UIPackage.AddPackageAsync("Hero", string.Empty);
-                if (UIPackage.GetByName("MessageBox") == null)
-                    await UIPackage.AddPackageAsync("MessageBox", string.Empty);
-                if (UIPackage.GetByName("Common") == null || UIPackage.GetByName("Hero") == null ||
-                    UIPackage.GetByName("MessageBox") == null)
-                    throw new InvalidOperationException("Common、Hero 或 MessageBox 资源包未就绪");
+                if (UIPackage.GetByName("Common") == null || UIPackage.GetByName("Hero") == null)
+                    throw new InvalidOperationException("Common 或 Hero 资源包未就绪");
                 // 不实例化整个 HeroPanel，直接登记实际需要的自定义控件。
                 UIObjectFactory.SetPackageItemExtension(UIHero_Com_ComboBox.URL,
                     typeof(UIHero_Com_ComboBox));
@@ -83,10 +79,6 @@ namespace StarCompanion.Features.Companion {
                     typeof(UIHero_Button_GiftItem));
                 UIObjectFactory.SetPackageItemExtension(UICom_PopUpWindow_Bottom.URL,
                     typeof(UICom_PopUpWindow_Bottom));
-                UIObjectFactory.SetPackageItemExtension(UIMessageBoxWindow.URL,
-                    typeof(UIMessageBoxWindow));
-                UIObjectFactory.SetPackageItemExtension(UIMessageBox_Button_DoubleStatus.URL,
-                    typeof(UIMessageBox_Button_DoubleStatus));
                 // 在游戏角色面板打开前提取真实的 btn_Preview 样式 URL。
                 // 原生 GButton 可由此 URL 独立创建，不需要保留 HeroPanel 实例。
                 UIHeroPanel? previewTemplate = null;
@@ -108,20 +100,6 @@ namespace StarCompanion.Features.Companion {
                 _nativeUiLoading = false;
             }
         }
-
-        private static GObject? CreateNativeChrome(float width, float height) {
-            if (!_nativeUiReady) return null;
-            try {
-                // Common 包内的原生弹窗背景，仅用于窗口背景，不拉伸按钮或文字。
-                var bg = UIPackage.CreateObject("Common", "Com_Backgroup");
-                if (bg == null || bg.width <= 0 || bg.height <= 0) return bg;
-                bg.SetScale(width / bg.width, height / bg.height);
-                bg.SetXY(0f, 0f);
-                bg.touchable = false;
-                return bg;
-            } catch (Exception) { return null; }
-        }
-
 
     }
 }
