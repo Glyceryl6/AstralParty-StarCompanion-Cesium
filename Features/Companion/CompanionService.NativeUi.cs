@@ -29,8 +29,12 @@ namespace StarCompanion.Features.Companion {
 
         private static async UniTaskVoid LoadNativeUiAsync() {
             try {
-                await UIPackage.AddPackageAsync("Common", string.Empty);
-                await UIPackage.AddPackageAsync("Hero", string.Empty);
+                if (UIPackage.GetByName("Common") == null)
+                    await UIPackage.AddPackageAsync("Common", string.Empty);
+                if (UIPackage.GetByName("Hero") == null)
+                    await UIPackage.AddPackageAsync("Hero", string.Empty);
+                if (UIPackage.GetByName("Common") == null || UIPackage.GetByName("Hero") == null)
+                    throw new InvalidOperationException("Common 或 Hero 资源包未就绪");
                 // 不实例化整个 HeroPanel，直接登记实际需要的自定义控件。
                 UIObjectFactory.SetPackageItemExtension(UIHero_Com_ComboBox.URL,
                     typeof(UIHero_Com_ComboBox));
@@ -38,6 +42,8 @@ namespace StarCompanion.Features.Companion {
                     typeof(UIHero_Com_ComboBox_popup));
                 UIObjectFactory.SetPackageItemExtension(UIHero_Btn_Sort.URL,
                     typeof(UIHero_Btn_Sort));
+                UIObjectFactory.SetPackageItemExtension(UICom_PopUpWindow_Bottom.URL,
+                    typeof(UICom_PopUpWindow_Bottom));
                 _nativeUiReady = true;
             } catch (Exception ex) {
                 _nativeUiFailed = true;

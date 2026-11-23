@@ -95,13 +95,54 @@ namespace StarCompanion.Features.Companion {
                 .onClick.Add(() => ChangeGiftCount(1));
             AddButton(panel, "最多", 240f, 369f, 65f, 35f, 14)
                 .onClick.Add(() => ChangeGiftCount(GetGiftMaxCount(), absolute: true));
-            float half = (width - 27f) * 0.5f;
-            _giftCommitButton = AddButton(panel, "确认赠送", 9f, 411f,
-                half, 40f, 16);
-            _giftCommitButton.onClick.Add(ConfirmGiftSelection);
-            AddButton(panel, "取消选择", 18f + half, 411f, half, 40f, 14)
-                .onClick.Add(() => { _giftSelectedItemId = 0; UpdateGiftConfirmation(); });
+            // 优先使用游戏 Common 包原生的确认/取消底栏；该组件是
+            // UICom_PopUpWindow 系列的实际底栏而非一个可独立创建的整窗模板。
+            // 尺寸不适合当前浮动窗口时保留旧按钮，不强行拉伸原生资源。
+            if (!TryAddNativeGiftFooter(panel, width)) {
+                float half = (width - 27f) * 0.5f;
+                _giftCommitButton = AddButton(panel, "确认赠送", 9f, 411f,
+                    half, 40f, 16);
+                _giftCommitButton.onClick.Add(ConfirmGiftSelection);
+                AddButton(panel, "取消选择", 18f + half, 411f, half, 40f, 14)
+                    .onClick.Add(() => { _giftSelectedItemId = 0; UpdateGiftConfirmation(); });
+            }
             UpdateGiftConfirmation();
+        }
+
+
+        private bool TryAddNativeGiftFooter(GComponent panel, float width) {
+            if (!_nativeUiReady) return false;
+            UICom_PopUpWindow_Bottom? bottom = null;
+            try {
+                bottom = UIPackage.CreateObject("Common", "Com_PopUpWindow_Bottom")
+                    as UICom_PopUpWindow_Bottom;
+                if (bottom == null || bottom.width < 1f || bottom.height < 1f ||
+                    bottom.btn_Sure == null || bottom.btn_Cancel == null) return false;
+                float availableWidth = width - 18f;
+                float factor = Math.Min(availableWidth / bottom.width, 54f / bottom.height);
+                // 极端尺寸的缩小会让原版按钮字体无法阅读，仍由备用按钮承担。
+                if (factor < 0.32f) return false;
+                bottom.btnsState.selectedIndex = 0;
+                bottom.closeButton.visible = false;
+                bottom.btn_Sure_Only.visible = false;
+                bottom.btn_Sure.title = "确认赠送";
+                bottom.btn_Cancel.title = "取消选择";
+                bottom.SetScale(factor, factor);
+                bottom.SetXY((width - bottom.width * factor) * 0.5f,
+                    409f + (46f - bottom.height * factor) * 0.5f);
+                bottom.btn_Sure.onClick.Add(ConfirmGiftSelection);
+                bottom.btn_Cancel.onClick.Add(() => {
+                    _giftSelectedItemId = 0;
+                    UpdateGiftConfirmation();
+                });
+                panel.AddChild(bottom);
+                _giftCommitButton = bottom.btn_Sure;
+                return true;
+            } catch (Exception) { return false; }
+            finally {
+                if (bottom != null && bottom.parent == null && !bottom.isDisposed)
+                    bottom.Dispose();
+            }
         }
 
         private void SelectGiftForConfirmation(int itemId) {
