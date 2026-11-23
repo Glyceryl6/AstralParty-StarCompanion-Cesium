@@ -74,8 +74,9 @@ namespace StarCompanion.Features.Companion {
             SaveSelection();
             RefreshRootMenuTitle();
             RenderSelectedHero();
-            // 首次进入首页与手动换角均视为入场，播放一次对应动作及随机入场语音。
-            RequestAnimation("Show", 1.6f);
+            // 进入首页仍播放入场动作；多桌宠的普通入场语音由统一策略静音。
+            // 手动切换角色仍遵循当前语音开关。
+            RequestAnimation("Show", 1.6f, automaticEntrance: !fromUser);
         }
 
         private void SelectSkin(SkinStandingPaintingConfigureItem skin) {

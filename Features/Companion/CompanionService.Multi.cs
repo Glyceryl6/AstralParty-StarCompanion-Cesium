@@ -23,6 +23,9 @@ namespace StarCompanion.Features.Companion {
         private string IndexedKey(int index, string field) => index == 0 ?
             "companion." + field : "companion.slot" + index + "." + field;
 
+        private bool IsMultipleCompanionsVisible() =>
+            (_rootCompanion ?? this)._companionCount > 1;
+
         private void TickAdditionalCompanions() {
             if (_slotIndex != 0) return;
             int target = Math.Max(1, Math.Min(MaxCompanionCount, _companionCount));

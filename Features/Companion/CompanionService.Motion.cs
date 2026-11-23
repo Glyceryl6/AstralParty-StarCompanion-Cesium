@@ -17,6 +17,8 @@ namespace StarCompanion.Features.Companion {
         private bool _animationLoading;
         private bool _animationDirty;
         private string _desiredClip = "Idle";
+        // 只对「进入首页自动播放」的 Show 语音静音；手动选择动作仍遵循语音开关。
+        private bool _automaticEntranceAction;
         private float _resumeIdleAt;
         private float _requestedActionDuration;
         private string _runningClip = "";
@@ -46,6 +48,7 @@ namespace StarCompanion.Features.Companion {
             _animationLoading = false;
             _animationDirty = true;
             _desiredClip = "Idle";
+            _automaticEntranceAction = false;
             _runningClip = "";
             _resumeIdleAt = 0f;
             _requestedActionDuration = 0f;
@@ -55,8 +58,9 @@ namespace StarCompanion.Features.Companion {
             ReleasePreview();
         }
 
-        private void RequestAnimation(string clip, float seconds) {
+        private void RequestAnimation(string clip, float seconds, bool automaticEntrance = false) {
             if (_skin == null) return;
+            _automaticEntranceAction = automaticEntrance && clip == "Show";
             ArmAnimationSfxMute(seconds);
             // 切动作时中止上一个角色台词；只有动作真正启动才匹配并播放语音。
             StopOwnVoice();

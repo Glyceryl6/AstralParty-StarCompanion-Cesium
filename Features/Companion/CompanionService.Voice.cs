@@ -20,6 +20,7 @@ namespace StarCompanion.Features.Companion {
         private int _voiceLoadedBank;
         private int _voiceLoadingBank;
         private int _voicePendingEvent;
+        private bool _voicePendingAutomaticEntrance;
         private uint _voicePlayingId;
         private bool _voiceWarned;
 
@@ -41,6 +42,7 @@ namespace StarCompanion.Features.Companion {
             _voiceGeneration++;
             StopOwnVoice();
             _voicePendingEvent = 0;
+            _voicePendingAutomaticEntrance = false;
             _voiceLoadingBank = 0;
             int bank = _voiceLoadedBank;
             _voiceLoadedBank = 0;
@@ -62,8 +64,11 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void RequestActionVoice(string clip) {
+            // 自动入场在多桌宠模式下绝不播放普通语音，也不打断已排好的联动台词。
+            if (clip == "Show" && _automaticEntranceAction && IsMultipleCompanionsVisible()) return;
             StopOwnVoice();
             _voicePendingEvent = 0;
+            _voicePendingAutomaticEntrance = false;
             if (!_voiceEnabled || _skin == null || clip == "Idle") return;
             try {
                 int voiceId = _skin.Voice;
@@ -72,6 +77,7 @@ namespace StarCompanion.Features.Companion {
                 int eventId = ResolveVoiceEvent(config, clip);
                 if (eventId <= 0) return;
                 _voicePendingEvent = eventId;
+                _voicePendingAutomaticEntrance = clip == "Show" && _automaticEntranceAction;
                 int bank = config.SoundBank;
                 if (bank == 0 || bank == _voiceLoadedBank) {
                     PlayPendingVoice();
@@ -126,6 +132,7 @@ namespace StarCompanion.Features.Companion {
                 if (generation == _voiceGeneration) {
                     _voiceLoadingBank = 0;
                     _voicePendingEvent = 0;
+                    _voicePendingAutomaticEntrance = false;
                     WarnVoiceOnce("加载角色语音失败：" + ex.Message);
                 }
             } finally {
@@ -138,8 +145,11 @@ namespace StarCompanion.Features.Companion {
 
         private void PlayPendingVoice() {
             int eventId = _voicePendingEvent;
+            bool autoEntrance = _voicePendingAutomaticEntrance;
             _voicePendingEvent = 0;
-            if (eventId == 0 || !_voiceEnabled || _home == null) return;
+            _voicePendingAutomaticEntrance = false;
+            if (eventId == 0 || !_voiceEnabled || _home == null ||
+                (autoEntrance && IsMultipleCompanionsVisible())) return;
             try {
                 // 多桌宠不能共用 Stage 的同一个 Wwise GameObject：按角色实例播放，
                 // 避免同一对象的声音实例限制使后进入首页的角色没有台词。
