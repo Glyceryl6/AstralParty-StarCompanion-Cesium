@@ -100,7 +100,10 @@ namespace StarCompanion.Features.Companion {
             if ((_hero == null && _monster == null) || _skin == null) return;
             if (_fallbackImage != null && !_fallbackImage.isDisposed) {
                 string still = _skin.GetCharacterLevelUp();
-                _fallbackImage.url = !string.IsNullOrEmpty(still) ? still : _skin.GetCharacterReady();
+                string portrait = !string.IsNullOrEmpty(still) ? still : _skin.GetCharacterReady();
+                if (string.IsNullOrEmpty(portrait) && _monster != null)
+                    portrait = _monster.CharacterMap;
+                _fallbackImage.url = portrait;
                 // 角色/皮肤切换期间不显示升级静态立绘；只在动画加载失败后兜底。
                 _fallbackImage.visible = false;
             }

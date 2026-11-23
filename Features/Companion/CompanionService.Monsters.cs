@@ -85,7 +85,9 @@ namespace StarCompanion.Features.Companion {
                 MonsterInfoConfigure selected = monster;
                 SkinStandingPaintingConfigureItem? skin = MonsterSkin(monster);
                 if (skin == null) continue;
-                choices.Add(Choice(MonsterName(monster), PortraitForSkin(skin),
+                string portrait = PortraitForSkin(skin);
+                if (string.IsNullOrEmpty(portrait)) portrait = monster.CharacterMap;
+                choices.Add(Choice(MonsterName(monster), portrait,
                     () => { SelectMonster(selected, true); UpdateCardSelection(selected.Id); },
                     monster.Id, IsMonster && monster.Id == _savedMonsterId));
             }

@@ -59,6 +59,18 @@ namespace StarCompanion.Features.Companion {
             bool IsPresent(string name) => paramsByName.Contains(name) || clips.ContainsKey(name) ||
                 CompanionUnityCalls.FindState(animator, name) != 0;
             void Add(string name, float defaultDuration = 1.8f, bool force = false) {
+                // 睡眠仅从确切的动画片段中识别：某些通用控制器虽含 Sleep
+                // 参数，但该角色实际并未配置专属睡眠片段。
+                if (name == "Sleep") {
+                    bool hasSleepClip = false;
+                    foreach (string assetName in clips.Keys) {
+                        if (assetName.IndexOf("Sleep", StringComparison.OrdinalIgnoreCase) >= 0) {
+                            hasSleepClip = true;
+                            break;
+                        }
+                    }
+                    if (!hasSleepClip) return;
+                }
                 if (!force && !IsPresent(name)) return;
                 if (!seen.Add(name)) return;
                 float duration = clips.TryGetValue(name, out AnimationClip value) ?
