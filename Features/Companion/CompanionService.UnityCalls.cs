@@ -14,9 +14,13 @@ namespace StarCompanion.Features.Companion {
         // Unity Transform 的访问与写入隔离在非内联方法，符合 IL2CPP ECall 限制。
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void RawSetFacing(GameObject target, bool left) {
-            Transform transform = target.transform;
+            // 对局预览预制体根节点可能不是实际承载 SpriteRenderer 的节点。
+            // 只翻转 CharacterAnimator 所在节点，不同时翻转父节点造成双重反向。
+            CharacterAnimator character = target.GetComponentInChildren<CharacterAnimator>();
+            Transform transform = character != null ? character.transform : target.transform;
             Vector3 scale = transform.localScale;
-            scale.x = Math.Abs(scale.x) * (left ? -1f : 1f);
+            // 当前游戏资源默认朝左：正 X 为左，负 X 为右。
+            scale.x = Math.Abs(scale.x) * (left ? 1f : -1f);
             transform.localScale = scale;
         }
 

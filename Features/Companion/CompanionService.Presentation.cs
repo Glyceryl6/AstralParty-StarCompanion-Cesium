@@ -53,9 +53,9 @@ namespace StarCompanion.Features.Companion {
                         (_host.height - height) * 0.5f);
                 }
                 // 静态兜底和动态图遵循相同朝向，翻转轴以人物中心为准。
-                _fallbackImage.scaleX = _faceLeft ? -1f : 1f;
-                _fallbackImage.SetXY(_faceLeft ? (_host.width + width) * 0.5f :
-                    (_host.width - width) * 0.5f, (_host.height - height) * 0.5f);
+                _fallbackImage.scaleX = _faceLeft ? 1f : -1f;
+                _fallbackImage.SetXY(_faceLeft ? (_host.width - width) * 0.5f :
+                    (_host.width + width) * 0.5f, (_host.height - height) * 0.5f);
             }
         }
     }
