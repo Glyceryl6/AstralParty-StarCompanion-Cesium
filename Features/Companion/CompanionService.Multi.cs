@@ -41,6 +41,7 @@ namespace StarCompanion.Features.Companion {
             }
             foreach (CompanionService companion in _otherCompanions)
                 companion.TickSingle();
+            TryPlayHomeLinkageVoice();
         }
 
         private void ChangeCompanionCount(int delta) {

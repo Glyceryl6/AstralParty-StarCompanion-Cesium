@@ -79,6 +79,7 @@ namespace StarCompanion.Features.Companion {
                 config.SetDefault("companion.positionVisualX", -1, ConfigDoc.All("桌宠可见立绘横向位置比例，-1 表示使用原有位置"));
                 config.SetDefault("companion.positionVisualY", -1, ConfigDoc.All("桌宠可见立绘纵向位置比例，-1 表示使用原有位置"));
                 config.SetDefault("companion.voiceEnabled", true, ConfigDoc.All("桌宠播放动作时是否播放角色原生语音"));
+                config.SetDefault("companion.linkageVoiceEnabled", true, ConfigDoc.All("多桌宠进入首页时，仅允许播放已匹配的角色联动语音；不播放普通入场语音"));
                 config.SetDefault("companion.count", 1, ConfigDoc.All("首页同时显示桌宠数量，1-4"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
                 config.SetDefault("companion.heroSortAscending", false, ConfigDoc.All("角色列表是否升序（默认降序）"));
@@ -110,6 +111,7 @@ namespace StarCompanion.Features.Companion {
                     _companionCount = Math.Max(1, Math.Min(MaxCompanionCount,
                         config.GetInt("companion.count", 1)));
                 _voiceEnabled = config.GetBool("companion.voiceEnabled", true);
+                _linkageVoiceEnabled = config.GetBool("companion.linkageVoiceEnabled", true);
                 _config = config;
             } catch (Exception ex) { SdkLog.Warn("StarCompanion", "读取配置失败：" + ex.Message); }
         }
@@ -121,6 +123,9 @@ namespace StarCompanion.Features.Companion {
             try {
                 bool enabled = config.GetBool("companion.voiceEnabled", true);
                 ApplyVoiceToAllCompanions(enabled);
+                bool linkageEnabled = config.GetBool("companion.linkageVoiceEnabled", true);
+                if (_slotIndex == 0 && !linkageEnabled) CancelHomeLinkageVoice();
+                _linkageVoiceEnabled = linkageEnabled;
                 _shown = config.GetBool("companion.visible", true);
                 ApplyAppearanceConfig();
                 if (_slotIndex == 0) {

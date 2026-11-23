@@ -27,7 +27,7 @@ namespace StarCompanion.Features.Companion {
                     parent.AddChild(combo);
                     order.SetXY(width - 80f, 46f);
                     order.SetSize(65f, 35f);
-                    Controller? controller = order.numControllers > 1 ? order.GetControllerAt(1) : null;
+                    Controller? controller = order.Controllers.Count > 1 ? order.GetControllerAt(1) : null;
                     if (controller != null) controller.selectedIndex = _heroSortAscending ? 0 : 1;
                     order.tooltips = _heroSortAscending ? "升序" : "降序";
                     order.onClick.Add(() => ChangeHeroSort(_heroSortMode, true));

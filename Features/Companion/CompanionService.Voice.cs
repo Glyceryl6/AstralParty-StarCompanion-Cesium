@@ -88,6 +88,21 @@ namespace StarCompanion.Features.Companion {
             } catch (Exception ex) { WarnVoiceOnce("读取角色语音失败：" + ex.Message); }
         }
 
+        // 由首页联动协调器选择专用事件；不再让每个角色自行随机挑一条普通入场语音。
+        private void RequestLinkageVoice(int eventId, int bankId) {
+            if (!_voiceEnabled || !IsMultipleCompanionsVisible() || _home == null || eventId <= 0)
+                return;
+            ResetVoiceForSelection();
+            _voicePendingEvent = eventId;
+            _voicePendingAutomaticEntrance = false;
+            if (bankId == 0 || bankId == _voiceLoadedBank) {
+                PlayPendingVoice();
+            } else {
+                _voiceLoadingBank = bankId;
+                LoadVoiceBankAsync(_voiceGeneration, bankId).Forget();
+            }
+        }
+
         private int ResolveVoiceEvent(CharacterVoiceConfigure config, string clip) {
             // 仅使用动作本身有明确游戏语音含义的字段，不再将通用事件音效
             // EventVoice、商店问候 ShopVoice 或防御语音 DefVoice 误当作受伤、
@@ -104,16 +119,10 @@ namespace StarCompanion.Features.Companion {
         }
 
         private int PickRandomShowVoice(CharacterVoiceConfigure config) {
-            var candidates = new List<int>();
-            var seen = new HashSet<int>();
-            // ShowVoice 是按对手角色等场景索引的映射；桌宠不在对局里，
-            // 从当前角色自己的非零入场语音中随机选一条，避免访问对局房间状态。
-            foreach (int voiceId in config.ShowVoice.Values) {
-                if (voiceId > 0 && seen.Add(voiceId)) candidates.Add(voiceId);
-            }
-            // 选角问候不是入场台词；没有 ShowVoice 时不要播放不相干语音。
-            if (candidates.Count == 0) return 0;
-            return candidates[_voiceRandom.Next(candidates.Count)];
+            // BattleLogic.GetHeroShowVoice：0 是普通入场，其他键是同场角色 ID。
+            // 单桌宠不能随机抽取可能属于其他角色的联动台词。
+            return config.ShowVoice != null && config.ShowVoice.TryGetValue(0, out int eventId)
+                ? eventId : 0;
         }
 
         private async UniTaskVoid LoadVoiceBankAsync(int generation, int bankId) {
