@@ -3,20 +3,23 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Xml;
+using System.Text;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Logging;
 using UnityEngine;
 
 namespace StarCompanion.Features.Companion {
     /// <summary>
-    /// 动态桌宠数据文件。SDK config.json 仅保留总开关和排序等全局选项；
-    /// 每个桌宠使用稳定 ID 保存到独立文件，不再为每个 slot 注册配置项。
+    /// 桌宠个体配置。读写的是受控、固定结构的 XML 子集，而不是通用 XML 文档：
+    /// 游戏 IL2CPP 构建可能裁剪了 System.Xml.XmlReader.Create/XmlWriter.Create。
+    /// 保留原 companions.xml 路径与旧格式，避免升级时丢失用户数据。
     /// </summary>
     internal sealed class CompanionRosterStore {
         internal sealed class Profile {
             internal string Id = Guid.NewGuid().ToString("N");
+            internal string Kind = "hero";
             internal int HeroId;
+            internal int MonsterId;
             internal int SkinId;
             internal int PositionX = -1;
             internal int PositionY = -1;
@@ -35,32 +38,43 @@ namespace StarCompanion.Features.Companion {
         private CompanionRosterStore(string file) { _file = file; }
 
         internal static CompanionRosterStore Open(ModConfig? legacy) {
-            // 不使用加载器根目录或 DLL.Location：Assembly.Load(bytes) 场景下 Location 可能为空。
             string path = Path.Combine(Application.persistentDataPath,
                 "StarCompanion", "companions.xml");
             var result = new CompanionRosterStore(path);
             if (File.Exists(path)) {
                 try {
-                    var document = new XmlDocument { XmlResolver = null };
-                    var options = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit,
-                        XmlResolver = null, IgnoreComments = true };
-                    using (XmlReader reader = XmlReader.Create(path, options)) document.Load(reader);
-                    XmlElement? root = document.DocumentElement;
-                    if (root == null || root.Name != "companions")
-                        throw new InvalidDataException("桌宠配置根节点必须是 companions");
+                    // 无 System.Xml 依赖，避免 HybridCLR MethodNotFind；同时不接受 DTD/实体声明。
+                    string contents = File.ReadAllText(path, Encoding.UTF8);
+                    if (contents.IndexOf("<!", StringComparison.Ordinal) >= 0 ||
+                        contents.IndexOf("<companions", StringComparison.Ordinal) < 0 ||
+                        contents.IndexOf("</companions>", StringComparison.Ordinal) < 0)
+                        throw new InvalidDataException("桌宠配置不是有效的 companions 文件");
                     var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (XmlNode node in root.ChildNodes) {
-                        if (!(node is XmlElement element) || element.Name != "pet") continue;
-                        Profile profile = ReadProfile(element);
+                    int scan = 0;
+                    while (true) {
+                        int start = contents.IndexOf("<pet", scan, StringComparison.Ordinal);
+                        if (start < 0) break;
+                        int after = start + 4;
+                        if (after >= contents.Length || !char.IsWhiteSpace(contents[after])) {
+                            scan = after;
+                            continue;
+                        }
+                        int end = contents.IndexOf('>', after);
+                        if (end < 0) throw new InvalidDataException("桌宠数据标签不完整");
+                        string attributes = contents.Substring(after, end - after);
+                        if (!attributes.TrimEnd().EndsWith("/", StringComparison.Ordinal))
+                            throw new InvalidDataException("桌宠数据标签必须自闭合");
+                        Profile profile = ReadProfile(ParseAttributes(attributes));
                         if (!ids.Add(profile.Id)) profile.Id = Guid.NewGuid().ToString("N");
                         result.Profiles.Add(profile);
+                        scan = end + 1;
                     }
                     if (result.Profiles.Count == 0) result.Profiles.Add(new Profile());
                     return result;
                 } catch (Exception ex) {
-                    // 不覆盖损坏的文件，防止因游戏或磁盘异常导致玩家配置丢失。
+                    // 禁止损坏文件覆盖，允许在本次会话中使用旧配置临时运行。
                     result._writesAllowed = false;
-                    SdkLog.Warn("StarCompanion", "读取桌宠列表失败，已保留原文件：" + ex.Message);
+                    SdkLog.Warn("StarCompanion", "读取桌宠列表失败，原文件已保留：" + ex.Message);
                 }
             }
             result.MigrateLegacy(legacy);
@@ -90,50 +104,85 @@ namespace StarCompanion.Features.Companion {
             }
         }
 
-        private static Profile ReadProfile(XmlElement e) {
-            return new Profile {
-                Id = string.IsNullOrWhiteSpace(e.GetAttribute("id")) ?
-                    Guid.NewGuid().ToString("N") : e.GetAttribute("id"),
-                HeroId = Int(e, "hero", 0), SkinId = Int(e, "skin", 0),
-                PositionX = Int(e, "x", -1), PositionY = Int(e, "y", -1),
-                VisualX = Int(e, "visualX", -1), VisualY = Int(e, "visualY", -1),
-                ScalePercent = Math.Max(50, Math.Min(200, Int(e, "scale", 100))),
-                FaceLeft = Bool(e, "faceLeft", false),
-                VoiceEnabled = Bool(e, "voice", true)
-            };
+        private static Dictionary<string, string> ParseAttributes(string input) {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            int i = 0;
+            while (i < input.Length) {
+                while (i < input.Length && (char.IsWhiteSpace(input[i]) || input[i] == '/')) i++;
+                if (i >= input.Length) break;
+                int nameStart = i;
+                while (i < input.Length && (char.IsLetterOrDigit(input[i]) || input[i] == '_')) i++;
+                if (nameStart == i) throw new InvalidDataException("无效的桌宠属性名");
+                string name = input.Substring(nameStart, i - nameStart);
+                while (i < input.Length && char.IsWhiteSpace(input[i])) i++;
+                if (i >= input.Length || input[i++] != '=') throw new InvalidDataException("桌宠属性缺少等号");
+                while (i < input.Length && char.IsWhiteSpace(input[i])) i++;
+                if (i >= input.Length || (input[i] != '\"' && input[i] != '\''))
+                    throw new InvalidDataException("桌宠属性缺少引号");
+                char quote = input[i++];
+                int valueStart = i;
+                while (i < input.Length && input[i] != quote) i++;
+                if (i >= input.Length) throw new InvalidDataException("桌宠属性未闭合");
+                result[name] = DecodeXml(input.Substring(valueStart, i - valueStart));
+                i++;
+            }
+            return result;
         }
 
-        private static int Int(XmlElement e, string attr, int otherwise) =>
-            int.TryParse(e.GetAttribute(attr), NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out int value) ? value : otherwise;
-        private static bool Bool(XmlElement e, string attr, bool otherwise) =>
-            bool.TryParse(e.GetAttribute(attr), out bool value) ? value : otherwise;
-        private static void Attr(XmlElement e, string name, object value) =>
-            e.SetAttribute(name, Convert.ToString(value, CultureInfo.InvariantCulture) ?? "");
+        private static string DecodeXml(string value) => value.Replace("&quot;", "\"")
+            .Replace("&apos;", "'").Replace("&lt;", "<").Replace("&gt;", ">")
+            .Replace("&amp;", "&");
+        private static string EncodeXml(string value) => value.Replace("&", "&amp;")
+            .Replace("\"", "&quot;").Replace("'", "&apos;")
+            .Replace("<", "&lt;").Replace(">", "&gt;");
+
+        private static Profile ReadProfile(Dictionary<string, string> data) => new Profile {
+            Id = string.IsNullOrWhiteSpace(Attr(data, "id")) ?
+                Guid.NewGuid().ToString("N") : Attr(data, "id"),
+            Kind = Attr(data, "kind") == "monster" ? "monster" : "hero",
+            HeroId = Int(data, "hero", 0), MonsterId = Int(data, "monster", 0),
+            SkinId = Int(data, "skin", 0),
+            PositionX = Int(data, "x", -1), PositionY = Int(data, "y", -1),
+            VisualX = Int(data, "visualX", -1), VisualY = Int(data, "visualY", -1),
+            ScalePercent = Math.Max(50, Math.Min(200, Int(data, "scale", 100))),
+            FaceLeft = Bool(data, "faceLeft", false), VoiceEnabled = Bool(data, "voice", true)
+        };
+
+        private static string Attr(Dictionary<string, string> data, string key) =>
+            data.TryGetValue(key, out string? value) ? value : "";
+        private static int Int(Dictionary<string, string> data, string key, int fallback) =>
+            int.TryParse(Attr(data, key), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int value) ? value : fallback;
+        private static bool Bool(Dictionary<string, string> data, string key, bool fallback) =>
+            bool.TryParse(Attr(data, key), out bool value) ? value : fallback;
+        private static void AppendAttr(StringBuilder sb, string name, object value) {
+            sb.Append(' ').Append(name).Append("=\"").Append(EncodeXml(
+                Convert.ToString(value, CultureInfo.InvariantCulture) ?? "")).Append('"');
+        }
 
         internal void Save() {
             if (!_writesAllowed) return;
             string temp = _file + ".tmp";
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-                var document = new XmlDocument { XmlResolver = null };
-                XmlElement root = document.CreateElement("companions");
-                root.SetAttribute("version", "2");
-                document.AppendChild(root);
+                var sb = new StringBuilder(512 + Profiles.Count * 170);
+                sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<companions version=\"3\">\n");
                 foreach (Profile p in Profiles) {
-                    XmlElement e = document.CreateElement("pet");
-                    Attr(e, "id", p.Id);
-                    Attr(e, "hero", p.HeroId); Attr(e, "skin", p.SkinId);
-                    Attr(e, "x", p.PositionX); Attr(e, "y", p.PositionY);
-                    Attr(e, "visualX", p.VisualX); Attr(e, "visualY", p.VisualY);
-                    Attr(e, "scale", p.ScalePercent);
-                    Attr(e, "faceLeft", p.FaceLeft.ToString().ToLowerInvariant());
-                    Attr(e, "voice", p.VoiceEnabled.ToString().ToLowerInvariant());
-                    root.AppendChild(e);
+                    sb.Append("  <pet");
+                    AppendAttr(sb, "id", p.Id);
+                    AppendAttr(sb, "kind", p.Kind == "monster" ? "monster" : "hero");
+                    AppendAttr(sb, "hero", p.HeroId);
+                    AppendAttr(sb, "monster", p.MonsterId);
+                    AppendAttr(sb, "skin", p.SkinId);
+                    AppendAttr(sb, "x", p.PositionX); AppendAttr(sb, "y", p.PositionY);
+                    AppendAttr(sb, "visualX", p.VisualX); AppendAttr(sb, "visualY", p.VisualY);
+                    AppendAttr(sb, "scale", p.ScalePercent);
+                    AppendAttr(sb, "faceLeft", p.FaceLeft.ToString().ToLowerInvariant());
+                    AppendAttr(sb, "voice", p.VoiceEnabled.ToString().ToLowerInvariant());
+                    sb.Append(" />\n");
                 }
-                using (var writer = XmlWriter.Create(temp, new XmlWriterSettings {
-                    Indent = true, Encoding = new System.Text.UTF8Encoding(false) }))
-                    document.Save(writer);
+                sb.Append("</companions>\n");
+                File.WriteAllText(temp, sb.ToString(), new UTF8Encoding(false));
                 if (File.Exists(_file)) {
                     try { File.Replace(temp, _file, _file + ".bak"); }
                     catch (PlatformNotSupportedException) { File.Copy(temp, _file, true); File.Delete(temp); }
@@ -142,7 +191,7 @@ namespace StarCompanion.Features.Companion {
             } catch (Exception ex) {
                 SdkLog.Warn("StarCompanion", "保存桌宠列表失败：" + ex.Message);
                 try { if (File.Exists(temp)) File.Delete(temp); }
-                catch (Exception) { /* 忽略临时文件清理失败。 */ }
+                catch (Exception) { /* 保留原始文件。 */ }
             }
         }
     }
