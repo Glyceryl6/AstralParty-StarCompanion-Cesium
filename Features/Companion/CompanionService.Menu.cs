@@ -115,35 +115,19 @@ namespace StarCompanion.Features.Companion {
         }
 
         private GComponent MakePopup(string title, float width, float height) {
-            // 使用 FairyGUI.Window + 游戏完整的 MessageBoxWindow 内容资源。
-            // 菜单仍挂在 HomePanel 层级，保证它位于底部功能栏上方的可用区域。
+            // 每个弹出层都是 FairyGUI.Window，contentPane 完整覆盖实际尺寸。
             var menu = new Window { name = "StarCompanion_NativePopupWindow",
                 opaque = true, touchable = true };
-            GComponent? nativeWindow = CreateOriginalPopupShell(menu, title, width, height);
-            if (nativeWindow != null) menu.contentPane = nativeWindow;
-            else {
-                // 只有原版资源尚不可用时，才退回简化外观以保证功能可操作。
-                var fallback = new GComponent { name = "StarCompanion_FallbackChrome", touchable = false };
-                fallback.SetSize(width, height);
-                var bg = new GGraph { touchable = false };
-                bg.DrawRect(width, height, 1, new Color(0.60f, 0.67f, 0.75f),
-                    new Color(0.09f, 0.13f, 0.18f, 0.98f));
-                fallback.AddChild(bg);
-                menu.AddChild(fallback);
-            }
+            menu.contentPane = CreateOriginalPopupShell(menu, title, width, height);
             menu.SetSize(width, height);
-            // 标题栏作为唯一的菜单拖动手柄，避免与列表滚动和子菜单按钮争夺事件。
-            var header = new GComponent { name = "StarCompanion_DragHeader", opaque = true, touchable = true };
+            // 统一的可拖动标题：字号固定于当前 UI 坐标，绝不使用全屏窗口原字号。
+            var header = new GComponent { name = "StarCompanion_DragHeader",
+                opaque = true, touchable = true };
+            float headerWidth = Math.Max(85f, width - 51f);
             header.SetXY(1f, 1f);
-            // 右侧按原版关闭按钮的实际宽度预留命中区域。
-            float headerWidth = width - 45f;
-            if (nativeWindow is UIMessageBoxWindow original &&
-                original.bottom is UICom_PopUpWindow_Bottom nativeBottom)
-                headerWidth = Math.Max(85f, width - nativeBottom.closeButton.width - 18f);
             header.SetSize(headerWidth, 40f);
-            var titleText = MakeLabel(title, 12f, 7f, headerWidth - 12f, 29f, 19);
+            var titleText = MakeLabel(title, 12f, 7f, headerWidth - 15f, 27f, 17);
             titleText.touchable = false;
-            titleText.visible = nativeWindow == null; // 原版窗口自带标题文字
             header.AddChild(titleText);
             menu.AddChild(header);
             return menu;
