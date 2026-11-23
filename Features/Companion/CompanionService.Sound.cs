@@ -24,13 +24,13 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void ArmAnimationSfxMute(float seconds) {
-            if (_voiceEnabled) return;
+            if (CanPlayIndividualVoice()) return;
             _muteAnimationSfxUntil = Math.Max(_muteAnimationSfxUntil,
                 Realtime() + Math.Max(0.6f, seconds + 0.45f));
         }
 
         private void SyncAnimationSoundFilter() {
-            bool shouldHook = !_voiceEnabled && _previewAnimator != null &&
+            bool shouldHook = !CanPlayIndividualVoice() && _previewAnimator != null &&
                 _ownAnimationSfxIds.Count > 0 && _home != null;
             if (shouldHook == _soundHooked) return;
             try {
@@ -46,7 +46,7 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void OnBeforeCompanionSound(object? sender, SoundPlayEventArgs e) {
-            if (_voiceEnabled || _previewAnimator == null || _home == null ||
+            if (CanPlayIndividualVoice() || _previewAnimator == null || _home == null ||
                 Realtime() > _muteAnimationSfxUntil) return;
             if (_ownAnimationSfxIds.Contains(e.EventConfigId)) e.Cancel = true;
         }

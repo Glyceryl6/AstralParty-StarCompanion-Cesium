@@ -10,6 +10,7 @@ namespace StarCompanion.Features.Companion {
         // 对局 BattleLogic.GetHeroShowVoice 使用 ShowVoice[其他角色ID] 找特殊入场语音，
         // ShowVoice[0] 则是普通入场语音。本初版不假定任何角色的具体 ID。
         private bool _linkageVoiceEnabled = true;
+        private bool _playLinkageOnHomeEnter;
         private bool _homeLinkageEvaluated;
         private CompanionService? _homeLinkageSpeaker;
 
@@ -42,10 +43,11 @@ namespace StarCompanion.Features.Companion {
                 members.Add(companion);
             }
             _homeLinkageEvaluated = true;
-            if (!_voiceEnabled || !_linkageVoiceEnabled) return;
+            if (!_voiceEnabled || !_linkageVoiceEnabled || !_playLinkageOnHomeEnter) return;
 
             var matches = new List<LinkageVoiceCandidate>();
             foreach (CompanionService speaker in members) {
+                if (!speaker.CanPlayIndividualVoice()) continue;
                 CharacterVoiceConfigure? voice = speaker._skin!.Voice.GetVoiceConfigure();
                 if (voice == null || voice.ShowVoice == null) continue;
                 voice.ShowVoice.TryGetValue(0, out int ordinaryEvent);

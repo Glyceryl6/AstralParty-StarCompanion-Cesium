@@ -53,7 +53,7 @@ namespace StarCompanion.Features.Companion {
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             CloseOtherCompanionMenus();
             CloseMenu();
-            var menu = MakePopup(HeroDisplayName(_hero), RootWidth, 443f);
+            var menu = MakePopup(HeroDisplayName(_hero), RootWidth, 486f);
             int row = 0;
             AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
@@ -62,6 +62,7 @@ namespace StarCompanion.Features.Companion {
                 CanGiveGift(_hero) ? "投喂礼物" : "投喂礼物（已满级或未解锁）",
                 row++, anchor => ShowGiftMenu(anchor), CanGiveGift(_hero));
             AddVoiceSwitch(menu, row++);
+            AddGlobalVoiceSwitch(menu, row++);
             AddRootCommand(menu, "增加一位桌宠", row++, () => ChangeCompanionCount(1),
                 (_rootCompanion ?? this)._companionCount < MaxCompanionCount);
             if (_slotIndex > 0) {
@@ -161,13 +162,24 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void AddVoiceSwitch(GComponent menu, int index) {
-            var row = AddButton(menu, _voiceEnabled ? "动作语音：开启" : "动作语音：关闭",
+            var row = AddButton(menu, _individualVoiceEnabled ? "当前桌宠语音：开启" : "当前桌宠语音：关闭",
+                9f, 45f + MenuRowHeight * index, menu.width - 18f, MenuRowHeight - 3f, 17);
+            row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
+            row.onClick.Add(() => {
+                SetIndividualVoiceEnabled(!_individualVoiceEnabled);
+                if (row.GetChildAt(1) is GTextField text && !text.isDisposed)
+                    text.text = _individualVoiceEnabled ? "当前桌宠语音：开启" : "当前桌宠语音：关闭";
+            });
+        }
+
+        private void AddGlobalVoiceSwitch(GComponent menu, int index) {
+            var row = AddButton(menu, _voiceEnabled ? "全部语音：开启" : "全部语音：关闭",
                 9f, 45f + MenuRowHeight * index, menu.width - 18f, MenuRowHeight - 3f, 17);
             row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
             row.onClick.Add(() => {
                 SetVoiceEnabled(!_voiceEnabled);
                 if (row.GetChildAt(1) is GTextField text && !text.isDisposed)
-                    text.text = _voiceEnabled ? "动作语音：开启" : "动作语音：关闭";
+                    text.text = _voiceEnabled ? "全部语音：开启" : "全部语音：关闭";
             });
         }
 

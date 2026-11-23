@@ -10,6 +10,8 @@ namespace StarCompanion.Features.Companion {
         private readonly CompanionService? _rootCompanion;
         private readonly List<CompanionService> _otherCompanions = new List<CompanionService>();
         private int _companionCount = 1;
+        private int _pendingNewSlotEntrance = -1;
+        private bool _permitNewEntranceVoice;
 
         private CompanionService(ModBase owner, int slotIndex, CompanionService root) {
             _owner = owner;
@@ -37,7 +39,12 @@ namespace StarCompanion.Features.Companion {
             }
             while (_otherCompanions.Count < target - 1) {
                 int index = _otherCompanions.Count + 1;
-                _otherCompanions.Add(new CompanionService(_owner, index, this));
+                var added = new CompanionService(_owner, index, this);
+                if (_pendingNewSlotEntrance == index) {
+                    added._permitNewEntranceVoice = true;
+                    _pendingNewSlotEntrance = -1;
+                }
+                _otherCompanions.Add(added);
             }
             foreach (CompanionService companion in _otherCompanions)
                 companion.TickSingle();
@@ -49,6 +56,9 @@ namespace StarCompanion.Features.Companion {
             int count = Math.Max(1, Math.Min(MaxCompanionCount, root._companionCount + delta));
             if (root._companionCount == count) return;
             root.OnHomeRosterChanged();
+            // 仅用户在首页按「增加桌宠」时允许新桌宠单独播一条入场语音。
+            // 已保存的多桌宠重新进入首页绝不使用此例外。
+            root._pendingNewSlotEntrance = delta > 0 && root._home != null ? count - 1 : -1;
             root._companionCount = count;
             root.SaveCompanionCount();
             CloseMenu();
@@ -70,6 +80,10 @@ namespace StarCompanion.Features.Companion {
                             int currentValue = root._config.GetInt(root.IndexedKey(i + 1, field), -1);
                             root._config.Set(root.IndexedKey(i, field), currentValue);
                         }
+                    }
+                    for (int i = _slotIndex; i < count - 1; i++) {
+                        bool voice = root._config.GetBool(root.VoiceKeyForSlot(i + 1), true);
+                        root._config.Set(root.VoiceKeyForSlot(i), voice);
                     }
                     for (int i = _slotIndex; i < count - 1; i++) {
                         bool face = root._config.GetBool(root.IndexedKey(i + 1, "faceLeft"), false);

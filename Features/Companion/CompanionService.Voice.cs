@@ -14,13 +14,38 @@ namespace StarCompanion.Features.Companion {
     /// 只停止本 Mod 持有的 playing ID；音频 Bank 引用也只释放本 Mod 自己获取的那一份。
     /// </summary>
     internal sealed partial class CompanionService {
-        private bool _voiceEnabled = true;
+        private bool _voiceEnabled = true;  // 总开关
+        private bool _individualVoiceEnabled = true;
+        private string VoiceKeyForSlot(int slot) => "companion.voice.slot" + slot + ".enabled";
+        private string IndividualVoiceKey() => VoiceKeyForSlot(_slotIndex);
+        private bool CanPlayIndividualVoice() => _voiceEnabled && _individualVoiceEnabled;
+
+        private void SetIndividualVoiceEnabled(bool enabled) {
+            if (_individualVoiceEnabled == enabled) return;
+            _individualVoiceEnabled = enabled;
+            if (!enabled) ResetVoiceForSelection();
+            SyncAnimationSoundFilter();
+            try {
+                _config?.Set(IndividualVoiceKey(), enabled);
+                _config?.SaveIfDirty();
+            } catch (Exception ex) { SdkLog.Warn("StarCompanion", "保存角色语音设置失败：" + ex.Message); }
+        }
+
+        private void ApplyIndividualVoiceFromConfig() {
+            if (_config == null) return;
+            bool enabled = _config.GetBool(IndividualVoiceKey(), true);
+            if (enabled == _individualVoiceEnabled) return;
+            _individualVoiceEnabled = enabled;
+            if (!enabled) ResetVoiceForSelection();
+            SyncAnimationSoundFilter();
+        }
         private readonly System.Random _voiceRandom = new System.Random();
         private int _voiceGeneration;
         private int _voiceLoadedBank;
         private int _voiceLoadingBank;
         private int _voicePendingEvent;
         private bool _voicePendingAutomaticEntrance;
+        private bool _newPetVoicePending;
         private uint _voicePlayingId;
         private bool _voiceWarned;
 
@@ -43,6 +68,7 @@ namespace StarCompanion.Features.Companion {
             StopOwnVoice();
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
+            _newPetVoicePending = false;
             _voiceLoadingBank = 0;
             int bank = _voiceLoadedBank;
             _voiceLoadedBank = 0;
@@ -65,11 +91,15 @@ namespace StarCompanion.Features.Companion {
 
         private void RequestActionVoice(string clip) {
             // 自动入场在多桌宠模式下绝不播放普通语音，也不打断已排好的联动台词。
-            if (clip == "Show" && _automaticEntranceAction && IsMultipleCompanionsVisible()) return;
+            bool newPetEntrance = clip == "Show" && _automaticEntranceAction && _permitNewEntranceVoice;
+            if (clip == "Show" && _automaticEntranceAction && IsMultipleCompanionsVisible() &&
+                !newPetEntrance) return;
+            if (newPetEntrance) _permitNewEntranceVoice = false;
             StopOwnVoice();
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
-            if (!_voiceEnabled || _skin == null || clip == "Idle") return;
+            _newPetVoicePending = newPetEntrance;
+            if (!CanPlayIndividualVoice() || _skin == null || clip == "Idle") return;
             try {
                 int voiceId = _skin.Voice;
                 CharacterVoiceConfigure? config = voiceId.GetVoiceConfigure();
@@ -90,7 +120,7 @@ namespace StarCompanion.Features.Companion {
 
         // 由首页联动协调器选择专用事件；不再让每个角色自行随机挑一条普通入场语音。
         private void RequestLinkageVoice(int eventId, int bankId) {
-            if (!_voiceEnabled || !IsMultipleCompanionsVisible() || _home == null || eventId <= 0)
+            if (!CanPlayIndividualVoice() || !IsMultipleCompanionsVisible() || _home == null || eventId <= 0)
                 return;
             ResetVoiceForSelection();
             _voicePendingEvent = eventId;
@@ -131,7 +161,7 @@ namespace StarCompanion.Features.Companion {
                 await SimpleSingletonProvider<Core.AudioManager>.inst.LoadBank(bankId);
                 acquired = true;
                 // 加载可能跨越换角色、关闭菜单、离开首页；旧 Bank 不得用于新角色。
-                if (generation != _voiceGeneration || !_voiceEnabled || _home == null ||
+                if (generation != _voiceGeneration || !CanPlayIndividualVoice() || _home == null ||
                     _voiceLoadingBank != bankId) return;
                 _voiceLoadingBank = 0;
                 _voiceLoadedBank = bankId;
@@ -142,6 +172,7 @@ namespace StarCompanion.Features.Companion {
                     _voiceLoadingBank = 0;
                     _voicePendingEvent = 0;
                     _voicePendingAutomaticEntrance = false;
+                    _newPetVoicePending = false;
                     WarnVoiceOnce("加载角色语音失败：" + ex.Message);
                 }
             } finally {
@@ -157,8 +188,9 @@ namespace StarCompanion.Features.Companion {
             bool autoEntrance = _voicePendingAutomaticEntrance;
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
-            if (eventId == 0 || !_voiceEnabled || _home == null ||
-                (autoEntrance && IsMultipleCompanionsVisible())) return;
+            if (eventId == 0 || !CanPlayIndividualVoice() || _home == null ||
+                (autoEntrance && IsMultipleCompanionsVisible() && !_newPetVoicePending)) return;
+            _newPetVoicePending = false;
             try {
                 // 多桌宠不能共用 Stage 的同一个 Wwise GameObject：按角色实例播放，
                 // 避免同一对象的声音实例限制使后进入首页的角色没有台词。
