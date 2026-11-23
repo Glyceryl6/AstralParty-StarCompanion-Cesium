@@ -1,7 +1,31 @@
-# 星伴桌宠 StarCompanion v0.1.11
+# 星伴桌宠 StarCompanion v0.1.12
 
 适用：《吉星派对》（Astral Party），CesiumLoader SDK **3.8.10**。
-本增量包以 **v0.1.10** 为基线，仅包含本次新增与修改的文件，不包含游戏素材、引用 DLL 或已编译 Mod。
+本增量包以 **v0.1.11** 为基线，仅包含本次新增与修改的文件，不包含游戏素材、引用 DLL 或已编译 Mod。
+
+## v0.1.12 更新：弹窗背景、动作大小、可用动画、怪物桌宠
+
+- **修复 XML MethodNotFind 警告**：v0.1.11 的 `CompanionRosterStore` 使用 `System.Xml.XmlReader.Create()` / `XmlWriter.Create()`，在部分 Unity IL2CPP/HybridCLR 构建中会因裁剪而报 `MethodNotFind System.Xml.XmlReader::Create`。v0.1.12 改为只针对桌宠固定格式解析和输出 XML 文本，彻底去除 `System.Xml` 调用；**文件名和原有数据结构不变**，已有的 `companions.xml` 可直接读取。读取失败不会覆盖文件，保存仍采用临时文件替换。
+- **修复窗口背景与标题**：主菜单和所有展开层的 `FairyGUI.Window.contentPane` 始终覆盖对应窗口全部尺寸；在完整的 `UIMessageBoxWindow` 原生资源下面补充独立的全幅背景。原生 `bottom` 内层面板不再停留在原版全屏窗口中心，而是从本窗口左上角定位；标题改为统一大小的拖动栏文字，修复原版字号过大、标题与内容宽度不一致。原版 UI 的按钮和装饰资源仍优先使用，没有 UI 包时保留可操作的兜底背景。
+- **修复战斗动作突然变大**：播放从 Timeline 提取的攻击、闪避等人物片段时记录待机的可见尺寸，对剪辑中的缩放变化进行比例补偿；结束后恢复原桌宠缩放设置。**这属于 UI 层尺寸校正**，不能保证所有角色的复杂战斗演出均完全一致。
+- **动作列表改为按资源生成**：使用当前对象的 Animator 动作参数、控制器片段、`CharacterAsset.animationClips` 与相关 Timeline 片段建立动作清单；睡眠等专用动作仅在对应资源确实存在时显示。列表支持滚动和连续点击，未加载成功时提示资源加载中，不会显示一整套不可用的固定动作按钮。
+- **新增怪物桌宠**：任意现有桌宠均可通过右键“切换怪物”选择 `StaticConfigure.Monster.InfoDict` 中有展示资源的怪物。怪物使用与游戏 `InternalAssetManager` 相同的立绘与 `CharacterAsset` 加载方法，支持动态动作、大小、朝向和独立位置；**怪物不提供皮肤选择和投喂礼物**，也不会代替角色播放普通入场语音。多桌宠可混合显示英雄与怪物，数量仍由动态配置列表控制，不设固定人数上限。未提供动画资源的怪物会保留静态备用展示。
+- **持久化兼容**：每个 `<pet>` 现在额外记录 `kind="hero|monster"` 和 `monster="怪物ID"`；旧数据未带 `kind` 时自动按英雄读取，其他位置、缩放、语音等属性保持不变。
+
+### 示例配置（英雄和怪物共存）
+
+```xml
+<companions version="3">
+  <pet id="pet-hero" kind="hero" hero="100" monster="0" skin="0" x="-1" y="-1" visualX="-1" visualY="-1" scale="100" faceLeft="false" voice="true" />
+  <pet id="pet-monster" kind="monster" hero="0" monster="200" skin="0" x="-1" y="-1" visualX="-1" visualY="-1" scale="100" faceLeft="false" voice="false" />
+</companions>
+```
+
+示例 ID 只是结构演示，实际怪物 ID 请通过游戏内的“切换怪物”选择，不要直接照抄。
+
+**测试边界**：已核对上传的热更新源码及官方 FairyGUI、HybridCLR、Unity 文档，但当前环境缺少完整游戏引用 DLL 和运行时资源，**未完成真实编译及游戏内测试**。建议重点测试旧 XML 自动读取、弹窗背景、怪物动画与攻击/闪避大小。
+
+---
 
 ## v0.1.11 更新：不限数量的桌宠配置与完整原版弹窗
 
@@ -37,7 +61,7 @@
 
 - 已对照上传的游戏热更新源码检查 `UIMessageBoxWindow`、`UICom_PopUpWindow_Bottom` 和 Unity/FairyGUI 的窗口方法；**尚未真实编译或实机测试**。不同游戏版本的原生弹窗资源可能存在内部尺寸差异，首次测试应检查弹窗标题、关闭按钮及内容是否重叠。
 - 大量桌宠同时显示可能增加动画和语音资源占用；无数量限制并不意味着无限制的硬件性能。
-- 新增文件 `CompanionRosterStore.cs` 使用 .NET 标准 XML API（`System.Xml`）；项目仍为 `netstandard2.0`，Mod 清单新增 `FileWrite` 能力声明（仅说明会写入用户配置）。外部游戏引用 DLL 与 CesiumLoader SDK 按旧工程方式准备。
+- v0.1.11 采用 `System.Xml` 读写配置，v0.1.12 已改为无该依赖的兼容实现；项目仍为 `netstandard2.0`，Mod 清单保留 `FileWrite` 能力声明。外部引用 DLL 与 CesiumLoader SDK 按旧工程准备。
 
 ---
 

@@ -1,9 +1,9 @@
 {
   "id": "StarCompanion",
   "name": "星伴桌宠",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "author": "Glyceryl6",
-  "description": "首页动态角色桌宠，角色与皮肤切换、动作选择、投喂礼物。",
+  "description": "首页动态角色与怪物桌宠，支持可用动作浏览、角色皮肤和礼物互动。",
   "permissions": 139,
   "sdkVersion": "3.8.10",
   "dependencies": []
