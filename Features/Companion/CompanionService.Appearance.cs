@@ -69,8 +69,7 @@ namespace StarCompanion.Features.Companion {
                 12f, 142f, 270f, 43f, 17);
             face.onClick.Add(() => {
                 SetPetFacing(!_faceLeft);
-                if (face.GetChildAt(1) is GTextField text && !text.isDisposed)
-                    text.text = _faceLeft ? "朝向：左  ↔" : "朝向：右  ↔";
+                SetMenuButtonText(face, _faceLeft ? "朝向：左  ↔" : "朝向：右  ↔");
             });
             OpenSubMenu(anchor, panel, "appearance");
         }

@@ -81,10 +81,16 @@ namespace StarCompanion.Features.Companion {
                 var card = new GComponent { name = "StarCompanion_HeroCard", opaque = true, touchable = true };
                 card.SetSize(cardWidth, rowHeight - 3f);
                 card.SetXY(left, top);
-                var bg = new GGraph { touchable = false };
-                bg.DrawRect(cardWidth, rowHeight - 3f, 1,
-                    new Color(0.32f, 0.42f, 0.53f), new Color(0.16f, 0.22f, 0.30f, 0.96f));
-                card.AddChild(bg);
+                GButton? nativeSkin = AddNativeCardSkin(card, cardWidth,
+                    rowHeight - 3f, monsters ? "monster" : "hero");
+                GGraph? fallbackBackground = null;
+                if (nativeSkin == null) {
+                    fallbackBackground = new GGraph { touchable = false };
+                    fallbackBackground.DrawRect(cardWidth, rowHeight - 3f, 1,
+                        new Color(0.32f, 0.42f, 0.53f),
+                        new Color(0.16f, 0.22f, 0.30f, 0.96f));
+                    card.AddChild(fallbackBackground);
+                }
                 if (!string.IsNullOrEmpty(choice.Portrait)) {
                     var portrait = new TextureLoader {
                         touchable = false, fill = FillType.Scale,
@@ -108,10 +114,17 @@ namespace StarCompanion.Features.Companion {
                 text.touchable = false;
                 card.AddChild(text);
                 card.tooltips = choice.Label;
-                card.onRollOver.Add(() => bg.DrawRect(cardWidth, rowHeight - 3f, 1,
-                    new Color(0.70f, 0.81f, 0.98f), new Color(0.26f, 0.39f, 0.55f)));
-                card.onRollOut.Add(() => bg.DrawRect(cardWidth, rowHeight - 3f, 1,
-                    new Color(0.32f, 0.42f, 0.53f), new Color(0.16f, 0.22f, 0.30f, 0.96f)));
+                card.onRollOver.Add(() => {
+                    if (nativeSkin != null && !nativeSkin.isDisposed) nativeSkin.alpha = 1f;
+                    else fallbackBackground?.DrawRect(cardWidth, rowHeight - 3f, 1,
+                        new Color(0.70f, 0.81f, 0.98f), new Color(0.26f, 0.39f, 0.55f));
+                });
+                card.onRollOut.Add(() => {
+                    if (nativeSkin != null && !nativeSkin.isDisposed) nativeSkin.alpha = 0.88f;
+                    else fallbackBackground?.DrawRect(cardWidth, rowHeight - 3f, 1,
+                        new Color(0.32f, 0.42f, 0.53f),
+                        new Color(0.16f, 0.22f, 0.30f, 0.96f));
+                });
                 card.onClick.Add(() => choice.Action());
                 content.AddChild(card);
             }
@@ -168,7 +181,8 @@ namespace StarCompanion.Features.Companion {
             if (!_heroGridRefreshPending) return;
             _heroGridRefreshPending = false;
             if (_submenuKind == "hero" && _menu != null && !_menu.isDisposed &&
-                _menu.numChildren > 2) ShowHeroMenu(_menu.GetChildAt(2), true);
+                _heroMenuAnchor != null && !_heroMenuAnchor.isDisposed)
+                ShowHeroMenu(_heroMenuAnchor, true);
         }
 
         private void UpdateHeroGridScroll(float offset) {
