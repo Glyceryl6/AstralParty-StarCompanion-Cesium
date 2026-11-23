@@ -25,7 +25,7 @@ namespace StarCompanion.Features.Companion {
             }
             if (_nativeUiReady) {
                 if (_pendingNativeMenuOpen && _home?.UIObject != null &&
-                    !_home.UIObject.isDisposed && _hero != null) {
+                    !_home.UIObject.isDisposed && (_hero != null || _monster != null)) {
                     _pendingNativeMenuOpen = false;
                     ShowRootMenu();
                 }
@@ -36,7 +36,7 @@ namespace StarCompanion.Features.Companion {
                 return;
             }
             if (_nativeUiFailed && _pendingNativeMenuOpen) {
-                if (_home?.UIObject != null && !_home.UIObject.isDisposed && _hero != null) {
+                if (_home?.UIObject != null && !_home.UIObject.isDisposed && (_hero != null || _monster != null)) {
                     _pendingNativeMenuOpen = false;
                     ShowRootMenu();
                 } // 素材不可用时退回可操作的简化弹窗。
@@ -66,6 +66,20 @@ namespace StarCompanion.Features.Companion {
                     typeof(UIHero_Com_ComboBox_popup));
                 UIObjectFactory.SetPackageItemExtension(UIHero_Btn_Sort.URL,
                     typeof(UIHero_Btn_Sort));
+                UIObjectFactory.SetPackageItemExtension(UIHero_Button_UpgradeOperate.URL,
+                    typeof(UIHero_Button_UpgradeOperate));
+                UIObjectFactory.SetPackageItemExtension(UIHero_Com_HeroItem.URL,
+                    typeof(UIHero_Com_HeroItem));
+                UIObjectFactory.SetPackageItemExtension(UIHero_com_show.URL,
+                    typeof(UIHero_com_show));
+                UIObjectFactory.SetPackageItemExtension(UIHero_Button_Hero.URL,
+                    typeof(UIHero_Button_Hero));
+                UIObjectFactory.SetPackageItemExtension(UIHero_Com_SkinImage.URL,
+                    typeof(UIHero_Com_SkinImage));
+                UIObjectFactory.SetPackageItemExtension(UIHero_Button_SkinItem.URL,
+                    typeof(UIHero_Button_SkinItem));
+                UIObjectFactory.SetPackageItemExtension(UIHero_Button_GiftItem.URL,
+                    typeof(UIHero_Button_GiftItem));
                 UIObjectFactory.SetPackageItemExtension(UICom_PopUpWindow_Bottom.URL,
                     typeof(UICom_PopUpWindow_Bottom));
                 UIObjectFactory.SetPackageItemExtension(UIMessageBoxWindow.URL,
@@ -85,33 +99,16 @@ namespace StarCompanion.Features.Companion {
         private static GObject? CreateNativeChrome(float width, float height) {
             if (!_nativeUiReady) return null;
             try {
-                // Common 包内的原生窗口背景，保持纵横比；外层裁剪由面板负责。
+                // Common 包内的原生弹窗背景，仅用于窗口背景，不拉伸按钮或文字。
                 var bg = UIPackage.CreateObject("Common", "Com_Backgroup");
                 if (bg == null || bg.width <= 0 || bg.height <= 0) return bg;
-                float factor = Math.Min(width / bg.width, height / bg.height);
-                bg.SetScale(factor, factor);
-                bg.SetXY((width - bg.width * factor) * 0.5f,
-                    (height - bg.height * factor) * 0.5f);
+                bg.SetScale(width / bg.width, height / bg.height);
+                bg.SetXY(0f, 0f);
                 bg.touchable = false;
                 return bg;
             } catch (Exception) { return null; }
         }
 
-        private static GButton? CreateNativeButtonSkin(float width, float height) {
-            if (!_nativeUiReady) return null;
-            try {
-                var button = UIPackage.CreateObject("Hero", "Hero_Button_UpgradeOperate") as GButton;
-                if (button == null) return null;
-                if (button.width <= 0 || button.height <= 0) { button.Dispose(); return null; }
-                float factor = Math.Min(width / button.width, height / button.height);
-                button.SetScale(factor, factor);
-                button.SetXY((width - button.width * factor) * 0.5f,
-                    (height - button.height * factor) * 0.5f);
-                button.title = "";
-                button.alpha = 0.85f;
-                button.touchable = false;
-                return button;
-            } catch (Exception) { return null; }
-        }
+
     }
 }

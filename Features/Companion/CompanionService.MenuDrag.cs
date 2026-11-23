@@ -17,9 +17,9 @@ namespace StarCompanion.Features.Companion {
                 Math.Min(desired, Math.Max(minimum + 4f, maximum - visualLength - 4f)));
 
         private void AttachMenuDrag(GComponent panel) {
-            if (panel.isDisposed || panel.numChildren < 2) return;
-            GObject header = panel.GetChildAt(1);
-            if (header.name != "StarCompanion_DragHeader") return;
+            if (panel.isDisposed) return;
+            GObject? header = panel.GetChild("StarCompanion_DragHeader");
+            if (header == null || header.isDisposed) return;
             header.onTouchBegin.Add(context => BeginMenuDrag(context));
             header.onTouchMove.Add(context => MoveMenuDrag(context));
             header.onTouchEnd.Add(context => _menuDragPressed = false);

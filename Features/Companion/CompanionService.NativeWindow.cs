@@ -9,74 +9,88 @@ namespace StarCompanion.Features.Companion {
         private bool _pendingNativeMenuOpen;
 
         /// <summary>
-        /// 使用游戏完整的 MessageBoxWindow 资源，并使其实际面板与菜单尺寸一致。
-        /// 原版资源通常是全屏画布，不能只更改根对象宽高：内层 bottom 会仍停在
-        /// 原来的屏幕坐标，结果就是看不到背景、标题与菜单内容不对齐。
+        /// 一个窗口只保留一个本地坐标系：原生 MessageBoxWindow 是窗口内容中的底层，
+        /// 所有菜单项、卡片和标题命中层都是同一 GComponent 的直接子项。
+        /// 不再在 FairyGUI.Window.contentPane 之外另外绘制菜单。
         /// </summary>
-        private GComponent CreateOriginalPopupShell(GComponent panel, string title,
-            float width, float height) {
-            var shell = new GComponent {
-                name = "StarCompanion_OriginalWindowPane", opaque = false, touchable = true
+        private GComponent CreateOriginalPopupShell(string title, float width, float height) {
+            var popup = new GComponent {
+                name = "StarCompanion_Popup", opaque = true, touchable = true
             };
-            shell.SetSize(width, height);
+            popup.SetSize(width, height);
 
-            // 独立兜底：无论 FairyGUI 原版包是否能创建，都有覆盖整个内容区的面板。
-            // 不再把兜底层直接挂在 Window 后调用 contentPane，避免其被窗口重排覆盖。
-            var background = new GGraph { name = "StarCompanion_WindowBackground", touchable = false };
-            background.DrawRect(width, height, 1,
-                new Color(0.57f, 0.69f, 0.82f, 0.96f),
-                new Color(0.11f, 0.16f, 0.24f, 0.98f));
-            shell.AddChild(background);
+            // 背景兜底只绘制一次，原版资源存在时位于原版资源之下。
+            // 即使 MessageBox 皮肤局部透明，也不会出现空白或从右侧露出另一个窗口。
+            var underlay = new GGraph {
+                name = "StarCompanion_WindowUnderlay", touchable = false
+            };
+            underlay.DrawRect(width, height, 0, Color.clear,
+                new Color(0.12f, 0.18f, 0.27f, 0.97f));
+            popup.AddChild(underlay);
 
-            if (!_nativeUiReady || UIPackage.GetByName("MessageBox") == null) return shell;
+            if (!_nativeUiReady || UIPackage.GetByName("MessageBox") == null ||
+                UIPackage.GetByName("Common") == null) return popup;
+            // 使用游戏 Common 包的完整原生背景，不再以纯色空框冒充原版界面。
+            GObject? nativeBackdrop = CreateNativeChrome(width, height);
+            if (nativeBackdrop != null) popup.AddChild(nativeBackdrop);
+
             UIMessageBoxWindow? native = null;
             try {
                 native = UIMessageBoxWindow.CreateInstance();
-                GLabel? bottom = native.bottom;
-                if (bottom == null) { native.Dispose(); return shell; }
+                if (native.bottom is not UICom_PopUpWindow_Bottom footer) {
+                    native.Dispose();
+                    return popup;
+                }
                 native.name = "StarCompanion_OriginalMessageBoxWindow";
-                native.SetSize(width, height);
                 native.SetXY(0f, 0f);
-                // 消息框的 mohu 是铺满屏幕的遮罩，不是弹窗背景。
-                // 不显示其业务遮罩/确认文本，仅保留原生窗口的完整面板资源。
+                native.SetSize(width, height);
+                // MessageBox 的半透明全屏遮罩与业务确认内容不是弹窗边框。
+                // 将其关闭后仅使用原生弹窗面板，避免遮挡真正的选择内容。
                 if (native.mohu != null) native.mohu.visible = false;
                 if (native.content != null) native.content.visible = false;
                 if (native.btn_DoubleStatus != null) native.btn_DoubleStatus.visible = false;
 
-                bottom.visible = true;
-                bottom.SetScale(1f, 1f);
-                bottom.SetXY(0f, 0f);
-                bottom.SetSize(width, height);
-                bottom.title = ""; // 使用与菜单实际宽度匹配的统一标题，避免原版字号过大。
-                if (bottom is UICom_PopUpWindow_Bottom footer) {
-                    footer.btnsState.selectedIndex = 0;
-                    footer.btn_Sure.visible = false;
-                    footer.btn_Sure_Only.visible = false;
-                    footer.btn_Cancel.visible = false;
-                    footer.closeButton.visible = true;
-                    footer.closeButton.SetScale(1f, 1f);
-                    footer.closeButton.SetXY(width - footer.closeButton.width - 8f, 6f);
-                    footer.closeButton.onClick.Add(() => {
-                        if (ReferenceEquals(_menu, panel)) CloseMenu();
-                        else if (ReferenceEquals(_submenu, panel)) CloseSubMenu();
-                    });
+                footer.visible = true;
+                footer.SetScale(1f, 1f);
+                footer.SetSize(width, height);
+                footer.SetXY(0f, 0f);
+                footer.btnsState.selectedIndex = 0;
+                footer.btn_Sure.visible = false;
+                footer.btn_Sure_Only.visible = false;
+                footer.btn_Cancel.visible = false;
+                footer.title = title;
+                footer.titleFontSize = 17;
+                GTextField? nativeTitle = footer.GetTextField();
+                if (nativeTitle != null) {
+                    nativeTitle.SetXY(10f, 5f);
+                    nativeTitle.SetSize(Math.Max(55f, width - 70f), 31f);
+                    nativeTitle.align = AlignType.Center;
                 }
-                // FairyGUI 根节点尺寸与原版背景组件实际尺寸必须同时设置。
-                // 绘制兜底始终在最下层，可覆盖不同弹窗尺寸形成的留白。
-                shell.AddChild(native);
+                footer.closeButton.visible = true;
+                footer.closeButton.SetScale(1f, 1f);
+                footer.closeButton.SetXY(width - footer.closeButton.width - 8f, 6f);
+                footer.closeButton.onClick.Add(() => {
+                    if (ReferenceEquals(_menu, popup)) CloseMenu();
+                    else if (ReferenceEquals(_submenu, popup)) CloseSubMenu();
+                });
+                // 原版窗体必须是同一局部原点的子对象，绝不再另外挂到 HomePanel。
+                popup.AddChild(native);
             } catch (Exception) {
                 if (native != null && !native.isDisposed && native.parent == null)
                     native.Dispose();
             }
-            return shell;
+            return popup;
         }
 
-        private void RefreshNativePopupTitle(GComponent panel, string title) {
-            // 统一的标题是拖动栏中的 GTextField；原版 footer.title 为空以免叠字。
-            if (panel.numChildren <= 1 || !(panel.GetChildAt(1) is GComponent header) ||
-                header.numChildren == 0 || !(header.GetChildAt(0) is GTextField label) ||
-                label.isDisposed) return;
-            label.text = title;
+        private static void RefreshNativePopupTitle(GComponent panel, string title) {
+            if (panel.isDisposed) return;
+            if (panel.GetChild("StarCompanion_OriginalMessageBoxWindow")
+                is UIMessageBoxWindow native && native.bottom is UICom_PopUpWindow_Bottom footer) {
+                footer.title = title;
+                footer.titleFontSize = 17;
+            }
+            if (panel.GetChild("StarCompanion_FallbackTitle") is GTextField fallback)
+                fallback.text = title;
         }
     }
 }

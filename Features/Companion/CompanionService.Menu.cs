@@ -18,6 +18,7 @@ namespace StarCompanion.Features.Companion {
         private GComponent? _menuDismissLayer;
         private GComponent? _submenu;
         private GObject? _submenuAnchor;
+        private GObject? _heroMenuAnchor;
         private string _submenuKind = "";
         private GComponent? _cardContent;
         private GComponent? _cardViewport;
@@ -70,7 +71,7 @@ namespace StarCompanion.Features.Companion {
             // 菜单高度按实际条目数计算，避免最后的按钮绘制到窗口背景以外。
             var menu = MakePopup(CurrentSubjectName(), RootWidth, IsMonster ? 443f : 529f);
             int row = 0;
-            AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
+            _heroMenuAnchor = AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换怪物", row++, anchor => ShowMonsterMenu(anchor));
             if (!IsMonster) AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
             AddRootCategory(menu, "播放动作", row++, anchor => ShowActionMenu(anchor));
@@ -116,35 +117,30 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void RefreshRootMenuTitle() {
-            if ((_hero == null && _monster == null) || _menu == null ||
-                _menu.isDisposed || _menu.numChildren < 2)
-                return;
-            if (_menu.GetChildAt(1) is GComponent header && header.numChildren > 0 &&
-                header.GetChildAt(0) is GTextField title && !title.isDisposed)
-                title.text = CurrentSubjectName();
+            if (_menu == null || _menu.isDisposed) return;
             RefreshNativePopupTitle(_menu, CurrentSubjectName());
         }
 
         private GComponent MakePopup(string title, float width, float height) {
-            // 每个弹出层都是 FairyGUI.Window，contentPane 完整覆盖实际尺寸。
-            var menu = new Window { name = "StarCompanion_NativePopupWindow",
-                opaque = true, touchable = true };
-            menu.contentPane = CreateOriginalPopupShell(menu, title, width, height);
-            menu.SetSize(width, height);
-            // 统一的可拖动标题：字号固定于当前 UI 坐标，绝不使用全屏窗口原字号。
-            var header = new GComponent { name = "StarCompanion_DragHeader",
-                opaque = true, touchable = true };
-            float headerWidth = Math.Max(85f, width - 51f);
-            header.SetXY(1f, 1f);
-            header.SetSize(headerWidth, 40f);
-            var titleText = MakeLabel(title, 12f, 7f, headerWidth - 15f, 27f, 17);
-            titleText.touchable = false;
-            header.AddChild(titleText);
-            menu.AddChild(header);
-            return menu;
+            // 原版窗体和所有操作内容共用 popup (0,0) 原点，避免 Window.contentPane
+            // 单独平移后与按钮、标题形成两套互相错位的 UI。
+            var popup = CreateOriginalPopupShell(title, width, height);
+            var header = new GComponent {
+                name = "StarCompanion_DragHeader", opaque = true, touchable = true
+            };
+            header.SetXY(2f, 2f);
+            header.SetSize(Math.Max(72f, width - 56f), 38f);
+            popup.AddChild(header);
+            if (popup.GetChild("StarCompanion_OriginalMessageBoxWindow") == null) {
+                var text = MakeLabel(title, 12f, 8f, width - 62f, 29f, 17);
+                text.name = "StarCompanion_FallbackTitle";
+                text.touchable = false;
+                popup.AddChild(text);
+            }
+            return popup;
         }
 
-        private void AddRootCategory(GComponent menu, string label, int index,
+        private GComponent AddRootCategory(GComponent menu, string label, int index,
             Action<GObject> open, bool enabled = true) {
             var row = AddButton(menu, label + "   ›", 9f, 45f + MenuRowHeight * index,
                 menu.width - 18f, MenuRowHeight - 3f, 17);
@@ -154,6 +150,7 @@ namespace StarCompanion.Features.Companion {
                 row.onRollOver.Add(() => { if (!_menuDragPressed) open(row); });
                 row.onClick.Add(() => open(row));
             }
+            return row;
         }
 
         private void AddRootCommand(GComponent menu, string label, int index,
@@ -174,8 +171,7 @@ namespace StarCompanion.Features.Companion {
             row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
             row.onClick.Add(() => {
                 SetIndividualVoiceEnabled(!_individualVoiceEnabled);
-                if (row.GetChildAt(1) is GTextField text && !text.isDisposed)
-                    text.text = _individualVoiceEnabled ? "当前桌宠语音：开启" : "当前桌宠语音：关闭";
+                SetMenuButtonText(row, _individualVoiceEnabled ? "当前桌宠语音：开启" : "当前桌宠语音：关闭");
             });
         }
 
@@ -185,45 +181,67 @@ namespace StarCompanion.Features.Companion {
             row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
             row.onClick.Add(() => {
                 SetVoiceEnabled(!_voiceEnabled);
-                if (row.GetChildAt(1) is GTextField text && !text.isDisposed)
-                    text.text = _voiceEnabled ? "全部语音：开启" : "全部语音：关闭";
+                SetMenuButtonText(row, _voiceEnabled ? "全部语音：开启" : "全部语音：关闭");
             });
+        }
+
+        private static void SetMenuButtonText(GComponent row, string text) {
+            if (row is GButton nativeButton) nativeButton.title = text;
+            else if (row.GetChild("StarCompanion_FallbackButtonText") is GTextField label)
+                label.text = text;
         }
 
         private static GComponent AddButton(GComponent parent, string label, float x,
             float y, float width, float height, int fontSize = 17) {
-            var row = new GComponent { name = "StarCompanion_Option", opaque = true, touchable = true };
+            // 使用可交互的原生 GButton（包含原生悬停/按下状态），不再把 GButton
+            // 当成不会响应事件的背景贴片叠在自绘按钮下面。
+            GButton? button = null;
+            if (_nativeUiReady) {
+                try {
+                    button = UIPackage.CreateObject("Hero", "Hero_Button_UpgradeOperate") as GButton;
+                    if (button == null || button.width <= 1f || button.height <= 1f) {
+                        button?.Dispose();
+                        button = null;
+                    }
+                } catch (Exception) {
+                    if (button != null && button.parent == null && !button.isDisposed)
+                        button.Dispose();
+                    button = null;
+                }
+            }
+            if (button != null) {
+                // 以原按钮高度为缩放基准，水平加宽采用 FairyGUI 布局，
+                // 避免同时拉扁背景与字形。
+                float factor = height / button.height;
+                button.SetSize(width / factor, button.height);
+                button.SetScale(factor, factor);
+                button.SetXY(x, y);
+                button.name = "StarCompanion_OriginalButton";
+                button.title = label;
+                button.titleFontSize = Math.Max(12,
+                    (int)Math.Round(fontSize / Math.Max(0.1f, factor)));
+                parent.AddChild(button);
+                return button;
+            }
+            // 原版包未能加载时仅作为兜底，不能再额外叠加第二套可点击按钮。
+            var row = new GComponent {
+                name = "StarCompanion_FallbackButton", opaque = true, touchable = true
+            };
             row.SetSize(width, height);
             row.SetXY(x, y);
-            var backdrop = new GComponent { name = "StarCompanion_NativeButtonSkin", touchable = false };
-            backdrop.SetSize(width, height);
-            backdrop.rootContainer.clipRect = new Rect(0f, 0f, width, height);
             var background = new GGraph { touchable = false };
-            background.DrawRect(width, height, 1, new Color(0.29f, 0.36f, 0.45f, 0.9f),
-                new Color(0.17f, 0.23f, 0.30f, 0.97f));
-            backdrop.AddChild(background);
-            GButton? nativeSkin = CreateNativeButtonSkin(width, height);
-            if (nativeSkin != null) backdrop.AddChild(nativeSkin);
-            row.AddChild(backdrop);
-            var text = MakeLabel(label, 12f, Math.Max(4f, (height - 27f) * 0.5f),
-                width - 20f, 29f, fontSize);
-            text.touchable = false;
-            row.AddChild(text);
-            // 所有动作和列表操作复用相同的悬停高亮；离开后还原，不依赖 GButton 资源。
-            row.onRollOver.Add(() => {
-                if (row.isDisposed || !row.touchable) return;
-                if (nativeSkin != null && !nativeSkin.isDisposed) nativeSkin.alpha = 1f;
-                background.DrawRect(width, height, 1,
-                    new Color(0.56f, 0.72f, 0.91f, 1f),
-                    new Color(0.27f, 0.42f, 0.59f, 1f));
-            });
-            row.onRollOut.Add(() => {
-                if (row.isDisposed) return;
-                if (nativeSkin != null && !nativeSkin.isDisposed) nativeSkin.alpha = 0.85f;
-                background.DrawRect(width, height, 1,
-                    new Color(0.29f, 0.36f, 0.45f, 0.9f),
-                    new Color(0.17f, 0.23f, 0.30f, 0.97f));
-            });
+            background.DrawRect(width, height, 1,
+                new Color(0.46f, 0.57f, 0.69f), new Color(0.18f, 0.25f, 0.33f));
+            row.AddChild(background);
+            var textField = MakeLabel(label, 10f, Math.Max(2f, (height - 27f) * 0.5f),
+                width - 20f, 27f, fontSize);
+            textField.name = "StarCompanion_FallbackButtonText";
+            textField.touchable = false;
+            row.AddChild(textField);
+            row.onRollOver.Add(() => background.DrawRect(width, height, 1,
+                new Color(0.75f, 0.85f, 1f), new Color(0.28f, 0.43f, 0.60f)));
+            row.onRollOut.Add(() => background.DrawRect(width, height, 1,
+                new Color(0.46f, 0.57f, 0.69f), new Color(0.18f, 0.25f, 0.33f)));
             parent.AddChild(row);
             return row;
         }
@@ -359,13 +377,17 @@ namespace StarCompanion.Features.Companion {
                 var card = new GComponent { name = "StarCompanion_Card", opaque = true, touchable = true };
                 card.SetSize(CardWidth, 181f);
                 card.SetXY(i * CardStep, 1f);
-                var back = new GGraph { touchable = false };
-                back.DrawRect(CardWidth, 181f, 1, new Color(0.37f, 0.42f, 0.48f, 1f),
-                    new Color(0.14f, 0.20f, 0.27f, 0.96f));
-                card.AddChild(back);
+                GButton? nativeCard = AddNativeCardSkin(card, CardWidth, 181f, kind);
+                if (nativeCard == null) {
+                    var back = new GGraph { touchable = false };
+                    back.DrawRect(CardWidth, 181f, 1,
+                        new Color(0.37f, 0.42f, 0.48f),
+                        new Color(0.14f, 0.20f, 0.27f, 0.96f));
+                    card.AddChild(back);
+                }
                 if (!string.IsNullOrEmpty(choice.Portrait)) {
-                    // 动态创建的普通 GLoader 不会走本游戏 TextureManager 的外部资源加载器。
-                var portrait = new TextureLoader {
+                    // 游戏 TextureLoader 才能正确解析升级立绘及怪物 Bust 外部资源。
+                    var portrait = new TextureLoader {
                         fill = FillType.Scale, align = AlignType.Center,
                         verticalAlign = VertAlignType.Middle, touchable = false
                     };
@@ -382,6 +404,12 @@ namespace StarCompanion.Features.Companion {
                 text.touchable = false;
                 card.AddChild(text);
                 card.tooltips = choice.Label;
+                card.onRollOver.Add(() => {
+                    if (nativeCard != null && !nativeCard.isDisposed) nativeCard.alpha = 1f;
+                });
+                card.onRollOut.Add(() => {
+                    if (nativeCard != null && !nativeCard.isDisposed) nativeCard.alpha = 0.88f;
+                });
                 card.onClick.Add(() => {
                     if (_cardScrollDragging) return;
                     choice.Action();
@@ -510,6 +538,7 @@ namespace StarCompanion.Features.Companion {
 
         private void CloseMenu() {
             CloseSubMenu();
+            _heroMenuAnchor = null;
             GComponent? root = _menu;
             _menu = null;
             _menuDragPressed = false;
