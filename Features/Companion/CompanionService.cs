@@ -54,6 +54,7 @@ namespace StarCompanion.Features.Companion {
                 EnsureNativeUi();
                 UpdateAnimation(now);
                 SyncPortraitScale();
+                UpdateBattleVisualScale();
                 TryRevealAnimation(now);
                 RefreshPetHitArea();
                 CleanupDismissedMenu();

@@ -320,7 +320,8 @@ namespace StarCompanion.Features.Companion {
                     return true;
                 }
             }
-            return false;
+            // Animator 中只有资源片段、没有同名状态的角色/怪物可独立播放该片段。
+            return TryPlayStandaloneClip(clip);
         }
 
         private static bool SetBoolIfPresent(Animator animator, string name, bool value) {

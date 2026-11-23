@@ -16,6 +16,8 @@ namespace StarCompanion.Features.Companion {
         private PlayableGraph _battleGraph;
         private bool _battleClipPlaying;
         private float _battleClipDuration;
+        private float _battleBaselineHeight;
+        private float _battleScaleFactor = 1f;
 
         private bool TryPlayBattleTail(string action) {
             if (_previewAnimator?.animator == null || _activeRoleAsset == null || _skin == null)
@@ -24,13 +26,7 @@ namespace StarCompanion.Features.Companion {
                 return false;
             AnimationClip? clip = FindBattleAnimation(action);
             if (clip == null) return false;
-            StopBattleClip();
-            if (!CompanionUnityCalls.PlayBattleClip(_previewAnimator.animator, clip, out _battleGraph))
-                return false;
-            _battleClipDuration = Math.Max(0.25f, Math.Min(8f, CompanionUnityCalls.ClipLength(clip)));
-            _battleClipPlaying = true;
-            _runningClip = action;
-            return true;
+            return PlayCharacterClip(clip, action);
         }
 
         private AnimationClip? FindBattleAnimation(string action) {
@@ -97,10 +93,46 @@ namespace StarCompanion.Features.Companion {
             return chosen;
         }
 
+        private bool PlayCharacterClip(AnimationClip clip, string name) {
+            if (_previewAnimator?.animator == null) return false;
+            StopBattleClip();
+            _battleScaleFactor = 1f;
+            _battleBaselineHeight = 0f;
+            // 在 Animator 进入战斗片段之前记录原本桌宠的可见高度。
+            if (_home?.UIObject != null && _previewObject != null &&
+                CompanionUnityCalls.TrySpriteRect(_previewObject,
+                    _home.UIObject.displayObject.cachedTransform, out Rect baseline))
+                _battleBaselineHeight = baseline.height;
+            if (!CompanionUnityCalls.PlayBattleClip(_previewAnimator.animator, clip, out _battleGraph))
+                return false;
+            _battleClipDuration = Math.Max(0.25f,
+                Math.Min(8f, CompanionUnityCalls.ClipLength(clip)));
+            _battleClipPlaying = true;
+            _runningClip = name;
+            return true;
+        }
+
+        // 部分皮肤的 Timeline 将角色缩放写进动画曲线，按入场前可见高度
+        // 修正 UI 展示缩放，避免播放攻击/闪避时角色突然变成几倍大小。
+        private void UpdateBattleVisualScale() {
+            if (!_battleClipPlaying || _battleBaselineHeight < 12f ||
+                _previewObject == null || _animation == null || _animation.isDisposed ||
+                _home?.UIObject == null) return;
+            if (!CompanionUnityCalls.TrySpriteRect(_previewObject,
+                _home.UIObject.displayObject.cachedTransform, out Rect actual) ||
+                actual.height < 1f) return;
+            float target = _battleScaleFactor * _battleBaselineHeight / actual.height;
+            if (float.IsNaN(target) || float.IsInfinity(target)) return;
+            _battleScaleFactor = Math.Max(0.3f, Math.Min(1.08f, target));
+            _animation.displayObject.scale = Vector2.one * (AnimationUiScale() * _battleScaleFactor);
+        }
+
         private void StopBattleClip() {
             if (!_battleClipPlaying) return;
             _battleClipPlaying = false;
             _battleClipDuration = 0f;
+            _battleBaselineHeight = 0f;
+            _battleScaleFactor = 1f;
             CompanionUnityCalls.DestroyBattleGraph(_battleGraph);
             _battleGraph = default;
         }

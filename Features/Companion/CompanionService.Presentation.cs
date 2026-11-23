@@ -36,8 +36,9 @@ namespace StarCompanion.Features.Companion {
             float scale = PresentationScale() * (_scalePercent / 100f);
             float animationScale = AnimationUiScale();
             if (_previewAnimator != null && _animation != null && !_animation.isDisposed) {
-                if (Math.Abs(_animation.displayObject.scale.x - animationScale) > 0.01f)
-                    _animation.displayObject.scale = Vector2.one * animationScale;
+                float displayedScale = animationScale * (_battleClipPlaying ? _battleScaleFactor : 1f);
+                if (Math.Abs(_animation.displayObject.scale.x - displayedScale) > 0.01f)
+                    _animation.displayObject.scale = Vector2.one * displayedScale;
             }
             if (_walkActive && _walkGraph != null && !_walkGraph.isDisposed) {
                 if (Math.Abs(_walkGraph.displayObject.scale.x - animationScale) > 0.01f)
