@@ -26,15 +26,18 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void TryPlayHomeLinkageVoice() {
-            if (_slotIndex != 0 || _home == null || _companionCount < 2 ||
-                _homeLinkageEvaluated || _otherCompanions.Count != _companionCount - 1) return;
+            if (_slotIndex != 0 || _home == null || !_shown || _host == null ||
+                !UIManager.hasInstance || UIManager.inst.currentPanel != _home ||
+                _companionCount < 2 || _homeLinkageEvaluated ||
+                _otherCompanions.Count != _companionCount - 1) return;
 
             // 等每位桌宠选好角色与皮肤再判断。空角色时暂时不作决定，
             // 防止首次进入首页的异步数据初始化遗漏角色组合。
             var members = new List<CompanionService> { this };
             if (_hero == null || _skin == null) return;
             foreach (CompanionService companion in _otherCompanions) {
-                if (companion._home != _home || companion._hero == null || companion._skin == null)
+                if (!companion._shown || companion._host == null ||
+                    companion._home != _home || companion._hero == null || companion._skin == null)
                     return;
                 members.Add(companion);
             }
@@ -70,6 +73,12 @@ namespace StarCompanion.Features.Companion {
             LinkageVoiceCandidate chosen = matches[_voiceRandom.Next(matches.Count)];
             _homeLinkageSpeaker = chosen.Speaker;
             chosen.Speaker.RequestLinkageVoice(chosen.EventId, chosen.BankId);
+        }
+
+        private void ForgetLinkageSpeakerOnManualAction() {
+            CompanionService root = _rootCompanion ?? this;
+            if (ReferenceEquals(root._homeLinkageSpeaker, this))
+                root._homeLinkageSpeaker = null;
         }
 
         private void OnHomeRosterChanged() {

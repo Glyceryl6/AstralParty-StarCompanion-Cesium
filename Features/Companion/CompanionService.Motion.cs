@@ -61,6 +61,7 @@ namespace StarCompanion.Features.Companion {
         private void RequestAnimation(string clip, float seconds, bool automaticEntrance = false) {
             if (_skin == null) return;
             _automaticEntranceAction = automaticEntrance && clip == "Show";
+            if (!automaticEntrance) ForgetLinkageSpeakerOnManualAction();
             ArmAnimationSfxMute(seconds);
             // 切动作时中止上一个角色台词；只有动作真正启动才匹配并播放语音。
             StopOwnVoice();
