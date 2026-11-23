@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>StarCompanion</AssemblyName>
     <RootNamespace>StarCompanion</RootNamespace>
-    <Version>0.1.9</Version>
+    <Version>0.1.10</Version>
   </PropertyGroup>
   <!-- 编译引用使用 CesiumLoader SDK 3.8.10 的 refs；增量源码包不包含第三方 DLL。 -->
   <ItemGroup>

@@ -1,6 +1,30 @@
-# 星伴桌宠 StarCompanion v0.1.9
+# 星伴桌宠 StarCompanion v0.1.10
 
-适用：游戏《吉星派对》（Astral Party），Unity IL2CPP + HybridCLR，目标 CesiumLoader SDK **3.8.10**。本次源码增量仅用于从 **v0.1.8** 更新到 **v0.1.9**；不包含游戏资源、引用 DLL 或编译好的 Mod DLL。
+适用：游戏《吉星派对》（Astral Party），Unity IL2CPP + HybridCLR，目标 CesiumLoader SDK **3.8.10**。本次源码增量仅用于从 **v0.1.9** 更新到 **v0.1.10**；不包含游戏资源、引用 DLL 或编译好的 Mod DLL。
+
+## v0.1.10 更新：原生界面、战斗动作与多桌宠语音
+
+- **原生 UI 初始化**：首次进入首页后，主动异步加载游戏 `Common`、`Hero` UI 资源包；即使没打开过原版角色面板，也可以创建 `UIHero_Com_ComboBox` / `UIHero_Btn_Sort`。不重复加载已经存在的包；加载失败时保留自绘备用排序按钮。
+- **排序按钮布局**：保留原生排序下拉框与升降序按钮的宽高比，按钮紧贴下拉框右侧，不再将组件强行压成指定宽高；按当前缩放计算字体和点击区域。角色顺序默认降序，仍支持原有三种排序。
+- **弹窗与按钮样式**：右键菜单、角色/皮肤/礼物列表的背景使用游戏 `Common/Com_Backgroup` 资源作为视觉层，操作按钮优先使用游戏 `Hero/Hero_Button_UpgradeOperate` 的原生风格。礼物确认部分在空间允许时尝试 `UICom_PopUpWindow_Bottom` 的确认/取消按钮；原生组件不适配小窗口时安全回退到现有按钮。注意：热更新源码只有 `UICom_PopUpWindow_Bottom`、`UICom_PopUpWindow_MohuBg` 等子组件，**没有统一的 `UICom_PopUpWindow` 可直接替换所有弹窗**，本版采用逐步迁移，不强行创建不存在的通用根窗口。
+- **左右展开**：角色、皮肤、动作等子菜单直接贴在主菜单左/右外边缘，根据底部功能栏以上的空间自动选择方向，菜单拖动时一起重新定位，避免向左展开后遮挡主菜单。
+- **单个桌宠语音开关**：每个角色菜单增加“当前桌宠语音”选项，与“全部语音”总开关并存。对应键为 `companion.voice.slot0.enabled` ～ `companion.voice.slot3.enabled`，默认均开启；只关闭当前角色时不影响其他桌宠。
+- **多桌宠入场策略**：一次进入首页时，**只要当前同屏有多位桌宠，默认不播放任何普通入场语音，也不自动播放联动语音**。若有意开启联动入场，请额外设 `companion.playLinkageOnHomeEnter=true` 并保持联动总开关开启；最多播放一条。**在首页手动新增桌宠时**只允许新增者尝试一条入场语音，已经存在的角色不跟着播放。手动执行动作仍遵循各自的语音开关。
+- **左右朝向**：调整动画预览模型的实际角色节点翻转方向，修正“朝左／朝右”视觉上颠倒的问题；更新静态兜底立绘的水平翻转。
+- **攻击与闪避**：原版战斗中的攻击、闪避、受伤、死亡主要使用 Timeline。本版从当前皮肤的战斗资源配置读取对应 Timeline，尝试提取人物 `AnimationTrack` 后段的 `AnimationClip`，只播放人物动画而不播放大范围的摄像机、过场、特效及音频轨道。找不到对应人物片段时仍使用原来的 Animator 动作回退。**不同皮肤资源结构可能不同，不能保证所有攻击/闪避动画都可提取。**
+- **编译引用**：新增 `UnityEngine.DirectorModule.dll` 和 `Unity.Timeline.dll`，请确保引用 DLL 与当前游戏版本一致。
+
+### 常用语音配置
+
+| 配置 | 默认 | 说明 |
+|---|---|---|
+| `companion.voiceEnabled` | `true` | 全局总开关；关闭会静音全部桌宠 |
+| `companion.voice.slot0.enabled` | `true` | 第一位桌宠独立开关 |
+| `companion.voice.slot1.enabled` ～ `companion.voice.slot3.enabled` | `true` | 第二至第四位桌宠独立开关 |
+| `companion.linkageVoiceEnabled` | `true` | 是否允许识别联动台词 |
+| `companion.playLinkageOnHomeEnter` | `false` | 多桌宠每次进入首页时默认**不自动播放**联动台词 |
+
+**验证范围**：基于上传的游戏反编译热更新源码进行结构与调用核对。本环境不具备目标游戏 DLL/完整 Unity 资源和 .NET 编译环境，**没有完成真实编译和游戏实测**。请重点检查原版按钮首次加载、双向展开位置、不同皮肤的攻击/闪避和多桌宠返回首页的语音行为。
 
 ## v0.1.9 更新：多桌宠入场语音与联动基础
 
@@ -72,7 +96,7 @@
 | `companion.slot1.scalePercent`、`companion.slot1.faceLeft` | `100`、`false` | 第二位桌宠的独立大小与朝向 |
 | `companion.slot2.*`、`companion.slot3.*` | 与 `slot1` 相同 | 第三、四位桌宠的独立设置 |
 
-配置保存和热重载继续使用 CesiumLoader 的 ModConfig。`companion.count`、`companion.voiceEnabled`、`companion.linkageVoiceEnabled` 可在运行时调整；修改角色选择和位置请优先使用右键菜单。
+配置保存和热重载继续使用 CesiumLoader 的 ModConfig。`companion.count`、`companion.voiceEnabled`、`companion.linkageVoiceEnabled`、`companion.playLinkageOnHomeEnter` 及各桌宠独立语音开关可在运行时调整；修改角色选择和位置请优先使用右键菜单。
 
 ## 编译
 
@@ -82,7 +106,7 @@
 dotnet build StarCompanion.csproj -c Release
 ```
 
-源码增量包只包含本次新增/修改的文件；如从 v0.1.8 升级，先保留原项目未修改文件，再覆盖本增量文件。
+源码增量包只包含本次新增/修改的文件；如从 v0.1.9 升级，先保留原项目未修改文件，再覆盖本增量文件。
 
 ## 验证边界
 
