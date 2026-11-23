@@ -3,6 +3,7 @@ using System;
 using System.Runtime.CompilerServices;
 using Core.Unit;
 using UnityEngine;
+using UnityEngine.Playables;
 
 namespace StarCompanion.Features.Companion {
     /// <summary>
@@ -57,6 +58,34 @@ namespace StarCompanion.Features.Companion {
         internal static CharacterAnimator? Character(GameObject obj) {
             try { return RawGetCharacter(obj) ?? RawGetCharacterInChildren(obj); }
             catch (Exception) { return null; }
+        }
+
+        // 从战斗 Timeline 提取出来的角色 AnimationClip 单独放到临时图上播放。
+        // 结束时销毁图，原 Animator 控制器即可恢复，不保留大型战斗 CutIn。
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RawPlayBattleClip(Animator animator, AnimationClip clip,
+            out PlayableGraph graph) {
+            AnimationPlayableUtilities.PlayClip(animator, clip, out graph);
+        }
+
+        internal static bool PlayBattleClip(Animator animator, AnimationClip clip,
+            out PlayableGraph graph) {
+            graph = default;
+            try { RawPlayBattleClip(animator, clip, out graph); return true; }
+            catch (Exception) { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RawDestroyBattleGraph(PlayableGraph graph) {
+            if (graph.IsValid()) graph.Destroy();
+        }
+
+        internal static void DestroyBattleGraph(PlayableGraph graph) {
+            try { RawDestroyBattleGraph(graph); } catch (Exception) { }
+        }
+
+        internal static float ClipLength(AnimationClip clip) {
+            try { return RawClipLength(clip); } catch (Exception) { return 1.6f; }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

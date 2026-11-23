@@ -12,6 +12,8 @@
     <Reference Include="CesiumLoader.SDK"><HintPath>refs\CesiumLoader.SDK.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="AstralParty.Runtime"><HintPath>refs\AstralParty.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>refs\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.DirectorModule"><HintPath>refs\UnityEngine.DirectorModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.Timeline"><HintPath>refs\Unity.Timeline.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AnimationModule"><HintPath>refs\UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.InputLegacyModule"><HintPath>refs\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UniTask"><HintPath>refs\UniTask.dll</HintPath><Private>false</Private></Reference>

@@ -54,6 +54,7 @@ namespace StarCompanion.Features.Companion {
             _requestedActionDuration = 0f;
             _baseStateHash = 0;
             _directState = false;
+            StopBattleClip();
             ReleaseWalkPreview();
             ReleasePreview();
         }
@@ -124,7 +125,9 @@ namespace StarCompanion.Features.Companion {
             }
             // 不再给不支持的动作配音，也不把防御/商店语音套用到受伤和进食。
             RequestActionVoice(_desiredClip);
-            if (_requestedActionDuration > 0f && _previewAnimator?.animator != null)
+            if (_battleClipPlaying)
+                _resumeIdleAt = now + _battleClipDuration;
+            else if (_requestedActionDuration > 0f && _previewAnimator?.animator != null)
                 _resumeIdleAt = now + CompanionUnityCalls.Duration(
                     _previewAnimator.animator, _runningClip, _requestedActionDuration);
         }
@@ -133,6 +136,7 @@ namespace StarCompanion.Features.Companion {
             CharacterAnimator? character = _previewAnimator;
             if (character?.animator == null) return;
             Animator animator = character.animator;
+            StopBattleClip();
             if (!string.IsNullOrEmpty(_activeBool)) {
                 SetBoolIfPresent(animator, _activeBool, false);
                 _activeBool = "";
@@ -191,6 +195,7 @@ namespace StarCompanion.Features.Companion {
                 _directState = false;
                 _previewAnimator = character;
                 _previewObject = created;
+                _activeRoleAsset = roleAsset;
                 CompanionUnityCalls.SetFacing(_previewObject, _faceLeft);
                 SyncAnimationSfxIds(character.animator);
                 _prefabHandle = prefabHandle;
@@ -267,7 +272,11 @@ namespace StarCompanion.Features.Companion {
                 SetBoolIfPresent(animator, _activeBool, false);
                 _activeBool = "";
             }
+            StopBattleClip();
             _directState = false;
+            // 战斗动画是 Timeline，而不是地图 Animator 参数；优先播放人物轨道的
+            // 后半段实际动作，不让 CutIn、特效、摄影机轨道遮住主界面。
+            if (TryPlayBattleTail(clip)) return true;
             // 对局中 Walk/Die/Hospitalized/Sleep 是保持型状态；完成时释放布尔量。
             if (clip == "Walk" || clip == "Walk-Back" || clip == "Die" ||
                 clip == "Hospitalized" || clip == "Sleep") {
@@ -332,6 +341,8 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void ReleasePreview() {
+            StopBattleClip();
+            _activeRoleAsset = null;
             ClearAnimationSoundFilter();
             CharacterAnimator? oldAnimator = _previewAnimator;
             _previewAnimator = null;
