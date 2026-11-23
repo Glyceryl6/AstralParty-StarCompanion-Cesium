@@ -74,19 +74,34 @@ namespace StarCompanion.Features.Companion {
         private void PositionSubMenu() {
             GComponent? panel = _submenu;
             GObject? anchor = _submenuAnchor;
+            GComponent? menu = _menu;
             if (panel == null || panel.isDisposed || anchor == null || anchor.isDisposed ||
+                menu == null || menu.isDisposed || menu.parent == null ||
                 _home?.UIObject == null || _home.UIObject.isDisposed) return;
             GComponent page = _home.UIObject;
             Rect usable = GetMenuViewport(page);
-            Vector2 origin = page.GlobalToLocal(anchor.LocalToGlobal(Vector2.zero));
-            Vector2 end = page.GlobalToLocal(anchor.LocalToGlobal(
-                new Vector2(anchor.width, anchor.height)));
-            float width = panel.width * panel.scaleX;
-            float height = panel.height * panel.scaleY;
-            float x = Math.Max(origin.x, end.x) + 8f;
-            if (x + width > usable.xMax - 4f) x = origin.x - width - 8f;
-            panel.SetXY(ClampMenuCoordinate(x, usable.xMin, usable.xMax, width),
-                ClampMenuCoordinate(origin.y - 20f, usable.yMin, usable.yMax, height));
+            float menuLeft = menu.x;
+            float menuRight = menu.x + menu.width * menu.scaleX;
+            float gap = 3f;
+            float leftFree = Math.Max(0f, menuLeft - usable.xMin - 6f - gap);
+            float rightFree = Math.Max(0f, usable.xMax - menuRight - 6f - gap);
+            // 以菜单外边缘为基准，而不是以「菜单内选项」为基准：向左展开绝不压住主菜单。
+            float desiredWidth = panel.width * panel.scaleX;
+            bool placeRight = rightFree >= desiredWidth || rightFree >= leftFree;
+            float available = placeRight ? rightFree : leftFree;
+            float fit = Math.Min(panel.scaleX, Math.Min(
+                available / Math.Max(1f, panel.width),
+                (usable.height - 12f) / Math.Max(1f, panel.height)));
+            // 极小分辨率下退化为单列：保证右/左两侧没有遮挡，同时支持点击操作。
+            fit = Math.Max(0.08f, fit);
+            panel.SetScale(fit, fit);
+            float visualWidth = panel.width * panel.scaleX;
+            float visualHeight = panel.height * panel.scaleY;
+            float x = placeRight ? menuRight + gap : menuLeft - visualWidth - gap;
+            Vector2 anchorOrigin = page.GlobalToLocal(anchor.LocalToGlobal(Vector2.zero));
+            float y = ClampMenuCoordinate(anchorOrigin.y - 15f,
+                usable.yMin, usable.yMax, visualHeight);
+            panel.SetXY(x, y);
         }
     }
 }

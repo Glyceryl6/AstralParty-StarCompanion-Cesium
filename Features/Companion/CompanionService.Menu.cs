@@ -110,10 +110,21 @@ namespace StarCompanion.Features.Companion {
         private GComponent MakePopup(string title, float width, float height) {
             var menu = new GComponent { name = "StarCompanion_MenuPopup", opaque = true, touchable = true };
             menu.SetSize(width, height);
+            // 原版 Common 窗口背景作为外观层；其天然比例保持不变，
+            // 外层的裁剪区与暗色底板适配各尺寸子菜单，不影响标题的拖动层级。
+            var chrome = new GComponent { name = "StarCompanion_NativeChrome", touchable = false };
+            chrome.SetSize(width, height);
+            chrome.rootContainer.clipRect = new Rect(0f, 0f, width, height);
             var bg = new GGraph { touchable = false };
-            bg.DrawRect(width, height, 1, new Color(0.55f, 0.61f, 0.68f, 1f),
+            bg.DrawRect(width, height, 1, new Color(0.60f, 0.67f, 0.75f, 1f),
                 new Color(0.09f, 0.13f, 0.18f, 0.98f));
-            menu.AddChild(bg);
+            chrome.AddChild(bg);
+            GObject? nativeChrome = CreateNativeChrome(width, height);
+            if (nativeChrome != null) {
+                nativeChrome.alpha = 0.25f;
+                chrome.AddChild(nativeChrome);
+            }
+            menu.AddChild(chrome);
             // 标题栏作为唯一的菜单拖动手柄，避免与列表滚动和子菜单按钮争夺事件。
             var header = new GComponent { name = "StarCompanion_DragHeader", opaque = true, touchable = true };
             header.SetXY(1f, 1f);
@@ -165,10 +176,16 @@ namespace StarCompanion.Features.Companion {
             var row = new GComponent { name = "StarCompanion_Option", opaque = true, touchable = true };
             row.SetSize(width, height);
             row.SetXY(x, y);
+            var backdrop = new GComponent { name = "StarCompanion_NativeButtonSkin", touchable = false };
+            backdrop.SetSize(width, height);
+            backdrop.rootContainer.clipRect = new Rect(0f, 0f, width, height);
             var background = new GGraph { touchable = false };
             background.DrawRect(width, height, 1, new Color(0.29f, 0.36f, 0.45f, 0.9f),
                 new Color(0.17f, 0.23f, 0.30f, 0.97f));
-            row.AddChild(background);
+            backdrop.AddChild(background);
+            GButton? nativeSkin = CreateNativeButtonSkin(width, height);
+            if (nativeSkin != null) backdrop.AddChild(nativeSkin);
+            row.AddChild(backdrop);
             var text = MakeLabel(label, 12f, Math.Max(4f, (height - 27f) * 0.5f),
                 width - 20f, 29f, fontSize);
             text.touchable = false;
@@ -176,12 +193,14 @@ namespace StarCompanion.Features.Companion {
             // 所有动作和列表操作复用相同的悬停高亮；离开后还原，不依赖 GButton 资源。
             row.onRollOver.Add(() => {
                 if (row.isDisposed || !row.touchable) return;
+                if (nativeSkin != null && !nativeSkin.isDisposed) nativeSkin.alpha = 1f;
                 background.DrawRect(width, height, 1,
                     new Color(0.56f, 0.72f, 0.91f, 1f),
                     new Color(0.27f, 0.42f, 0.59f, 1f));
             });
             row.onRollOut.Add(() => {
                 if (row.isDisposed) return;
+                if (nativeSkin != null && !nativeSkin.isDisposed) nativeSkin.alpha = 0.85f;
                 background.DrawRect(width, height, 1,
                     new Color(0.29f, 0.36f, 0.45f, 0.9f),
                     new Color(0.17f, 0.23f, 0.30f, 0.97f));
