@@ -12,17 +12,38 @@ namespace StarCompanion.Features.Companion {
         private static bool _nativeUiLoading;
         private static bool _nativeUiReady;
         private static bool _nativeUiFailed;
+        private static float _nativeUiRetryAt;
         private bool _nativeUiApplied;
 
         private void EnsureNativeUi() {
+            // 游戏可能在关闭原生窗口时卸载包；不依赖永远有效的静态 ready 标志。
+            if (_nativeUiReady && (UIPackage.GetByName("Common") == null ||
+                UIPackage.GetByName("Hero") == null ||
+                UIPackage.GetByName("MessageBox") == null)) {
+                _nativeUiReady = false;
+                _nativeUiApplied = false;
+            }
             if (_nativeUiReady) {
+                if (_pendingNativeMenuOpen && _home?.UIObject != null &&
+                    !_home.UIObject.isDisposed && _hero != null) {
+                    _pendingNativeMenuOpen = false;
+                    ShowRootMenu();
+                }
                 if (!_nativeUiApplied) {
                     _nativeUiApplied = true;
                     if (_submenuKind == "hero") _heroGridRefreshPending = true;
                 }
                 return;
             }
-            if (_nativeUiLoading || _nativeUiFailed || _home == null) return;
+            if (_nativeUiFailed && _pendingNativeMenuOpen) {
+                if (_home?.UIObject != null && !_home.UIObject.isDisposed && _hero != null) {
+                    _pendingNativeMenuOpen = false;
+                    ShowRootMenu();
+                } // 素材不可用时退回可操作的简化弹窗。
+            }
+            if (_nativeUiLoading || _home == null) return;
+            if (_nativeUiFailed && Realtime() < _nativeUiRetryAt) return;
+            _nativeUiFailed = false;
             _nativeUiLoading = true;
             LoadNativeUiAsync().Forget();
         }
@@ -33,8 +54,11 @@ namespace StarCompanion.Features.Companion {
                     await UIPackage.AddPackageAsync("Common", string.Empty);
                 if (UIPackage.GetByName("Hero") == null)
                     await UIPackage.AddPackageAsync("Hero", string.Empty);
-                if (UIPackage.GetByName("Common") == null || UIPackage.GetByName("Hero") == null)
-                    throw new InvalidOperationException("Common 或 Hero 资源包未就绪");
+                if (UIPackage.GetByName("MessageBox") == null)
+                    await UIPackage.AddPackageAsync("MessageBox", string.Empty);
+                if (UIPackage.GetByName("Common") == null || UIPackage.GetByName("Hero") == null ||
+                    UIPackage.GetByName("MessageBox") == null)
+                    throw new InvalidOperationException("Common、Hero 或 MessageBox 资源包未就绪");
                 // 不实例化整个 HeroPanel，直接登记实际需要的自定义控件。
                 UIObjectFactory.SetPackageItemExtension(UIHero_Com_ComboBox.URL,
                     typeof(UIHero_Com_ComboBox));
@@ -44,9 +68,14 @@ namespace StarCompanion.Features.Companion {
                     typeof(UIHero_Btn_Sort));
                 UIObjectFactory.SetPackageItemExtension(UICom_PopUpWindow_Bottom.URL,
                     typeof(UICom_PopUpWindow_Bottom));
+                UIObjectFactory.SetPackageItemExtension(UIMessageBoxWindow.URL,
+                    typeof(UIMessageBoxWindow));
+                UIObjectFactory.SetPackageItemExtension(UIMessageBox_Button_DoubleStatus.URL,
+                    typeof(UIMessageBox_Button_DoubleStatus));
                 _nativeUiReady = true;
             } catch (Exception ex) {
                 _nativeUiFailed = true;
+                _nativeUiRetryAt = UnityEngine.Time.realtimeSinceStartup + 5f;
                 SdkLog.Warn("StarCompanion", "加载原版角色界面资源失败，改用备用样式：" + ex.Message);
             } finally {
                 _nativeUiLoading = false;

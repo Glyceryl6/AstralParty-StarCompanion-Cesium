@@ -43,13 +43,19 @@ namespace StarCompanion.Features.Companion {
             };
 
         private void OnPetRightClick() {
-            if (_menu == null || _menu.isDisposed || _menu.parent == null)
-                ShowRootMenu();
+            if (_menu != null && !_menu.isDisposed && _menu.parent != null) return;
+            if (!_nativeUiReady && !_nativeUiFailed) {
+                _pendingNativeMenuOpen = true;
+                EnsureNativeUi();
+                return;
+            }
+            ShowRootMenu();
         }
         private void OnPetClick() => RequestAnimation("Cheer", 1.1f);
 
         private void ShowRootMenu() {
             if (_hero == null) { Tip("角色数据尚未就绪。"); return; }
+            if (!_nativeUiReady && !_nativeUiFailed) { _pendingNativeMenuOpen = true; EnsureNativeUi(); return; }
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             CloseOtherCompanionMenus();
             CloseMenu();
@@ -105,32 +111,39 @@ namespace StarCompanion.Features.Companion {
             if (_menu.GetChildAt(1) is GComponent header && header.numChildren > 0 &&
                 header.GetChildAt(0) is GTextField title && !title.isDisposed)
                 title.text = HeroDisplayName(_hero);
+            RefreshNativePopupTitle(_menu, HeroDisplayName(_hero));
         }
 
         private GComponent MakePopup(string title, float width, float height) {
-            var menu = new GComponent { name = "StarCompanion_MenuPopup", opaque = true, touchable = true };
-            menu.SetSize(width, height);
-            // 原版 Common 窗口背景作为外观层；其天然比例保持不变，
-            // 外层的裁剪区与暗色底板适配各尺寸子菜单，不影响标题的拖动层级。
-            var chrome = new GComponent { name = "StarCompanion_NativeChrome", touchable = false };
-            chrome.SetSize(width, height);
-            chrome.rootContainer.clipRect = new Rect(0f, 0f, width, height);
-            var bg = new GGraph { touchable = false };
-            bg.DrawRect(width, height, 1, new Color(0.60f, 0.67f, 0.75f, 1f),
-                new Color(0.09f, 0.13f, 0.18f, 0.98f));
-            chrome.AddChild(bg);
-            GObject? nativeChrome = CreateNativeChrome(width, height);
-            if (nativeChrome != null) {
-                nativeChrome.alpha = 0.25f;
-                chrome.AddChild(nativeChrome);
+            // 使用 FairyGUI.Window + 游戏完整的 MessageBoxWindow 内容资源。
+            // 菜单仍挂在 HomePanel 层级，保证它位于底部功能栏上方的可用区域。
+            var menu = new Window { name = "StarCompanion_NativePopupWindow",
+                opaque = true, touchable = true };
+            GComponent? nativeWindow = CreateOriginalPopupShell(menu, title, width, height);
+            if (nativeWindow != null) menu.contentPane = nativeWindow;
+            else {
+                // 只有原版资源尚不可用时，才退回简化外观以保证功能可操作。
+                var fallback = new GComponent { name = "StarCompanion_FallbackChrome", touchable = false };
+                fallback.SetSize(width, height);
+                var bg = new GGraph { touchable = false };
+                bg.DrawRect(width, height, 1, new Color(0.60f, 0.67f, 0.75f),
+                    new Color(0.09f, 0.13f, 0.18f, 0.98f));
+                fallback.AddChild(bg);
+                menu.AddChild(fallback);
             }
-            menu.AddChild(chrome);
+            menu.SetSize(width, height);
             // 标题栏作为唯一的菜单拖动手柄，避免与列表滚动和子菜单按钮争夺事件。
             var header = new GComponent { name = "StarCompanion_DragHeader", opaque = true, touchable = true };
             header.SetXY(1f, 1f);
-            header.SetSize(width - 2f, 40f);
-            var titleText = MakeLabel(title, 12f, 7f, width - 27f, 29f, 19);
+            // 右侧按原版关闭按钮的实际宽度预留命中区域。
+            float headerWidth = width - 45f;
+            if (nativeWindow is UIMessageBoxWindow original &&
+                original.bottom is UICom_PopUpWindow_Bottom nativeBottom)
+                headerWidth = Math.Max(85f, width - nativeBottom.closeButton.width - 18f);
+            header.SetSize(headerWidth, 40f);
+            var titleText = MakeLabel(title, 12f, 7f, headerWidth - 12f, 29f, 19);
             titleText.touchable = false;
+            titleText.visible = nativeWindow == null; // 原版窗口自带标题文字
             header.AddChild(titleText);
             menu.AddChild(header);
             return menu;
