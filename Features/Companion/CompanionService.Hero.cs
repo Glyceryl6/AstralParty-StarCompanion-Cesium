@@ -9,6 +9,7 @@ namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
         private void PopulateInitialHero() {
             try {
+                if (PopulateInitialMonster()) return;
                 List<HeroCardData> heroes = AvailableHeroes();
                 if (heroes.Count == 0) return;
                 List<HeroCardData> owned = heroes.FindAll(h => h.IsHas);
@@ -65,6 +66,8 @@ namespace StarCompanion.Features.Companion {
             if (fromUser) OnHomeRosterChanged();
             ResetVoiceForSelection();
             _hero = hero;
+            _monster = null;
+            _savedKind = "hero";
             _savedHeroId = hero.HeroId;
             List<SkinStandingPaintingConfigureItem> skins = AvailableSkins(hero);
             SkinStandingPaintingConfigureItem? selected = skins.Find(s => s.ItemID == _savedSkinId)
@@ -94,7 +97,7 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void RenderSelectedHero() {
-            if (_hero == null || _skin == null) return;
+            if ((_hero == null && _monster == null) || _skin == null) return;
             if (_fallbackImage != null && !_fallbackImage.isDisposed) {
                 string still = _skin.GetCharacterLevelUp();
                 _fallbackImage.url = !string.IsNullOrEmpty(still) ? still : _skin.GetCharacterReady();

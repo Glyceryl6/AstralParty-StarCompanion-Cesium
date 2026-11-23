@@ -94,6 +94,8 @@ namespace StarCompanion.Features.Companion {
                     _profile = _rootCompanion._rosterStore.Profiles[_slotIndex];
                 }
                 if (_profile != null) {
+                    _savedKind = _profile.Kind;
+                    _savedMonsterId = _profile.MonsterId;
                     _savedHeroId = _profile.HeroId;
                     _savedSkinId = _profile.SkinId;
                     _savedPosX = _profile.PositionX;
@@ -146,6 +148,8 @@ namespace StarCompanion.Features.Companion {
 
         private void SaveSelection() {
             PersistProfile(profile => {
+                profile.Kind = _savedKind;
+                profile.MonsterId = _savedMonsterId;
                 profile.HeroId = _savedHeroId;
                 profile.SkinId = _savedSkinId;
             });
@@ -293,6 +297,7 @@ namespace StarCompanion.Features.Companion {
             _host = null;
             _home = null;
             _hero = null;
+            _monster = null;
             _skin = null;
             _dragPressed = false;
             _dragMoved = false;

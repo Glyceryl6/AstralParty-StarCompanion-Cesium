@@ -94,7 +94,8 @@ namespace StarCompanion.Features.Companion {
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
             _newPetVoicePending = newPetEntrance;
-            if (!CanPlayIndividualVoice() || _skin == null || clip == "Idle") return;
+            if (!CanPlayIndividualVoice() || _skin == null || _monster != null ||
+                clip == "Idle") return;
             try {
                 int voiceId = _skin.Voice;
                 CharacterVoiceConfigure? config = voiceId.GetVoiceConfigure();

@@ -54,17 +54,19 @@ namespace StarCompanion.Features.Companion {
         private void OnPetClick() => RequestAnimation("Cheer", 1.1f);
 
         private void ShowRootMenu() {
-            if (_hero == null) { Tip("角色数据尚未就绪。"); return; }
+            if (_hero == null && _monster == null) { Tip("桌宠数据尚未就绪。"); return; }
             if (!_nativeUiReady && !_nativeUiFailed) { _pendingNativeMenuOpen = true; EnsureNativeUi(); return; }
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             CloseOtherCompanionMenus();
             CloseMenu();
-            var menu = MakePopup(HeroDisplayName(_hero), RootWidth, 486f);
+            // 菜单高度按实际条目数计算，避免最后的按钮绘制到窗口背景以外。
+            var menu = MakePopup(CurrentSubjectName(), RootWidth, IsMonster ? 443f : 529f);
             int row = 0;
             AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
-            AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
+            AddRootCategory(menu, "切换怪物", row++, anchor => ShowMonsterMenu(anchor));
+            if (!IsMonster) AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
             AddRootCategory(menu, "播放动作", row++, anchor => ShowActionMenu(anchor));
-            AddRootCategory(menu,
+            if (!IsMonster) AddRootCategory(menu,
                 CanGiveGift(_hero) ? "投喂礼物" : "投喂礼物（已满级或未解锁）",
                 row++, anchor => ShowGiftMenu(anchor), CanGiveGift(_hero));
             AddVoiceSwitch(menu, row++);
@@ -106,12 +108,13 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void RefreshRootMenuTitle() {
-            if (_hero == null || _menu == null || _menu.isDisposed || _menu.numChildren < 2)
+            if ((_hero == null && _monster == null) || _menu == null ||
+                _menu.isDisposed || _menu.numChildren < 2)
                 return;
             if (_menu.GetChildAt(1) is GComponent header && header.numChildren > 0 &&
                 header.GetChildAt(0) is GTextField title && !title.isDisposed)
-                title.text = HeroDisplayName(_hero);
-            RefreshNativePopupTitle(_menu, HeroDisplayName(_hero));
+                title.text = CurrentSubjectName();
+            RefreshNativePopupTitle(_menu, CurrentSubjectName());
         }
 
         private GComponent MakePopup(string title, float width, float height) {

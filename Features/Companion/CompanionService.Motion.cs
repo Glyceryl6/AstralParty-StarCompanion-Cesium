@@ -83,8 +83,9 @@ namespace StarCompanion.Features.Companion {
 
         private void UpdateAnimation(float now) {
             UpdateWalkPreview(now);
-            if (_hero == null || _skin == null || _animation == null || _animation.isDisposed) {
-                if (_hero == null && _host != null) PopulateInitialHero();
+            if ((_hero == null && _monster == null) || _skin == null ||
+                _animation == null || _animation.isDisposed) {
+                if (_hero == null && _monster == null && _host != null) PopulateInitialHero();
                 return;
             }
             if (_resumeIdleAt > 0f && now >= _resumeIdleAt) {

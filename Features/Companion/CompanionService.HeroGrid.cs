@@ -48,24 +48,24 @@ namespace StarCompanion.Features.Companion {
             return results;
         }
 
-        private void ShowHeroGridMenu(GObject anchor, List<MenuChoice> choices) {
+        private void ShowHeroGridMenu(GObject anchor, List<MenuChoice> choices, bool monsters = false) {
             CloseSubMenu();
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             GComponent page = _home.UIObject;
             float width = Math.Min(700f, Math.Max(370f, page.width - 16f));
             float height = Math.Min(595f, Math.Max(355f, GetMenuViewport(page).height - 16f));
-            var panel = MakePopup("选择角色", width, height);
-            AddOriginalHeroSortControls(panel, width);
+            var panel = MakePopup(monsters ? "选择怪物" : "选择角色", width, height);
+            if (!monsters) AddOriginalHeroSortControls(panel, width);
 
             float viewportWidth = width - 50f;
-            float viewportHeight = height - 118f;
+            float viewportHeight = height - (monsters ? 88f : 118f);
             const float gap = 5f;
             float cardWidth = (viewportWidth - gap * 3f) / 4f;
             const float rowHeight = 160f;
             int rows = (choices.Count + 3) / 4;
             float contentHeight = Math.Max(viewportHeight, rows * rowHeight);
             var viewport = new GComponent { name = "StarCompanion_HeroGrid", opaque = true };
-            viewport.SetXY(9f, 87f);
+            viewport.SetXY(9f, monsters ? 54f : 87f);
             viewport.SetSize(viewportWidth, viewportHeight);
             viewport.rootContainer.clipRect = new Rect(0, 0, viewportWidth, viewportHeight);
             panel.AddChild(viewport);
@@ -147,7 +147,7 @@ namespace StarCompanion.Features.Companion {
             scrollbar.onTouchBegin.Add(OnHeroScrollbarBegin);
             scrollbar.onTouchMove.Add(OnHeroScrollbarMove);
             scrollbar.onTouchEnd.Add(context => _heroGridThumbDragging = false);
-            OpenSubMenu(anchor, panel, "hero");
+            OpenSubMenu(anchor, panel, monsters ? "monster" : "hero");
         }
 
         private void ChangeHeroSort(int mode, bool toggleOrder = false) {
