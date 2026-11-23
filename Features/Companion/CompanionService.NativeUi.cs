@@ -9,7 +9,7 @@ namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
         // UIManager 只在首次打开角色面板时加载 Hero 包。首页桌宠需自己提前加载，
         // 且必须 await Atlas 完成，不能只检查包名是否存在。
-        private static string? _nativePreviewButtonUrl;
+        private static string? _nativeActionButtonUrl;
         private static bool _nativeUiLoading;
         private static bool _nativeUiReady;
         private static bool _nativeUiFailed;
@@ -79,17 +79,29 @@ namespace StarCompanion.Features.Companion {
                     typeof(UIHero_Button_GiftItem));
                 UIObjectFactory.SetPackageItemExtension(UICom_PopUpWindow_Bottom.URL,
                     typeof(UICom_PopUpWindow_Bottom));
-                // 在游戏角色面板打开前提取真实的 btn_Preview 样式 URL。
-                // 原生 GButton 可由此 URL 独立创建，不需要保留 HeroPanel 实例。
-                UIHeroPanel? previewTemplate = null;
+                // HeroPanel.CreateInstance() 会绑定角色选择列表、皮肤列表的原版扩展。
+                // btn_Preview 内置了无法通过 GButton.title 更改的“点击预览”文字，
+                // 不能用作通用动作/菜单按钮。改为复用自动领奖的 Mail.btn_All 样式。
+                UIHeroPanel? heroTemplate = null;
+                try { heroTemplate = UIHeroPanel.CreateInstance(); }
+                finally { try { heroTemplate?.Dispose(); } catch (Exception) { } }
+                UIObjectFactory.SetPackageItemExtension(UIHero_Com_Selector.URL,
+                    typeof(UIHero_Com_Selector));
+                UIObjectFactory.SetPackageItemExtension(UIHero_Com_SkinSelector.URL,
+                    typeof(UIHero_Com_SkinSelector));
                 try {
-                    previewTemplate = UIHeroPanel.CreateInstance();
-                    _nativePreviewButtonUrl = previewTemplate?.btn_Preview?.resourceURL;
+                    if (UIPackage.GetByName("Mail") == null)
+                        await UIPackage.AddPackageAsync("Mail", string.Empty);
+                    if (UIPackage.GetByName("Mail") != null) {
+                        UIMailPanel? mailTemplate = null;
+                        try {
+                            mailTemplate = UIMailPanel.CreateInstance();
+                            _nativeActionButtonUrl = mailTemplate?.btn_All?.resourceURL;
+                        } finally { try { mailTemplate?.Dispose(); } catch (Exception) { } }
+                    }
                 } catch (Exception) {
-                    // 少数版本的预览控件不存在时使用 Hero_Button_UpgradeOperate。
-                    _nativePreviewButtonUrl = null;
-                } finally {
-                    try { previewTemplate?.Dispose(); } catch (Exception) { }
+                    // Mail 包不可用时使用角色升级操作按钮，绝不退回“点击预览”。
+                    _nativeActionButtonUrl = null;
                 }
                 _nativeUiReady = true;
             } catch (Exception ex) {
