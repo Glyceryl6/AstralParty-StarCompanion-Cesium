@@ -17,6 +17,7 @@ namespace StarCompanion.Features.Companion {
         private bool _battleClipPlaying;
         private float _battleClipDuration;
         private float _battleBaselineHeight;
+        private float _lastIdleSpriteHeight;
         private float _battleScaleFactor = 1f;
 
         private bool TryPlayBattleTail(string action) {
@@ -97,7 +98,7 @@ namespace StarCompanion.Features.Companion {
             if (_previewAnimator?.animator == null) return false;
             StopBattleClip();
             _battleScaleFactor = 1f;
-            _battleBaselineHeight = 0f;
+            _battleBaselineHeight = _lastIdleSpriteHeight;
             // 在 Animator 进入战斗片段之前记录原本桌宠的可见高度。
             if (_home?.UIObject != null && _previewObject != null &&
                 CompanionUnityCalls.TrySpriteRect(_previewObject,
@@ -110,6 +111,14 @@ namespace StarCompanion.Features.Companion {
             _battleClipPlaying = true;
             _runningClip = name;
             return true;
+        }
+
+        private void RememberIdleVisualSize() {
+            if (_battleClipPlaying || _previewObject == null || _home?.UIObject == null) return;
+            if (CompanionUnityCalls.TrySpriteRect(_previewObject,
+                _home.UIObject.displayObject.cachedTransform, out Rect visible) &&
+                visible.height > 12f && visible.height < _home.UIObject.height * 1.4f)
+                _lastIdleSpriteHeight = visible.height;
         }
 
         // 部分皮肤的 Timeline 将角色缩放写进动画曲线，按入场前可见高度

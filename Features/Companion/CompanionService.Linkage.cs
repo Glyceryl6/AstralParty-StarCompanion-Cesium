@@ -34,16 +34,19 @@ namespace StarCompanion.Features.Companion {
 
             // 等每位桌宠选好角色与皮肤再判断。空角色时暂时不作决定，
             // 防止首次进入首页的异步数据初始化遗漏角色组合。
-            var members = new List<CompanionService> { this };
-            if (_hero == null || _skin == null) return;
+            // 怪物不参与角色联动，但不应阻止同屏其他英雄匹配组合。
+            var members = new List<CompanionService>();
+            if (_skin == null || (_hero == null && _monster == null)) return;
+            if (_hero != null) members.Add(this);
             foreach (CompanionService companion in _otherCompanions) {
                 if (!companion._shown || companion._host == null ||
-                    companion._home != _home || companion._hero == null || companion._skin == null)
-                    return;
-                members.Add(companion);
+                    companion._home != _home || companion._skin == null ||
+                    (companion._hero == null && companion._monster == null)) return;
+                if (companion._hero != null) members.Add(companion);
             }
             _homeLinkageEvaluated = true;
-            if (!_voiceEnabled || !_linkageVoiceEnabled || !_playLinkageOnHomeEnter) return;
+            if (members.Count < 2 || !_voiceEnabled || !_linkageVoiceEnabled ||
+                !_playLinkageOnHomeEnter) return;
 
             var matches = new List<LinkageVoiceCandidate>();
             foreach (CompanionService speaker in members) {
