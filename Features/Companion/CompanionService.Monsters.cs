@@ -52,6 +52,32 @@ namespace StarCompanion.Features.Companion {
             return null;
         }
 
+        /// <summary>
+        /// 怪物的 CharacterMap 是地图/图鉴使用的像素头像，不适合桌宠选择卡片。
+        /// 优先查找配置里真实存在的 UT_Monster_Bust_ 资源，不盲猜文件后缀。
+        /// </summary>
+        private static string MonsterBustPortrait(MonsterInfoConfigure monster,
+            SkinStandingPaintingConfigureItem skin) {
+            try {
+                var busts = skin.GetBust();
+                string firstBust = "";
+                if (busts != null) {
+                    foreach (string resource in busts) {
+                        if (string.IsNullOrEmpty(resource)) continue;
+                        if (resource.IndexOf("UT_Monster_Bust_",
+                            StringComparison.OrdinalIgnoreCase) >= 0) return resource;
+                        if (firstBust.Length == 0) firstBust = resource;
+                    }
+                }
+                string levelUp = skin.GetCharacterLevelUp();
+                if (!string.IsNullOrEmpty(levelUp) && levelUp.IndexOf(
+                    "UT_Monster_Bust_", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return levelUp;
+                // GetBust() 的其它条目仍是配置中的大型立绘，而非像素 CharacterMap。
+                return firstBust;
+            } catch (Exception) { return ""; }
+        }
+
         private bool PopulateInitialMonster() {
             if (_savedKind != "monster") return false;
             List<MonsterInfoConfigure> monsters = AvailableMonsters();
@@ -85,8 +111,7 @@ namespace StarCompanion.Features.Companion {
                 MonsterInfoConfigure selected = monster;
                 SkinStandingPaintingConfigureItem? skin = MonsterSkin(monster);
                 if (skin == null) continue;
-                string portrait = PortraitForSkin(skin);
-                if (string.IsNullOrEmpty(portrait)) portrait = monster.CharacterMap;
+                string portrait = MonsterBustPortrait(monster, skin);
                 choices.Add(Choice(MonsterName(monster), portrait,
                     () => { SelectMonster(selected, true); UpdateCardSelection(selected.Id); },
                     monster.Id, IsMonster && monster.Id == _savedMonsterId));
