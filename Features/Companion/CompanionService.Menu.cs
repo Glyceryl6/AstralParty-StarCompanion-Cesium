@@ -371,46 +371,10 @@ namespace StarCompanion.Features.Companion {
             _cardCheckmarks.Clear();
             for (int i = 0; i < choices.Count; i++) {
                 MenuChoice choice = choices[i];
-                var card = new GComponent { name = "StarCompanion_Card", opaque = true, touchable = true };
-                card.SetSize(CardWidth, 181f);
+                TextureLoader? portrait;
+                GComponent card = BuildChoiceCard(choice, kind, CardWidth, 181f, out portrait);
                 card.SetXY(i * CardStep, 1f);
-                GButton? nativeCard = AddNativeCardSkin(card, CardWidth, 181f, kind);
-                if (nativeCard == null) {
-                    var back = new GGraph { touchable = false };
-                    back.DrawRect(CardWidth, 181f, 1,
-                        new Color(0.37f, 0.42f, 0.48f),
-                        new Color(0.14f, 0.20f, 0.27f, 0.96f));
-                    card.AddChild(back);
-                }
-                if (!string.IsNullOrEmpty(choice.Portrait)) {
-                    // 游戏 TextureLoader 才能正确解析升级立绘及怪物 Bust 外部资源。
-                    var portrait = new TextureLoader {
-                        fill = FillType.Scale, align = AlignType.Center,
-                        verticalAlign = VertAlignType.Middle, touchable = false
-                    };
-                    portrait.SetXY(5f, 4f);
-                    portrait.SetSize(135f, 138f);
-                    card.AddChild(portrait);
-                    portrait.url = choice.Portrait!;
-                }
-                var check = MakeLabel(choice.Selected ? "✓" : "", 8f, 5f, 26f, 29f, 22);
-                check.touchable = false;
-                card.AddChild(check);
-                _cardCheckmarks[choice.Id] = check;
-                var text = MakeLabel(choice.Label, 6f, 147f, 134f, 30f, 14);
-                text.touchable = false;
-                card.AddChild(text);
-                card.tooltips = choice.Label;
-                card.onRollOver.Add(() => {
-                    if (nativeCard != null && !nativeCard.isDisposed) nativeCard.alpha = 1f;
-                });
-                card.onRollOut.Add(() => {
-                    if (nativeCard != null && !nativeCard.isDisposed) nativeCard.alpha = 0.88f;
-                });
-                card.onClick.Add(() => {
-                    if (_cardScrollDragging) return;
-                    choice.Action();
-                });
+                if (portrait != null) portrait.url = choice.Portrait!;
                 content.AddChild(card);
             }
             AddScrollArrow(panel, "◀", 6f, 104f, () => ScrollCards(-CardStep * 2));

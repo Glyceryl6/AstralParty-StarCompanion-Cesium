@@ -61,7 +61,7 @@ namespace StarCompanion.Features.Companion {
             float viewportHeight = height - (monsters ? 88f : 118f);
             const float gap = 5f;
             float cardWidth = (viewportWidth - gap * 3f) / 4f;
-            const float rowHeight = 160f;
+            const float rowHeight = 200f;
             int rows = (choices.Count + 3) / 4;
             float contentHeight = Math.Max(viewportHeight, rows * rowHeight);
             var viewport = new GComponent { name = "StarCompanion_HeroGrid", opaque = true };
@@ -78,58 +78,20 @@ namespace StarCompanion.Features.Companion {
                 MenuChoice choice = choices[i];
                 float left = i % 4 * (cardWidth + gap);
                 float top = i / 4 * rowHeight;
-                var card = new GComponent { name = "StarCompanion_HeroCard", opaque = true, touchable = true };
-                card.SetSize(cardWidth, rowHeight - 3f);
+                TextureLoader? portrait;
+                GComponent card = BuildChoiceCard(choice,
+                    monsters ? "monster" : "hero", cardWidth, rowHeight - 7f, out portrait);
                 card.SetXY(left, top);
-                GButton? nativeSkin = AddNativeCardSkin(card, cardWidth,
-                    rowHeight - 3f, monsters ? "monster" : "hero");
-                GGraph? fallbackBackground = null;
-                if (nativeSkin == null) {
-                    fallbackBackground = new GGraph { touchable = false };
-                    fallbackBackground.DrawRect(cardWidth, rowHeight - 3f, 1,
-                        new Color(0.32f, 0.42f, 0.53f),
-                        new Color(0.16f, 0.22f, 0.30f, 0.96f));
-                    card.AddChild(fallbackBackground);
-                }
-                if (!string.IsNullOrEmpty(choice.Portrait)) {
-                    var portrait = new TextureLoader {
-                        touchable = false, fill = FillType.Scale,
-                        align = AlignType.Center, verticalAlign = VertAlignType.Middle
-                    };
-                    portrait.SetXY(3f, 4f);
-                    portrait.SetSize(cardWidth - 6f, 115f);
-                    card.AddChild(portrait);
-                    // 升级立绘通常很大：仅为滚动区域附近的卡片加载贴图。
+                if (portrait != null) {
+                    // 仅给可视范围内的行加载纹理，其余卡片按需释放纹理。
                     _heroGridPortraits.Add(new HeroPortraitSlot {
                         Loader = portrait, Resource = choice.Portrait!, Row = i / 4
                     });
                 }
-                var tick = MakeLabel(choice.Selected ? "✓" : "", 5f, 5f, 25f, 28f, 23);
-                tick.touchable = false;
-                card.AddChild(tick);
-                _cardCheckmarks[choice.Id] = tick;
-                var text = MakeLabel(choice.Label, 4f, 120f, cardWidth - 8f, 37f, 13);
-                text.singleLine = false;
-                text.align = AlignType.Center;
-                text.touchable = false;
-                card.AddChild(text);
-                card.tooltips = choice.Label;
-                card.onRollOver.Add(() => {
-                    if (nativeSkin != null && !nativeSkin.isDisposed) nativeSkin.alpha = 1f;
-                    else fallbackBackground?.DrawRect(cardWidth, rowHeight - 3f, 1,
-                        new Color(0.70f, 0.81f, 0.98f), new Color(0.26f, 0.39f, 0.55f));
-                });
-                card.onRollOut.Add(() => {
-                    if (nativeSkin != null && !nativeSkin.isDisposed) nativeSkin.alpha = 0.88f;
-                    else fallbackBackground?.DrawRect(cardWidth, rowHeight - 3f, 1,
-                        new Color(0.32f, 0.42f, 0.53f),
-                        new Color(0.16f, 0.22f, 0.30f, 0.96f));
-                });
-                card.onClick.Add(() => choice.Action());
                 content.AddChild(card);
             }
             var scrollbar = new GComponent { name = "StarCompanion_VerticalScrollbar", opaque = true };
-            scrollbar.SetXY(width - 30f, 87f);
+            scrollbar.SetXY(width - 30f, monsters ? 54f : 87f);
             scrollbar.SetSize(19f, viewportHeight);
             var trackBg = new GGraph { touchable = false };
             trackBg.DrawRect(19f, viewportHeight, 0, Color.clear, new Color(0.10f, 0.16f, 0.22f));
@@ -193,7 +155,7 @@ namespace StarCompanion.Features.Companion {
                 _heroGridThumb.SetXY(2f, _heroGridMaxScroll <= 0f ? 0f :
                     _heroGridScroll / _heroGridMaxScroll * _heroGridTrackTravel);
             if (_heroGridViewport == null) return;
-            const float rowHeight = 160f;
+            const float rowHeight = 200f;
             int first = Math.Max(0, (int)Math.Floor(_heroGridScroll / rowHeight) - 1);
             int last = (int)Math.Ceiling((_heroGridScroll + _heroGridViewport.height) /
                 rowHeight) + 1;
