@@ -239,12 +239,12 @@ namespace StarCompanion.Features.Companion {
                 hit.AddChild(native);
             } else {
                 var background = new GGraph { name = "StarCompanion_ButtonBackground", touchable = false };
-                background.DrawRect(width, height, 1f,
+                background.DrawRect(width, height, 1,
                     new Color(0.96f, 0.58f, 0.77f), new Color(0.57f, 0.17f, 0.38f));
                 hit.AddChild(background);
-                hit.onRollOver.Add(() => background.DrawRect(width, height, 1f,
+                hit.onRollOver.Add(() => background.DrawRect(width, height, 1,
                     new Color(1f, 0.87f, 0.94f), new Color(0.78f, 0.26f, 0.50f)));
-                hit.onRollOut.Add(() => background.DrawRect(width, height, 1f,
+                hit.onRollOut.Add(() => background.DrawRect(width, height, 1,
                     new Color(0.96f, 0.58f, 0.77f), new Color(0.57f, 0.17f, 0.38f)));
             }
             var caption = MakeLabel(label, 4f, 2f, width - 8f, height - 4f,
@@ -358,7 +358,7 @@ namespace StarCompanion.Features.Companion {
                 }
                 _actionContent = content;
                 _actionViewport = viewport;
-                viewport.onMouseWheel.Add(context => {
+                viewport.displayObject.onMouseWheel.Add(context => {
                     if (context.inputEvent == null) return;
                     ScrollActions(Math.Sign(context.inputEvent.mouseWheelDelta) * rowHeight);
                     context.StopPropagation();
@@ -413,7 +413,7 @@ namespace StarCompanion.Features.Companion {
                 manualContent.SetSize(choices.Count * cardStep, viewHeight);
                 viewport.AddChild(manualContent);
                 _cardViewport = viewport;
-                viewport.onMouseWheel.Add(context => {
+                viewport.displayObject.onMouseWheel.Add(context => {
                     if (context.inputEvent == null) return;
                     ScrollCards(Math.Sign(context.inputEvent.mouseWheelDelta) * cardStep);
                     context.StopPropagation();

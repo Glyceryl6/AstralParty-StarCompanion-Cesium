@@ -25,7 +25,7 @@ namespace StarCompanion.Features.Companion {
                         float rowWidth = scaledComboWidth + 9f + scaledSortWidth;
                         float left = Math.Max(12f, (width - rowWidth) * 0.5f);
                         combo.SetScale(factor, factor);
-                        combo.SetXY(left, 45f + (43f - combo.height * factor) * 0.5f);
+                        combo.SetXY(left, 4f + (43f - combo.height * factor) * 0.5f);
                         combo.items = new[] {
                             1070001.GetLocal(UIStringType.GUI),
                             1070002.GetLocal(UIStringType.GUI),
@@ -42,7 +42,7 @@ namespace StarCompanion.Features.Companion {
 
                         order.SetScale(factor, factor);
                         order.SetXY(left + scaledComboWidth + 9f,
-                            45f + (43f - order.height * factor) * 0.5f);
+                            4f + (43f - order.height * factor) * 0.5f);
                         Controller? control = order is UIHero_Btn_Sort native ? native.sort :
                             (order.Controllers.Count > 1 ? order.GetControllerAt(1) : null);
                         if (control != null) control.selectedIndex = _heroSortAscending ? 0 : 1;
@@ -61,11 +61,11 @@ namespace StarCompanion.Features.Companion {
             for (int i = 0; i < names.Length; i++) {
                 int mode = i;
                 var button = AddButton(parent, (_heroSortMode == i ? "✓ " : "") + names[i],
-                    10f + i * (buttonWidth + 4f), 46f, buttonWidth, 39f, 16);
+                    10f + i * (buttonWidth + 4f), 5f, buttonWidth, 39f, 16);
                 button.onClick.Add(() => ChangeHeroSort(mode));
             }
             var direction = AddButton(parent, _heroSortAscending ? "升序 ↑" : "降序 ↓",
-                width - 119f, 46f, 109f, 39f, 16);
+                width - 119f, 5f, 109f, 39f, 16);
             direction.onClick.Add(() => ChangeHeroSort(_heroSortMode, true));
         }
     }

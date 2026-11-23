@@ -4,25 +4,18 @@ using System.Collections.Generic;
 using FairyGUI;
 using GameLogic;
 using UI;
-using Tools;
 using UnityEngine;
 
 namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
-        // 与原版角色面板一致：四列角色、纵向滚动、默认/友情/PVE 三种排序。
+        // 和原版角色面板一致：四列，默认降序，原生 GList 自带 GScrollBar。
         private int _heroSortMode;
         private bool _heroGridRefreshPending;
         private bool _heroSortAscending;
-        private GComponent? _heroGridContent;
-        private GComponent? _heroGridViewport;
-        private GComponent? _heroGridTrack;
-        private GGraph? _heroGridThumb;
+        private GList? _heroGridList;
+        private GComponent? _heroGridFallbackContent;
         private float _heroGridScroll;
         private float _heroGridMaxScroll;
-        private float _heroGridTrackTravel;
-        private bool _heroGridThumbDragging;
-        private float _heroGridDragStartY;
-        private float _heroGridDragStartScroll;
         private sealed class HeroPortraitSlot {
             internal TextureLoader Loader = null!;
             internal string Resource = "";
@@ -52,76 +45,77 @@ namespace StarCompanion.Features.Companion {
             CloseSubMenu();
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             GComponent page = _home.UIObject;
-            float width = Math.Min(700f, Math.Max(370f, page.width - 16f));
-            float height = Math.Min(595f, Math.Max(355f, GetMenuViewport(page).height - 16f));
+            float width = Math.Min(746f, Math.Max(395f, page.width - 18f));
+            float height = Math.Min(605f, Math.Max(390f, GetMenuViewport(page).height - 12f));
             var panel = MakePopup(monsters ? "选择怪物" : "选择角色", width, height);
-            if (!monsters) AddOriginalHeroSortControls(panel, width);
-
-            float viewportWidth = width - 50f;
-            float viewportHeight = height - (monsters ? 88f : 118f);
-            const float gap = 5f;
-            float cardWidth = (viewportWidth - gap * 3f) / 4f;
-            const float rowHeight = 200f;
+            GComponent body = PopupBody(panel);
+            if (!monsters) AddOriginalHeroSortControls(body, body.width);
+            float top = monsters ? 6f : 54f;
+            float listWidth = body.width - 8f;
+            float listHeight = Math.Max(80f, body.height - top - 6f);
+            const float gap = 7f;
+            const float rowHeight = 204f;
+            // 留出原版 GScrollBar 的宽度：它归属于 GList，不另外占一个自绘格。
+            float cardWidth = (listWidth - 25f - 3f * gap) / 4f;
             int rows = (choices.Count + 3) / 4;
-            float contentHeight = Math.Max(viewportHeight, rows * rowHeight);
-            var viewport = new GComponent { name = "StarCompanion_HeroGrid", opaque = true };
-            viewport.SetXY(9f, monsters ? 54f : 87f);
-            viewport.SetSize(viewportWidth, viewportHeight);
-            viewport.rootContainer.clipRect = new Rect(0, 0, viewportWidth, viewportHeight);
-            panel.AddChild(viewport);
-            var content = new GComponent { name = "StarCompanion_HeroGridContent" };
-            content.SetSize(viewportWidth, contentHeight);
-            viewport.AddChild(content);
-            _cardCheckmarks.Clear();
+            _heroGridMaxScroll = Math.Max(0f, rows * rowHeight - listHeight);
             _heroGridPortraits.Clear();
+            _cardCheckmarks.Clear();
+
+            GList? list = CreateNativeChoiceList(false);
+            _heroGridList = list;
+            GComponent? manualContent = null;
+            if (list != null) {
+                list.name = "StarCompanion_HeroNativeList";
+                list.columnCount = 4;
+                list.columnGap = (int)gap;
+                list.lineGap = (int)gap;
+                list.SetXY(4f, top);
+                list.SetSize(listWidth, listHeight);
+                body.AddChild(list);
+            } else {
+                // 没有原版资源时仍能选角色，但绝不伪装成 GScrollBar。
+                var viewport = new GComponent { name = "StarCompanion_HeroFallbackView", opaque = true };
+                viewport.SetXY(4f, top);
+                viewport.SetSize(listWidth, listHeight);
+                viewport.rootContainer.clipRect = new Rect(0f, 0f, listWidth, listHeight);
+                body.AddChild(viewport);
+                manualContent = new GComponent { name = "StarCompanion_HeroFallbackItems" };
+                manualContent.SetSize(listWidth, Math.Max(listHeight, rows * rowHeight));
+                viewport.AddChild(manualContent);
+                viewport.displayObject.onMouseWheel.Add(context => {
+                    if (context.inputEvent == null) return;
+                    UpdateHeroGridScroll(_heroGridScroll +
+                        Math.Sign(context.inputEvent.mouseWheelDelta) * rowHeight);
+                    context.StopPropagation();
+                });
+            }
+            _heroGridFallbackContent = manualContent;
             for (int i = 0; i < choices.Count; i++) {
                 MenuChoice choice = choices[i];
-                float left = i % 4 * (cardWidth + gap);
-                float top = i / 4 * rowHeight;
                 TextureLoader? portrait;
                 GComponent card = BuildChoiceCard(choice,
-                    monsters ? "monster" : "hero", cardWidth, rowHeight - 7f, out portrait);
-                card.SetXY(left, top);
-                if (portrait != null) {
-                    // 仅给可视范围内的行加载纹理，其余卡片按需释放纹理。
+                    monsters ? "monster" : "hero", cardWidth, rowHeight - gap, out portrait);
+                if (list != null) list.AddChild(card);
+                else {
+                    card.SetXY((i % 4) * (cardWidth + gap), (i / 4) * rowHeight);
+                    manualContent!.AddChild(card);
+                }
+                if (portrait != null && !string.IsNullOrEmpty(choice.Portrait)) {
                     _heroGridPortraits.Add(new HeroPortraitSlot {
                         Loader = portrait, Resource = choice.Portrait!, Row = i / 4
                     });
                 }
-                content.AddChild(card);
             }
-            var scrollbar = new GComponent { name = "StarCompanion_VerticalScrollbar", opaque = true };
-            scrollbar.SetXY(width - 30f, monsters ? 54f : 87f);
-            scrollbar.SetSize(19f, viewportHeight);
-            var trackBg = new GGraph { touchable = false };
-            trackBg.DrawRect(19f, viewportHeight, 0, Color.clear, new Color(0.10f, 0.16f, 0.22f));
-            scrollbar.AddChild(trackBg);
-            var thumb = new GGraph { touchable = false };
-            float thumbHeight = Math.Max(35f, Math.Min(viewportHeight,
-                viewportHeight * viewportHeight / Math.Max(viewportHeight, contentHeight)));
-            thumb.DrawRect(15f, thumbHeight, 0, Color.clear,
-                new Color(0.50f, 0.65f, 0.80f));
-            thumb.SetXY(2f, 0f);
-            scrollbar.AddChild(thumb);
-            panel.AddChild(scrollbar);
-            _heroGridContent = content;
-            _heroGridViewport = viewport;
-            _heroGridTrack = scrollbar;
-            _heroGridThumb = thumb;
-            _heroGridMaxScroll = Math.Max(0f, contentHeight - viewportHeight);
-            _heroGridTrackTravel = Math.Max(0f, viewportHeight - thumbHeight);
+            if (list?.scrollPane != null) {
+                list.EnsureBoundsCorrect();
+                list.scrollPane.scrollStep = rowHeight;
+                list.scrollPane.onScroll.Add(() => {
+                    _heroGridScroll = list.scrollPane.posY;
+                    UpdateHeroGridPortraits();
+                });
+            }
             UpdateHeroGridScroll(_heroGridScroll);
-            viewport.displayObject.onMouseWheel.Add(context => {
-                if (context.inputEvent != null) {
-                    // 与原生 ScrollPane.SetPosY 相同，正滚轮向列表下方滚动。
-                    UpdateHeroGridScroll(_heroGridScroll +
-                        Math.Sign(context.inputEvent.mouseWheelDelta) * rowHeight);
-                    context.StopPropagation();
-                }
-            });
-            scrollbar.onTouchBegin.Add(OnHeroScrollbarBegin);
-            scrollbar.onTouchMove.Add(OnHeroScrollbarMove);
-            scrollbar.onTouchEnd.Add(context => _heroGridThumbDragging = false);
             OpenSubMenu(anchor, panel, monsters ? "monster" : "hero");
         }
 
@@ -134,8 +128,6 @@ namespace StarCompanion.Features.Companion {
                 _config?.Set("companion.heroSortAscending", _heroSortAscending);
                 _config?.SaveIfDirty();
             } catch (Exception) { /* 当前排序在本次菜单中仍有效。 */ }
-            // 原版下拉框的 onChanged 回调里不能立即销毁当前下拉框，
-            // 留到下一次更新再刷新，避免弹窗仍在处理鼠标事件时被 Dispose。
             _heroGridRefreshPending = true;
         }
 
@@ -149,16 +141,21 @@ namespace StarCompanion.Features.Companion {
 
         private void UpdateHeroGridScroll(float offset) {
             _heroGridScroll = Math.Max(0f, Math.Min(_heroGridMaxScroll, offset));
-            if (_heroGridContent != null && !_heroGridContent.isDisposed)
-                _heroGridContent.SetXY(0f, -_heroGridScroll);
-            if (_heroGridThumb != null && !_heroGridThumb.isDisposed)
-                _heroGridThumb.SetXY(2f, _heroGridMaxScroll <= 0f ? 0f :
-                    _heroGridScroll / _heroGridMaxScroll * _heroGridTrackTravel);
-            if (_heroGridViewport == null) return;
-            const float rowHeight = 200f;
+            if (_heroGridList != null && !_heroGridList.isDisposed &&
+                _heroGridList.scrollPane != null) {
+                if (Math.Abs(_heroGridList.scrollPane.posY - _heroGridScroll) > 0.5f)
+                    _heroGridList.scrollPane.SetPosY(_heroGridScroll, false);
+            } else if (_heroGridFallbackContent != null && !_heroGridFallbackContent.isDisposed)
+                _heroGridFallbackContent.SetXY(0f, -_heroGridScroll);
+            UpdateHeroGridPortraits();
+        }
+
+        private void UpdateHeroGridPortraits() {
+            float height = _heroGridList != null && !_heroGridList.isDisposed ?
+                _heroGridList.height : Math.Max(80f, GetHeroGridFallbackHeight());
+            const float rowHeight = 204f;
             int first = Math.Max(0, (int)Math.Floor(_heroGridScroll / rowHeight) - 1);
-            int last = (int)Math.Ceiling((_heroGridScroll + _heroGridViewport.height) /
-                rowHeight) + 1;
+            int last = (int)Math.Ceiling((_heroGridScroll + height) / rowHeight) + 1;
             foreach (HeroPortraitSlot slot in _heroGridPortraits) {
                 if (slot.Loader.isDisposed) continue;
                 string desired = slot.Row >= first && slot.Row <= last ? slot.Resource : "";
@@ -166,31 +163,13 @@ namespace StarCompanion.Features.Companion {
             }
         }
 
-        private void OnHeroScrollbarBegin(EventContext context) {
-            if (_heroGridTrack == null || context.inputEvent == null ||
-                context.inputEvent.button != 0) return;
-            _heroGridThumbDragging = true;
-            _heroGridDragStartY = _heroGridTrack.GlobalToLocal(context.inputEvent.position).y;
-            _heroGridDragStartScroll = _heroGridScroll;
-            context.CaptureTouch();
-        }
-
-        private void OnHeroScrollbarMove(EventContext context) {
-            if (!_heroGridThumbDragging || _heroGridTrack == null ||
-                context.inputEvent == null || _heroGridTrackTravel <= 0f) return;
-            float delta = _heroGridTrack.GlobalToLocal(context.inputEvent.position).y -
-                _heroGridDragStartY;
-            UpdateHeroGridScroll(_heroGridDragStartScroll +
-                delta / _heroGridTrackTravel * _heroGridMaxScroll);
-        }
+        private float GetHeroGridFallbackHeight() =>
+            _heroGridFallbackContent?.parent?.height ?? 250f;
 
         private void ResetHeroGridReferences() {
-            _heroGridViewport = null;
-            _heroGridContent = null;
-            _heroGridTrack = null;
-            _heroGridThumb = null;
+            _heroGridList = null;
+            _heroGridFallbackContent = null;
             _heroGridPortraits.Clear();
-            _heroGridThumbDragging = false;
         }
     }
 }
