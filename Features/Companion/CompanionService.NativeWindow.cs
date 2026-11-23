@@ -7,18 +7,17 @@ using UnityEngine;
 namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
         private bool _pendingNativeMenuOpen;
+        private const float PopupHeaderHeight = 56f;
+        private const float PopupSideInset = 18f;
+        private const float PopupBottomInset = 16f;
 
-        /// <summary>
-        /// 原版 MessageBoxWindow 包含适配整个屏幕的遮罩和业务内容，不能作为小菜单的背景。
-        /// 此处直接复用游戏各窗口真正使用的 Com_PopUpWindow_Bottom 窗框。
-        /// 窗框、按钮、角色列表均是 popup 的子对象，且只使用 popup 的局部坐标。
-        /// </summary>
+        // 原版背景仅保留一份；所有菜单内容必须添加到其内部的 PopupBody，
+        // 不能像旧版一样按“包含标题栏的整窗坐标”布局在原版背景上方。
         private GComponent CreateOriginalPopupShell(string title, float width, float height) {
             var popup = new GComponent {
                 name = "StarCompanion_Popup", opaque = true, touchable = true
             };
             popup.SetSize(width, height);
-
             UICom_PopUpWindow_Bottom? frame = null;
             if (_nativeUiReady && UIPackage.GetByName("Common") != null) {
                 try {
@@ -32,19 +31,14 @@ namespace StarCompanion.Features.Companion {
                     frame.btn_Sure.visible = false;
                     frame.btn_Sure_Only.visible = false;
                     frame.btn_Cancel.visible = false;
-                    frame.title = title;
-                    frame.titleFontSize = 17;
+                    // 原生 GLabel 标题的锚点通常按设计稿整屏定位，
+                    // 这里交给下方同坐标系的居中标题，避免字体大小和位置不同步。
+                    frame.title = "";
                     GTextField? text = frame.GetTextField();
-                    if (text != null) {
-                        text.SetXY(10f, 6f);
-                        text.SetSize(Math.Max(50f, width - 72f), 32f);
-                        text.align = AlignType.Center;
-                        text.singleLine = true;
-                    }
+                    if (text != null) text.visible = false;
                     frame.closeButton.SetScale(1f, 1f);
-                    frame.closeButton.SetXY(width - frame.closeButton.width - 10f, 5f);
+                    frame.closeButton.SetXY(width - frame.closeButton.width - 7f, 4f);
                     frame.closeButton.visible = true;
-                    // 单一关闭入口，不再额外叠加 Window/contentPane 及外部空白窗。
                     frame.closeButton.onClick.Add(() => {
                         if (ReferenceEquals(_menu, popup)) CloseMenu();
                         else if (ReferenceEquals(_submenu, popup)) CloseSubMenu();
@@ -57,26 +51,42 @@ namespace StarCompanion.Features.Companion {
                 }
             }
             if (frame == null) {
-                // 只有原版包不可用时才退回简单背景，不绘制第二套遮挡原版窗框的背景。
                 var underlay = new GGraph {
                     name = "StarCompanion_FallbackFrame", touchable = false
                 };
                 underlay.DrawRect(width, height, 1,
-                    new Color(0.43f, 0.58f, 0.73f),
+                    new Color(0.35f, 0.48f, 0.65f),
                     new Color(0.10f, 0.17f, 0.26f, 0.97f));
                 popup.AddChild(underlay);
             }
+            // 标题与背景同宽；居中标题不依赖原版窗口中写死的标题字体尺寸。
+            GTextField titleText = MakeLabel(title, 45f, 9f,
+                Math.Max(30f, width - 98f), 33f, 21);
+            titleText.name = "StarCompanion_WindowTitle";
+            titleText.align = AlignType.Center;
+            titleText.verticalAlign = VertAlignType.Middle;
+            titleText.singleLine = true;
+            titleText.touchable = false;
+            popup.AddChild(titleText);
+            // 实际内容容器：真正的窗口内边距和剪裁边界，所有交互组件在此坐标系排列。
+            var body = new GComponent {
+                name = "StarCompanion_PopupBody", touchable = true, opaque = false
+            };
+            body.SetXY(PopupSideInset, PopupHeaderHeight);
+            body.SetSize(Math.Max(1f, width - PopupSideInset * 2f),
+                Math.Max(1f, height - PopupHeaderHeight - PopupBottomInset));
+            body.rootContainer.clipRect = new Rect(0f, 0f, body.width, body.height);
+            popup.AddChild(body);
             return popup;
         }
 
+        private static GComponent PopupBody(GComponent panel) =>
+            panel.GetChild("StarCompanion_PopupBody") as GComponent ?? panel;
+
         private static void RefreshNativePopupTitle(GComponent panel, string title) {
             if (panel.isDisposed) return;
-            if (panel.GetChild("StarCompanion_NativeFrame") is UICom_PopUpWindow_Bottom frame) {
-                frame.title = title;
-                frame.titleFontSize = 17;
-            }
-            if (panel.GetChild("StarCompanion_FallbackTitle") is GTextField fallback)
-                fallback.text = title;
+            if (panel.GetChild("StarCompanion_WindowTitle") is GTextField text)
+                text.text = title;
         }
     }
 }

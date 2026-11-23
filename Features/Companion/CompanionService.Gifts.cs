@@ -229,8 +229,9 @@ namespace StarCompanion.Features.Companion {
                         RequestAnimation("Eat", 1.8f);
                         _giftSelectedCount = 1;
                         if (_submenuKind == "gift" && _menu != null &&
-                            !_menu.isDisposed && _menu.numChildren > 5)
-                            ShowGiftMenu(_menu.GetChildAt(5), true);
+                            !_menu.isDisposed && _giftMenuAnchor != null &&
+                            !_giftMenuAnchor.isDisposed)
+                            ShowGiftMenu(_giftMenuAnchor, true);
                     }
                     Tip("已向角色赠送 " + count + " 个礼物。");
                 });

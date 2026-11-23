@@ -56,17 +56,19 @@ namespace StarCompanion.Features.Companion {
         private void ShowAppearanceMenu(GObject anchor) {
             if (_submenuKind == "appearance" && _submenu?.parent != null) return;
             CloseSubMenu();
-            var panel = MakePopup("大小与朝向", 294f, 213f);
-            var scaleText = MakeLabel("大小：" + _scalePercent + "%", 18f, 47f, 250f, 36f, 18);
-            panel.AddChild(scaleText);
-            var minus = AddButton(panel, "－10%", 12f, 84f, 82f, 39f, 16);
-            var restore = AddButton(panel, "原比例", 100f, 84f, 94f, 39f, 16);
-            var plus = AddButton(panel, "＋10%", 200f, 84f, 82f, 39f, 16);
+            var panel = MakePopup("大小与朝向", 320f, 275f);
+            GComponent body = PopupBody(panel);
+            var scaleText = MakeLabel("大小：" + _scalePercent + "%",
+                8f, 7f, body.width - 16f, 35f, 18);
+            body.AddChild(scaleText);
+            var minus = AddButton(body, "－10%", 5f, 53f, 82f, 40f, 16);
+            var restore = AddButton(body, "原比例", 96f, 53f, 89f, 40f, 16);
+            var plus = AddButton(body, "＋10%", 194f, 53f, 82f, 40f, 16);
             minus.onClick.Add(() => { SetPetScale(_scalePercent - 10); scaleText.text = "大小：" + _scalePercent + "%"; });
             restore.onClick.Add(() => { SetPetScale(100); scaleText.text = "大小：" + _scalePercent + "%"; });
             plus.onClick.Add(() => { SetPetScale(_scalePercent + 10); scaleText.text = "大小：" + _scalePercent + "%"; });
-            var face = AddButton(panel, _faceLeft ? "朝向：左  ↔" : "朝向：右  ↔",
-                12f, 142f, 270f, 43f, 17);
+            var face = AddButton(body, _faceLeft ? "朝向：左  ↔" : "朝向：右  ↔",
+                5f, 116f, body.width - 10f, 45f, 17);
             face.onClick.Add(() => {
                 SetPetFacing(!_faceLeft);
                 SetMenuButtonText(face, _faceLeft ? "朝向：左  ↔" : "朝向：右  ↔");

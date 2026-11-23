@@ -25,7 +25,9 @@ namespace StarCompanion.Features.Companion {
         /// <summary>扩大文字及图片时，同时限制菜单的可见尺寸，避免超出主界面。</summary>
         private void ScalePopupToPage(GComponent page, GComponent popup) {
             Rect usable = GetMenuViewport(page);
-            float scale = Math.Min(PresentationScale(),
+            // 原版 UI 已经由 FairyGUI 的全局内容缩放器匹配分辨率。
+            // 弹窗不再额外放大 1.22 倍，以免字体、原版资源及裁剪边界各用一套比例。
+            float scale = Math.Min(1f,
                 Math.Min((usable.width - 12f) / Math.Max(1f, popup.width),
                     (usable.height - 12f) / Math.Max(1f, popup.height)));
             popup.SetScale(Math.Max(0.25f, scale), Math.Max(0.25f, scale));
