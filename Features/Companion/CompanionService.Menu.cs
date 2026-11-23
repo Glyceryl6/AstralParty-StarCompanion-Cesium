@@ -248,33 +248,77 @@ namespace StarCompanion.Features.Companion {
             ShowCardMenu(anchor, "选择皮肤", "skin", choices);
         }
 
+        private GComponent? _actionContent;
+        private GComponent? _actionViewport;
+        private float _actionScroll;
+        private float _actionMaxScroll;
+        private bool _actionScrollDragging;
+        private Vector2 _actionScrollStartPoint;
+        private float _actionScrollStartOffset;
+
+        private void ScrollActions(float amount) {
+            if (_actionContent == null || _actionContent.isDisposed) return;
+            _actionScroll = Math.Max(0f, Math.Min(_actionMaxScroll, _actionScroll + amount));
+            _actionContent.SetXY(0f, -_actionScroll);
+        }
+
         private void ShowActionMenu(GObject anchor) {
             if (_submenuKind == "action" && _submenu?.parent != null) return;
-            // 可点击任意次数；动作执行不销毁列表，保持与 Windows 子菜单一致的交互。
             CloseSubMenu();
-            var actions = new (string Name, string Clip, float Seconds)[] {
-                ("待机 / 防御准备", "Idle", 0f), ("入场", "Show", 1.8f),
-                ("走路", "Walk", 2f), ("向后走", "Walk-Back", 2f),
-                ("受伤", "Hit", 1.3f), ("失落", "Cry", 1.8f),
-                ("使用技能", "Talent", 2.1f), ("攻击", "Attack", 1.6f),
-                ("闪避", "Dodge", 1.2f), ("死亡", "Die", 2.7f),
-                ("住院", "Hospitalized", 2.3f), ("睡眠", "Sleep", 2.4f),
-                ("欢呼", "Cheer", 1.6f), ("进食", "Eat", 1.8f),
-                ("触电", "Electricshock", 1.7f), ("呕吐", "Vomit", 1.6f)
-            };
+            // 每个角色/怪物按其已加载的 Animator 参数、动画片段和人物战斗轨道列出动作。
+            // 没有 Sleep 等资源的对象不会看到对应按钮。
+            List<CompanionAction> actions = AvailableActions();
             const int columns = 3;
             const float itemWidth = 147f;
-            const float itemHeight = 43f;
-            float width = columns * itemWidth + 22f;
-            int rows = (actions.Length + columns - 1) / columns;
-            float height = 55f + rows * itemHeight + 49f;
-            var panel = MakePopup("播放动作（选择后菜单保持打开）", width, height);
-            for (int i = 0; i < actions.Length; i++) {
-                var action = actions[i];
-                var button = AddButton(panel, action.Name, 10f + i % columns * itemWidth,
-                    51f + i / columns * itemHeight, itemWidth - 5f, itemHeight - 4f, 15);
-                button.onClick.Add(() => RequestAnimation(action.Clip, action.Seconds));
+            const float itemHeight = 44f;
+            float width = columns * itemWidth + 35f;
+            int rows = (actions.Count + columns - 1) / columns;
+            float viewportHeight = Math.Max(itemHeight, Math.Min(6, Math.Max(1, rows)) * itemHeight);
+            float height = 56f + viewportHeight + 55f;
+            var panel = MakePopup("可用动作（" + actions.Count + "）", width, height);
+            var viewport = new GComponent { name = "StarCompanion_ActionList", opaque = true };
+            viewport.SetSize(width - 42f, viewportHeight);
+            viewport.SetXY(9f, 51f);
+            viewport.rootContainer.clipRect = new Rect(0f, 0f, viewport.width, viewport.height);
+            panel.AddChild(viewport);
+            var content = new GComponent { name = "StarCompanion_ActionItems" };
+            content.SetSize(viewport.width, Math.Max(viewportHeight, rows * itemHeight));
+            viewport.AddChild(content);
+            for (int i = 0; i < actions.Count; i++) {
+                CompanionAction action = actions[i];
+                var button = AddButton(content, action.Name, (i % columns) * itemWidth,
+                    (i / columns) * itemHeight, itemWidth - 5f, itemHeight - 4f, 15);
+                button.tooltips = action.Clip;
+                button.onClick.Add(() => RequestAnimation(action.Clip, action.Duration));
             }
+            if (actions.Count == 0) {
+                var pending = MakeLabel("动画资源加载中，稍后重新打开此列表", 12f, 6f,
+                    viewport.width - 24f, 32f, 16);
+                content.AddChild(pending);
+            }
+            _actionContent = content;
+            _actionViewport = viewport;
+            _actionScroll = 0f;
+            _actionMaxScroll = Math.Max(0f, rows * itemHeight - viewportHeight);
+            viewport.onMouseWheel.Add(context => {
+                if (context.inputEvent == null) return;
+                ScrollActions(Math.Sign(context.inputEvent.mouseWheelDelta) * itemHeight);
+                context.StopPropagation();
+            });
+            viewport.onTouchBegin.Add(context => {
+                if (context.inputEvent == null || context.inputEvent.button != 0) return;
+                _actionScrollDragging = true;
+                _actionScrollStartPoint = viewport.GlobalToLocal(context.inputEvent.position);
+                _actionScrollStartOffset = _actionScroll;
+                context.CaptureTouch();
+            });
+            viewport.onTouchMove.Add(context => {
+                if (!_actionScrollDragging || context.inputEvent == null) return;
+                float dy = viewport.GlobalToLocal(context.inputEvent.position).y -
+                    _actionScrollStartPoint.y;
+                ScrollActions(_actionScrollStartOffset - dy - _actionScroll);
+            });
+            viewport.onTouchEnd.Add(() => _actionScrollDragging = false);
             var close = AddButton(panel, "关闭动作列表", 10f, height - 48f, width - 20f, 37f, 16);
             close.onClick.Add(CloseSubMenu);
             OpenSubMenu(anchor, panel, "action");
@@ -438,6 +482,10 @@ namespace StarCompanion.Features.Companion {
             _submenuKind = "";
             _cardContent = null;
             _cardViewport = null;
+            _actionContent = null;
+            _actionViewport = null;
+            _actionScroll = 0f;
+            _actionScrollDragging = false;
             _cardScrollKind = "";
             _cardScrollPressed = false;
             _cardScrollDragging = false;
