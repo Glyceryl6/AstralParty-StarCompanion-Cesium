@@ -22,8 +22,8 @@ namespace StarCompanion.Features.Companion {
                             (width - 28f) / (combo.width + order.width + 12f)));
                         float scaledComboWidth = combo.width * factor;
                         float scaledSortWidth = order.width * factor;
-                        float rowWidth = scaledComboWidth + 9f + scaledSortWidth;
-                        float left = Math.Max(12f, (width - rowWidth) * 0.5f);
+                        // 与角色面板一样放在正文左侧，不再水平居中。
+                        float left = 11f;
                         combo.SetScale(factor, factor);
                         combo.SetXY(left, 4f + (43f - combo.height * factor) * 0.5f);
                         combo.items = new[] {

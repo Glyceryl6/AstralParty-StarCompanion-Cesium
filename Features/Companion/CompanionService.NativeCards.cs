@@ -50,9 +50,19 @@ namespace StarCompanion.Features.Companion {
                 height - nameHeight - inset + 1f,
                 width - 2f * inset - 6f, nameHeight - 2f, 15);
             name.name = "StarCompanion_ChoiceName";
+            name.autoSize = AutoSizeType.None;
             name.align = AlignType.Center;
             name.verticalAlign = VertAlignType.Middle;
             name.singleLine = false;
+            // 框内底栏独立于贴图居中；描边保证游戏原版浅色/深色主题都能看清。
+            name.textFormat = new TextFormat {
+                font = UIConfig.defaultFont, size = 17, bold = true,
+                color = new Color(1f, 1f, 1f, 1f), align = AlignType.Center
+            };
+            name.align = AlignType.Center;
+            name.verticalAlign = VertAlignType.Middle;
+            name.stroke = 1f;
+            name.strokeColor = new Color(0.10f, 0.14f, 0.23f, 1f);
             name.touchable = false;
             card.AddChild(name);
 
