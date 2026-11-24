@@ -61,8 +61,14 @@ namespace StarCompanion.Features.Companion {
 
         private void RequestAnimation(string clip, float seconds, bool automaticEntrance = false) {
             if (_skin == null) return;
+            // 不同动画资源可能将死亡命名为 Die、Dead 或 Death，统一按游戏
+            // CharacterAnimator.Die 的状态驱动，避免选中别名却播放其它动作。
+            if (clip == "Dead" || clip == "Death") clip = "Die";
             _automaticEntranceAction = automaticEntrance && clip == "Show";
             if (!automaticEntrance) ForgetLinkageSpeakerOnManualAction();
+            // 死亡没有独立语音项：避免误放通用动画状态音效。
+            if (clip == "Die" || clip == "Dead") ArmUnmatchedAnimationSfxMute(seconds);
+            else ClearUnmatchedAnimationSfxMute();
             ArmAnimationSfxMute(seconds);
             // 切动作时中止上一个角色台词；只有动作真正启动才匹配并播放语音。
             StopOwnVoice();
@@ -83,6 +89,8 @@ namespace StarCompanion.Features.Companion {
 
         private void UpdateAnimation(float now) {
             UpdateWalkPreview(now);
+            if (_muteUnmatchedSfxUntil > 0f && now >= _muteUnmatchedSfxUntil)
+                ClearUnmatchedAnimationSfxMute();
             if ((_hero == null && _monster == null) || _skin == null ||
                 _animation == null || _animation.isDisposed) {
                 if (_hero == null && _monster == null && _host != null) PopulateInitialHero();
@@ -111,6 +119,8 @@ namespace StarCompanion.Features.Companion {
             }
             // 资源可能在请求后异步加载；触发真实动作前重新延长静音窗口。
             ArmAnimationSfxMute(_requestedActionDuration);
+            if (_desiredClip == "Die" || _desiredClip == "Dead")
+                ArmUnmatchedAnimationSfxMute(_requestedActionDuration);
             if (!TryPlayControllerAction(_desiredClip)) {
                 if (_desiredClip == "Walk" && StartWalkPreview(_requestedActionDuration)) {
                     _desiredClip = "Idle";
@@ -138,6 +148,7 @@ namespace StarCompanion.Features.Companion {
             if (character?.animator == null) return;
             Animator animator = character.animator;
             StopBattleClip();
+            ClearUnmatchedAnimationSfxMute();
             if (!string.IsNullOrEmpty(_activeBool)) {
                 SetBoolIfPresent(animator, _activeBool, false);
                 _activeBool = "";
@@ -275,6 +286,16 @@ namespace StarCompanion.Features.Companion {
             }
             StopBattleClip();
             _directState = false;
+            // 地图/对局角色的 CharacterAnimator.Die 使用 Die Bool，
+            // 它是角色真正的死亡形态；优先于 Timeline 尾部的通用片段。
+            if (clip == "Die" || clip == "Dead") {
+                if (SetBoolIfPresent(animator, "Die", true)) {
+                    _activeBool = "Die";
+                    _runningClip = "Die";
+                    return true;
+                }
+                if (TryPlayBattleTail("Die")) return true;
+            }
             // 战斗动画是 Timeline，而不是地图 Animator 参数；优先播放人物轨道的
             // 后半段实际动作，不让 CutIn、特效、摄影机轨道遮住主界面。
             if (TryPlayBattleTail(clip)) return true;

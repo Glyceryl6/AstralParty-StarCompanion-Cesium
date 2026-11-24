@@ -73,25 +73,46 @@ namespace StarCompanion.Features.Companion {
         }
 
         private static AnimationClip? ExtractLastActorClip(TimelineAsset timeline, string action) {
-            AnimationClip? chosen = null;
-            double chosenScore = double.MinValue;
+            // 原版 BattleActor.PlayDead 使用死亡 Timeline，但最后一条 AnimationTrack
+            // 不一定是死亡动作：也可能是待机、收尾或者镜头切场的辅助状态。
+            // 优先选择具有目标动作语义、持续时间合理的人物动画片段。
+            AnimationClip? selected = null;
+            double selectedScore = double.MinValue;
             foreach (TrackAsset track in timeline.GetOutputTracks()) {
                 if (!(track is AnimationTrack)) continue;
+                string trackName = track.name ?? "";
+                if (ContainsAny(trackName, "Camera", "Effect", "Background", "CutIn"))
+                    continue;
                 foreach (TimelineClip part in track.GetClips()) {
                     if (!(part.asset is AnimationPlayableAsset playable) || playable.clip == null)
                         continue;
                     AnimationClip candidate = playable.clip;
                     string name = candidate.name ?? "";
-                    double score = part.start;
-                    if (name.IndexOf(action, StringComparison.OrdinalIgnoreCase) >= 0) score += 10.0;
-                    if (name.IndexOf("Idle", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        name.IndexOf("Intro", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        name.IndexOf("CutIn", StringComparison.OrdinalIgnoreCase) >= 0)
-                        score -= 30.0;
-                    if (score > chosenScore) { chosenScore = score; chosen = candidate; }
+                    if (ContainsAny(name, "Idle", "Stand", "Intro", "CutIn", "Preview", "Camera"))
+                        continue;
+                    bool matched = action == "Die" ?
+                        ContainsAny(name, "Die", "Dead", "Death") ||
+                        ContainsAny(trackName, "Die", "Dead", "Death") :
+                        name.IndexOf(action, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        trackName.IndexOf(action, StringComparison.OrdinalIgnoreCase) >= 0;
+                    double score = (matched ? 100.0 : 0.0) +
+                        Math.Min(10.0, part.duration) * 4.0 +
+                        Math.Min(3.0, part.start) * 0.4;
+                    if (ContainsAny(trackName, "Character", "Actor", "Role", "Monster"))
+                        score += 15.0;
+                    if (score > selectedScore) {
+                        selectedScore = score;
+                        selected = candidate;
+                    }
                 }
             }
-            return chosen;
+            return selected;
+        }
+
+        private static bool ContainsAny(string text, params string[] parts) {
+            foreach (string part in parts)
+                if (text.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
         }
 
         private bool PlayCharacterClip(AnimationClip clip, string name) {

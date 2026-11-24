@@ -21,7 +21,7 @@ namespace StarCompanion.Features.Companion {
                 case "Hit": case "Hit_01": case "Hit_02": return "受伤";
                 case "Attack": return "攻击";
                 case "Dodge": return "闪避";
-                case "Die": case "Dead": return "死亡";
+                case "Die": case "Dead": case "Death": return "死亡";
                 case "Talent": case "Talenting": return "使用技能";
                 case "Cheer": return "欢呼";
                 case "Eat": return "进食";

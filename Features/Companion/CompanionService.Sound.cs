@@ -13,6 +13,7 @@ namespace StarCompanion.Features.Companion {
         private readonly HashSet<int> _ownAnimationSfxIds = new HashSet<int>();
         private bool _soundHooked;
         private float _muteAnimationSfxUntil;
+        private float _muteUnmatchedSfxUntil;
 
         private void SyncAnimationSfxIds(Animator animator) {
             _ownAnimationSfxIds.Clear();
@@ -29,8 +30,20 @@ namespace StarCompanion.Features.Companion {
                 Realtime() + Math.Max(0.6f, seconds + 0.45f));
         }
 
+        private void ArmUnmatchedAnimationSfxMute(float seconds) {
+            _muteUnmatchedSfxUntil = Math.Max(_muteUnmatchedSfxUntil,
+                Realtime() + Math.Max(0.6f, seconds + 0.25f));
+            SyncAnimationSoundFilter();
+        }
+
+        private void ClearUnmatchedAnimationSfxMute() {
+            _muteUnmatchedSfxUntil = 0f;
+            SyncAnimationSoundFilter();
+        }
+
         private void SyncAnimationSoundFilter() {
-            bool shouldHook = !CanPlayIndividualVoice() && _previewAnimator != null &&
+            bool shouldHook = (!CanPlayIndividualVoice() || Realtime() <= _muteUnmatchedSfxUntil) &&
+                _previewAnimator != null &&
                 _ownAnimationSfxIds.Count > 0 && _home != null;
             if (shouldHook == _soundHooked) return;
             try {
@@ -46,14 +59,16 @@ namespace StarCompanion.Features.Companion {
         }
 
         private void OnBeforeCompanionSound(object? sender, SoundPlayEventArgs e) {
-            if (CanPlayIndividualVoice() || _previewAnimator == null || _home == null ||
-                Realtime() > _muteAnimationSfxUntil) return;
+            bool unmatchedAction = Realtime() <= _muteUnmatchedSfxUntil;
+            if ((CanPlayIndividualVoice() && !unmatchedAction) || _previewAnimator == null ||
+                _home == null || (!unmatchedAction && Realtime() > _muteAnimationSfxUntil)) return;
             if (_ownAnimationSfxIds.Contains(e.EventConfigId)) e.Cancel = true;
         }
 
         private void ClearAnimationSoundFilter() {
             _ownAnimationSfxIds.Clear();
             _muteAnimationSfxUntil = 0f;
+            _muteUnmatchedSfxUntil = 0f;
             if (!_soundHooked) return;
             try { AudioEvents.BeforeSoundPlay -= OnBeforeCompanionSound; }
             catch (Exception) { /* SDK 已被游戏卸载。 */ }
