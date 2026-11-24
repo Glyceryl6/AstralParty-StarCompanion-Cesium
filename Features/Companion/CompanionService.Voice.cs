@@ -94,8 +94,9 @@ namespace StarCompanion.Features.Companion {
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
             _newPetVoicePending = newPetEntrance;
-            if (!CanPlayIndividualVoice() || _skin == null || _monster != null ||
-                clip == "Idle") return;
+            // 怪物也可能在其 StandingPainting.Voice 中配置 Wwise 台词。
+            // 有明确事件时按与角色相同的规则加载，没有事件则保持安静。
+            if (!CanPlayIndividualVoice() || _skin == null || clip == "Idle") return;
             try {
                 int voiceId = _skin.Voice;
                 CharacterVoiceConfigure? config = voiceId.GetVoiceConfigure();

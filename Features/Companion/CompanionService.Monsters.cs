@@ -53,29 +53,30 @@ namespace StarCompanion.Features.Companion {
         }
 
         /// <summary>
-        /// 怪物的 CharacterMap 是地图/图鉴使用的像素头像，不适合桌宠选择卡片。
-        /// 优先查找配置里真实存在的 UT_Monster_Bust_ 资源，不盲猜文件后缀。
+        /// 地图像素头像 CharacterMap 和一般高清整身图都不是战斗 Bust。
+        /// 只选资源配置中明确的 UT_Monster_Bust_（或相同 Bust 命名）素材，
+        /// 不再把 GetBust()[0] 的任意全身大图当成战斗半身像。
+        /// 资源未配置时留空，由选择列表显示名称，不凭怪物 ID 拼接猜测路径。
         /// </summary>
         private static string MonsterBustPortrait(MonsterInfoConfigure monster,
             SkinStandingPaintingConfigureItem skin) {
             try {
                 var busts = skin.GetBust();
-                string firstBust = "";
                 if (busts != null) {
                     foreach (string resource in busts) {
-                        if (string.IsNullOrEmpty(resource)) continue;
-                        if (resource.IndexOf("UT_Monster_Bust_",
-                            StringComparison.OrdinalIgnoreCase) >= 0) return resource;
-                        if (firstBust.Length == 0) firstBust = resource;
+                        if (IsMonsterBustName(resource)) return resource;
                     }
                 }
                 string levelUp = skin.GetCharacterLevelUp();
-                if (!string.IsNullOrEmpty(levelUp) && levelUp.IndexOf(
-                    "UT_Monster_Bust_", StringComparison.OrdinalIgnoreCase) >= 0)
-                    return levelUp;
-                // GetBust() 的其它条目仍是配置中的大型立绘，而非像素 CharacterMap。
-                return firstBust;
-            } catch (Exception) { return ""; }
+                if (IsMonsterBustName(levelUp)) return levelUp;
+            } catch (Exception) { /* 单个怪物缺少战斗资源不影响其它怪物。 */ }
+            return "";
+        }
+
+        private static bool IsMonsterBustName(string? resource) {
+            if (string.IsNullOrEmpty(resource)) return false;
+            return resource.IndexOf("UT_Monster_Bust_", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                resource.IndexOf("Monster_Bust_", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private bool PopulateInitialMonster() {
