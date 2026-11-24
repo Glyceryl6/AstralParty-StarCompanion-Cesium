@@ -64,7 +64,7 @@ namespace StarCompanion.Features.Companion {
             if (!_dragPressed) return;
             _dragPressed = false;
             if (_dragMoved) SaveDraggedPosition();
-            else OnPetClick();
+            // 左键单击不是动作指令，只有拖动才改变角色位置。
             _dragMoved = false;
         }
 
