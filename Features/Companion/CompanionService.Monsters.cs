@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using GameLogic;
 using Tools;
+using StarCompanion.Domain;
 using UI;
 
 namespace StarCompanion.Features.Companion {
@@ -15,10 +16,8 @@ namespace StarCompanion.Features.Companion {
         private string CurrentSubjectName() => _monster != null ? MonsterName(_monster) :
             (_hero != null ? HeroDisplayName(_hero) : "桌宠");
 
-        private static string MonsterName(MonsterInfoConfigure monster) {
-            try { return monster.NameID.GetLocal(UIStringType.Character); }
-            catch (Exception) { return "怪物 " + monster.Id; }
-        }
+        private static string MonsterName(MonsterInfoConfigure monster) =>
+            CompanionMonsterNames.Resolve(monster);
 
         private List<MonsterInfoConfigure> AvailableMonsters() {
             var monsters = new List<MonsterInfoConfigure>();
@@ -67,16 +66,17 @@ namespace StarCompanion.Features.Companion {
                         if (IsMonsterBustName(resource)) return resource;
                     }
                 }
-                string levelUp = skin.GetCharacterLevelUp();
-                if (IsMonsterBustName(levelUp)) return levelUp;
+                // 角色升级立绘属于另一种资源，不作为怪物战斗 Bust 回退。
             } catch (Exception) { /* 单个怪物缺少战斗资源不影响其它怪物。 */ }
             return "";
         }
 
         private static bool IsMonsterBustName(string? resource) {
             if (string.IsNullOrEmpty(resource)) return false;
-            return resource.IndexOf("UT_Monster_Bust_", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                resource.IndexOf("Monster_Bust_", StringComparison.OrdinalIgnoreCase) >= 0;
+            int start = resource.LastIndexOf('/') + 1;
+            string file = resource.Substring(start);
+            return file.StartsWith("UT_Monster_Bust_", StringComparison.OrdinalIgnoreCase) ||
+                file.StartsWith("Monster_Bust_", StringComparison.OrdinalIgnoreCase);
         }
 
         private bool PopulateInitialMonster() {
