@@ -3,13 +3,14 @@ using System;
 using System.Collections.Generic;
 using FairyGUI;
 using GameLogic;
+using StarCompanion.UI;
 using UI;
 using UnityEngine;
 
 namespace StarCompanion.Features.Companion {
     /// <summary>使用 FairyGUI 的 Popup 栈实现可连续操作的右键菜单与横向图片选择。</summary>
     internal sealed partial class CompanionService {
-        private const float RootWidth = 305f;
+        private const float RootWidth = 338f;
         private const float MenuRowHeight = 49f;
         private const float CardWidth = 145f;
         private const float CardStep = 150f;
@@ -52,15 +53,6 @@ namespace StarCompanion.Features.Companion {
                 return;
             }
             ShowRootMenu();
-        }
-        private void OnPetClick() {
-            if (!IsMonster) { RequestAnimation("Cheer", 1.1f); return; }
-            // 怪物不一定有欢呼：左键也从其真实存在的片段里挑一个动作。
-            foreach (CompanionAction action in AvailableActions()) {
-                if (action.Clip == "Idle") continue;
-                RequestAnimation(action.Clip, action.Duration);
-                return;
-            }
         }
 
         private void ShowRootMenu() {
@@ -186,111 +178,19 @@ namespace StarCompanion.Features.Companion {
         }
 
         private static void SetMenuButtonText(GComponent row, string text) {
-            if (row.GetChild("StarCompanion_ButtonCaption") is GTextField caption)
-                caption.text = text;
-            // 原生按钮只负责状态和背景，文字始终由顶层 caption 管理。
-            if (row.GetChild("StarCompanion_ButtonArt") is GButton native) {
-                native.title = "";
-                native.selectedTitle = "";
-            }
+            if (row is CompanionMenuButton button) button.SetCaption(text);
+            else row.text = text;
         }
 
-        // 原版 Mail.btn_All 是一枚非常扁的长按钮，强行 SetSize(width,height)
-        // 只会把包内装饰/文字变形。根据来源组件的原始宽高比选择合适的按钮，
-        // 只使用等比缩放；比例明显不合适时采用圆角占位，绝不绘制扁平的长条。
-        private static GButton? CreateFittedNativeButton(float width, float height,
-            out float artWidth, out float artHeight) {
-            artWidth = artHeight = 0f;
-            if (!_nativeUiReady) return null;
-            GButton? best = null;
-            float bestScore = float.MaxValue;
-            string?[] urls = { _nativePopupButtonUrl, UIHero_Button_UpgradeOperate.URL,
-                _nativeActionButtonUrl };
-            foreach (string? url in urls) {
-                if (string.IsNullOrEmpty(url)) continue;
-                GButton? candidate = null;
-                try { candidate = UIPackage.CreateObjectFromURL(url) as GButton; }
-                catch (Exception) { /* 缺失资源继续检查其它原生按钮。 */ }
-                if (candidate == null) continue;
-                if (candidate.width < 2f || candidate.height < 2f) {
-                    candidate.Dispose();
-                    continue;
-                }
-                float fit = Math.Min(width / candidate.width, height / candidate.height);
-                float drawnWidth = candidate.width * fit;
-                float drawnHeight = candidate.height * fit;
-                // 要求视觉高度达到按钮区域的 78%，避免 Mail 的扁长底图。
-                float score = (height - drawnHeight) / height +
-                    (width - drawnWidth) / width * 0.22f;
-                if (score < bestScore) {
-                    if (best != null) best.Dispose();
-                    best = candidate;
-                    bestScore = score;
-                    artWidth = drawnWidth;
-                    artHeight = drawnHeight;
-                } else candidate.Dispose();
-            }
-            if (best == null || artHeight < height * 0.78f) {
-                if (best != null) best.Dispose();
-                return null;
-            }
-            return best;
-        }
-
-        private static void HidePrefabCaptions(GComponent component) {
-            for (int i = 0; i < component.numChildren; i++) {
-                GObject child = component.GetChildAt(i);
-                if (child is GTextField field) field.visible = false;
-                else if (child is GComponent nested) HidePrefabCaptions(nested);
-            }
-        }
-
+        // 文字与底图位于同一个 GButton 内，事件命中/视觉尺寸一一对应。
+        // 不再把邮件按钮缩放成短条后再另行叠加文本。
         private static GComponent AddButton(GComponent parent, string label, float x,
             float y, float width, float height, int fontSize = 18) {
-            var hit = new GComponent {
-                name = "StarCompanion_Button", opaque = true, touchable = true
-            };
-            hit.SetSize(width, height);
-            hit.SetXY(x, y);
-            float artWidth, artHeight;
-            GButton? native = CreateFittedNativeButton(width, height, out artWidth, out artHeight);
-            if (native != null) {
-                native.name = "StarCompanion_ButtonArt";
-                float factor = Math.Min(width / native.width, height / native.height);
-                native.SetScale(factor, factor);
-                native.SetXY((width - artWidth) * 0.5f, (height - artHeight) * 0.5f);
-                native.title = "";
-                native.selectedTitle = "";
-                HidePrefabCaptions(native);
-                hit.AddChild(native);
-            } else {
-                // 圆角形状仅用于不存在合适原版按钮的情况；尺寸与交互区域一致。
-                float radius = Math.Min(19f, height * 0.5f);
-                var background = new GGraph {
-                    name = "StarCompanion_ButtonBackground", touchable = false
-                };
-                background.DrawRoundRect(width, height,
-                    new Color(0.95f, 0.21f, 0.55f, 1f),
-                    new[] { radius, radius, radius, radius });
-                hit.AddChild(background);
-                hit.onRollOver.Add(() => background.DrawRoundRect(width, height,
-                    new Color(1f, 0.41f, 0.70f, 1f),
-                    new[] { radius, radius, radius, radius }));
-                hit.onRollOut.Add(() => background.DrawRoundRect(width, height,
-                    new Color(0.95f, 0.21f, 0.55f, 1f),
-                    new[] { radius, radius, radius, radius }));
-            }
-            var caption = MakeLabel(label, 6f, 0f, Math.Max(1f, width - 12f), height,
+            var button = new CompanionMenuButton(label, width, height,
                 Math.Min(22, Math.Max(14, fontSize)));
-            caption.name = "StarCompanion_ButtonCaption";
-            caption.autoSize = AutoSizeType.None;
-            caption.align = AlignType.Center;
-            caption.verticalAlign = VertAlignType.Middle;
-            caption.singleLine = true;
-            caption.touchable = false;
-            hit.AddChild(caption);
-            parent.AddChild(hit);
-            return hit;
+            button.SetXY(x, y);
+            parent.AddChild(button);
+            return button;
         }
 
         private void ShowHeroMenu(GObject anchor, bool refresh = false) {
@@ -343,21 +243,22 @@ namespace StarCompanion.Features.Companion {
             List<CompanionAction> actions = AvailableActions();
             // 动作超过两列时使用三列按钮，避免 30+ 个动作纵向排成很长的两列。
             const int columns = 3;
-            const float rowHeight = 52f;
+            const float rowHeight = 56f;
             int rows = (actions.Count + columns - 1) / columns;
-            float width = 692f;
-            float height = Math.Min(690f, PopupHeaderHeight + PopupBottomInset +
-                Math.Max(3, Math.Min(10, rows)) * rowHeight + 62f);
+            float width = Math.Min(780f, Math.Max(540f, GetMenuViewport(_home!.UIObject).width - 30f));
+            float height = Math.Min(GetMenuViewport(_home.UIObject).height - 12f,
+                PopupHeaderHeight + PopupBottomInset + Math.Max(3, Math.Min(8, rows)) * rowHeight + 60f);
             var panel = MakePopup("可用动作（" + actions.Count + "）", width, height);
             GComponent body = PopupBody(panel);
-            float viewHeight = body.height - 50f;
-            float viewWidth = body.width - 7f;
-            float columnWidth = (viewWidth - (columns - 1) * 10f) / columns;
+            float viewHeight = Math.Max(90f, body.height - 53f);
+            float viewWidth = Math.Max(160f, body.width - 12f);
+            float columnWidth = (viewWidth - (columns - 1) * 10f - 12f) / columns;
             GList? list = CreateNativeChoiceList(false);
             if (list != null) {
                 list.name = "StarCompanion_ActionNativeList";
-                list.columnCount = columns;
                 list.layout = ListLayoutType.FlowHorizontal;
+                list.columnCount = columns;
+                list.lineCount = 0;
                 list.autoResizeItem = false;
                 list.columnGap = 10;
                 list.lineGap = 6;
@@ -395,7 +296,7 @@ namespace StarCompanion.Features.Companion {
                 }
                 _actionContent = content;
                 _actionViewport = viewport;
-                viewport.onMouseWheel.Add(context => {
+                viewport.displayObject.onMouseWheel.Add(context => {
                     if (context.inputEvent == null) return;
                     ScrollActions(Math.Sign(context.inputEvent.mouseWheelDelta) * rowHeight);
                     context.StopPropagation();
@@ -408,8 +309,8 @@ namespace StarCompanion.Features.Companion {
             }
             _actionScroll = 0f;
             _actionMaxScroll = Math.Max(0f, rows * rowHeight - viewHeight);
-            var close = AddButton(body, "关闭动作列表", 5f, body.height - 44f,
-                body.width - 10f, 39f, 16);
+            var close = AddButton(body, "关闭动作列表", 5f, body.height - 45f,
+                body.width - 10f, 41f, 18);
             close.onClick.Add(CloseSubMenu);
             OpenSubMenu(anchor, panel, "action");
         }
@@ -450,7 +351,7 @@ namespace StarCompanion.Features.Companion {
                 manualContent.SetSize(choices.Count * cardStep, viewHeight);
                 viewport.AddChild(manualContent);
                 _cardViewport = viewport;
-                viewport.onMouseWheel.Add(context => {
+                viewport.displayObject.onMouseWheel.Add(context => {
                     if (context.inputEvent == null) return;
                     ScrollCards(Math.Sign(context.inputEvent.mouseWheelDelta) * cardStep);
                     context.StopPropagation();
