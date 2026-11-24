@@ -1,6 +1,5 @@
-#nullable enable
 using System;
-using Tools;
+using UI;
 
 namespace StarCompanion.Domain {
     /// <summary>单独处理怪物名称，避免本地化缺失时卡片出现空白。</summary>
