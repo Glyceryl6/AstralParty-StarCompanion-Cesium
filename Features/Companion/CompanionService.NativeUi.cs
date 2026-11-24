@@ -10,6 +10,7 @@ namespace StarCompanion.Features.Companion {
         // UIManager 只在首次打开角色面板时加载 Hero 包。首页桌宠需自己提前加载，
         // 且必须 await Atlas 完成，不能只检查包名是否存在。
         private static string? _nativeActionButtonUrl;
+        private static string? _nativePopupButtonUrl;
         private static bool _nativeUiLoading;
         private static bool _nativeUiReady;
         private static bool _nativeUiFailed;
@@ -79,6 +80,16 @@ namespace StarCompanion.Features.Companion {
                     typeof(UIHero_Button_GiftItem));
                 UIObjectFactory.SetPackageItemExtension(UICom_PopUpWindow_Bottom.URL,
                     typeof(UICom_PopUpWindow_Bottom));
+                // 使用完整原版窗口的确认按钮图形，必要时等比缩放为菜单按钮。
+                // 不直接复制整块原版弹窗，因此没有标题、背景和按钮坐标冲突。
+                UICom_PopUpWindow_Bottom? popupTemplate = null;
+                try {
+                    popupTemplate = UICom_PopUpWindow_Bottom.CreateInstance();
+                    _nativePopupButtonUrl = popupTemplate.btn_Sure_Only?.resourceURL;
+                } catch (Exception) {
+                    // 弹窗按钮不是必需资源；不影响其余原生包的初始化。
+                    _nativePopupButtonUrl = null;
+                } finally { try { popupTemplate?.Dispose(); } catch (Exception) { } }
                 // HeroPanel.CreateInstance() 会绑定角色选择列表、皮肤列表的原版扩展。
                 // btn_Preview 内置了无法通过 GButton.title 更改的“点击预览”文字，
                 // 不能用作通用动作/菜单按钮。改为复用自动领奖的 Mail.btn_All 样式。
