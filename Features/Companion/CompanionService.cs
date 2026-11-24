@@ -319,6 +319,8 @@ namespace StarCompanion.Features.Companion {
 
         private static GTextField MakeLabel(string text, float x, float y, float width, float height, int size) {
             var label = new GTextField { text = text, singleLine = true };
+            label.SetPivot(0f, 0f, false);
+            label.autoSize = AutoSizeType.None;
             label.SetSize(width, height);
             label.SetXY(x, y);
             label.textFormat = new TextFormat { font = UIConfig.defaultFont, size = size,

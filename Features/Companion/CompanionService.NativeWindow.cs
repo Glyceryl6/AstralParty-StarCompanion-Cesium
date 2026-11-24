@@ -40,8 +40,9 @@ namespace StarCompanion.Features.Companion {
                     float closeScale = Math.Min(1f,
                         Math.Min(44f / Math.Max(1f, frame.closeButton.width),
                             44f / Math.Max(1f, frame.closeButton.height)));
+                    frame.closeButton.SetPivot(0f, 0f, false);
                     frame.closeButton.SetScale(closeScale, closeScale);
-                    frame.closeButton.SetXY(width - frame.closeButton.width * closeScale - 12f,
+                    frame.closeButton.SetXY(width - frame.closeButton.width * closeScale - 9f,
                         (PopupHeaderHeight - frame.closeButton.height * closeScale) * 0.5f);
                     frame.closeButton.visible = true;
                     frame.closeButton.onClick.Add(() => {
@@ -65,10 +66,12 @@ namespace StarCompanion.Features.Companion {
                 popup.AddChild(underlay);
             }
             // 标题与背景同宽；居中标题不依赖原版窗口中写死的标题字体尺寸。
-            GTextField titleText = MakeLabel(title, 56f, 7f,
-                Math.Max(30f, width - 112f), 42f, 26);
+            GTextField titleText = MakeLabel(title, 56f, 2f,
+                Math.Max(30f, width - 112f), PopupHeaderHeight - 4f, 29);
             titleText.name = "StarCompanion_WindowTitle";
             titleText.autoSize = AutoSizeType.None;
+            titleText.stroke = 1.5f;
+            titleText.strokeColor = Color.black;
             titleText.align = AlignType.Center;
             titleText.verticalAlign = VertAlignType.Middle;
             titleText.singleLine = true;
