@@ -127,6 +127,7 @@ namespace StarCompanion.Features {
             header.SetXY(4f, 4f);
             header.SetSize(Math.Max(72f, width - 8f), PopupHeaderHeight - 6f);
             popup.AddChild(header);
+            AttachPopupCloseButton(popup);
             return popup;
         }
 

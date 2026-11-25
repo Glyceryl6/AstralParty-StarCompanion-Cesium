@@ -36,7 +36,7 @@ namespace StarCompanion.Features {
                     frame.title = "";
                     GTextField? text = frame.GetTextField();
                     if (text != null) text.visible = false;
-                    // 菜单及子窗口统一通过点击空白区域关闭，不保留窗口右上角的叉号。
+                    // 原版关闭按钮稍后提升到顶层，避免被拖动热区盖住。
                     frame.closeButton.visible = false;
                     frame.closeButton.touchable = false;
                     popup.AddChild(frame);
@@ -77,6 +77,35 @@ namespace StarCompanion.Features {
             body.rootContainer.clipRect = new Rect(0f, 0f, body.width, body.height);
             popup.AddChild(body);
             return popup;
+        }
+
+        /// <summary>
+        /// 关闭按钮沿用原版窗口资源；从底层背景中提升到弹窗顶层，
+        /// 避开覆盖整个标题区的拖动热区，保持鼠标点击有效。
+        /// </summary>
+        private void AttachPopupCloseButton(GComponent popup) {
+            GButton? close = null;
+            if (popup.GetChild("StarCompanion_NativeFrame") is UICom_PopUpWindow_Bottom frame)
+                close = frame.closeButton;
+            if (close != null && !close.isDisposed) {
+                close.RemoveFromParent();
+                close.SetPivot(0f, 0f, false);
+                float factor = Math.Min(1f, Math.Min(53f / Math.Max(1f, close.width),
+                    53f / Math.Max(1f, close.height)));
+                close.SetScale(factor, factor);
+                close.SetXY(Math.Max(2f, popup.width - close.width * factor - 27f), 17f);
+            } else {
+                close = new CompanionMenuButton("×", 48f, 48f, 31);
+                close.SetXY(Math.Max(2f, popup.width - 75f), 17f);
+            }
+            close.name = "StarCompanion_PopupClose";
+            close.visible = true;
+            close.touchable = true;
+            popup.AddChild(close);
+            close.onClick.Add(() => {
+                if (ReferenceEquals(_submenu, popup)) CloseSubMenu();
+                else if (ReferenceEquals(_menu, popup)) CloseMenu();
+            });
         }
 
         private static GComponent PopupBody(GComponent panel) =>
