@@ -13,32 +13,6 @@ namespace StarCompanion.Features {
     /// 参见 CesiumLoader 的 SDK-UnityInterop 约定。
     /// </summary>
     internal static class CompanionUnityCalls {
-        // 取动画待机帧的静态精灵，不对贴图做 ReadPixels，也不假设贴图可读。
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static Sprite? RawSampleIdleSprite(GameObject objectCopy, AnimationClip clip) {
-            clip.SampleAnimation(objectCopy, Math.Min(0.04f, Math.Max(0f, clip.length * 0.08f)));
-            SpriteRenderer[] sprites = objectCopy.GetComponentsInChildren<SpriteRenderer>(true);
-            foreach (SpriteRenderer sprite in sprites) {
-                if (sprite != null && sprite.sprite != null) return sprite.sprite;
-            }
-            return null;
-        }
-
-        internal static Sprite? SampleIdleSprite(GameObject copy, AnimationClip clip) {
-            try { return RawSampleIdleSprite(copy, clip); }
-            catch (Exception) { return null; }
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static NTexture RawSpriteTexture(Sprite sprite) => new NTexture(sprite) {
-            destroyMethod = DestroyMethod.None
-        };
-
-        internal static NTexture? SpriteTexture(Sprite sprite) {
-            try { return RawSpriteTexture(sprite); }
-            catch (Exception) { return null; }
-        }
-
         // Unity Transform 的访问与写入隔离在非内联方法，符合 IL2CPP ECall 限制。
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void RawSetFacing(GameObject target, bool left) {
