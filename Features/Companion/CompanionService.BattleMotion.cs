@@ -157,7 +157,10 @@ namespace StarCompanion.Features.Companion {
                 actual.height < 1f) return;
             float target = _battleScaleFactor * _battleBaselineHeight / actual.height;
             if (float.IsNaN(target) || float.IsInfinity(target)) return;
-            _battleScaleFactor = Math.Max(0.3f, Math.Min(1.08f, target));
+            // 可见尺寸只能向基准收缩，不能被闪避帧较小的 Sprite bounds
+            // 反向放大；否则它在切换帧时会突然比待机角色更大。
+            float correction = Math.Max(0.3f, Math.Min(1f, target));
+            _battleScaleFactor = Math.Min(_battleScaleFactor, correction);
             _animation.displayObject.scale = Vector2.one * (AnimationUiScale() * _battleScaleFactor);
         }
 
@@ -168,6 +171,10 @@ namespace StarCompanion.Features.Companion {
             _battleBaselineHeight = 0f;
             _battleScaleFactor = 1f;
             CompanionUnityCalls.DestroyBattleGraph(_battleGraph);
+            // 战斗独立动画结束后恢复原始 UI 缩放；下一帧再测量待机的外观。
+            if (_animation != null && !_animation.isDisposed)
+                _animation.displayObject.scale = Vector2.one * AnimationUiScale();
+            CompanionUnityCalls.SetFacing(_previewObject, _faceLeft);
             _battleGraph = default;
         }
     }

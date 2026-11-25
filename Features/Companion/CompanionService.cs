@@ -53,6 +53,7 @@ namespace StarCompanion.Features.Companion {
                 if (_host != null && !_host.isDisposed) Position(home.UIObject);
                 EnsureNativeUi();
                 UpdateAnimation(now);
+                KeepFacingAfterMotion();
                 SyncPortraitScale();
                 UpdateBattleVisualScale();
                 TryRevealAnimation(now);

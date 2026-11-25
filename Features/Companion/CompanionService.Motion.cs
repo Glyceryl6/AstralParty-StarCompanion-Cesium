@@ -158,6 +158,14 @@ namespace StarCompanion.Features.Companion {
                 CompanionUnityCalls.CrossFade(animator, _baseStateHash, 0.16f);
             _directState = false;
             _runningClip = "Idle";
+            // Cheer 等状态可能在动画曲线上修改角色节点的 X 缩放符号。
+            // 回待机时重新应用桌宠保存的朝向，而不是沿用上一动作最后一帧。
+            CompanionUnityCalls.SetFacing(_previewObject, _faceLeft);
+        }
+
+        private void KeepFacingAfterMotion() {
+            if (_previewObject != null && _previewAnimator?.animator != null)
+                CompanionUnityCalls.SetFacing(_previewObject, _faceLeft);
         }
 
         private async UniTaskVoid InitializePreviewAsync(int generation, GGraph graph,
