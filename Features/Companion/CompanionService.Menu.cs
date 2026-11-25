@@ -61,9 +61,11 @@ namespace StarCompanion.Features.Companion {
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             CloseOtherCompanionMenus();
             CloseMenu();
-            // 菜单高度按实际条目数计算，避免最后的按钮绘制到窗口背景以外。
-            var menu = MakePopup(CurrentSubjectName(), RootWidth,
-                PopupHeaderHeight + PopupBottomInset + (IsMonster ? 9 : 11) * MenuRowHeight + 12f);
+            // 为最后一项与原版背景底边留出额外空间；向上挪动窗口而非压扁按钮。
+            int menuRows = IsMonster ? 9 : 11;
+            float menuHeight = PopupHeaderHeight + PopupBottomInset +
+                menuRows * MenuRowHeight + 52f;
+            var menu = MakePopup(CurrentSubjectName(), RootWidth, menuHeight);
             int row = 0;
             _heroMenuAnchor = AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换怪物", row++, anchor => ShowMonsterMenu(anchor));
@@ -247,10 +249,13 @@ namespace StarCompanion.Features.Companion {
             int rows = (actions.Count + columns - 1) / columns;
             float width = Math.Min(780f, Math.Max(540f, GetMenuViewport(_home!.UIObject).width - 30f));
             float height = Math.Min(GetMenuViewport(_home.UIObject).height - 12f,
-                PopupHeaderHeight + PopupBottomInset + Math.Max(3, Math.Min(8, rows)) * rowHeight + 60f);
+                PopupHeaderHeight + PopupBottomInset +
+                Math.Max(3, Math.Min(8, rows)) * rowHeight + 104f);
             var panel = MakePopup("可用动作（" + actions.Count + "）", width, height);
             GComponent body = PopupBody(panel);
-            float viewHeight = Math.Max(90f, body.height - 53f);
+            const float actionListTop = 15f;
+            const float actionFooterSpace = 69f;
+            float viewHeight = Math.Max(90f, body.height - actionListTop - actionFooterSpace);
             float viewWidth = Math.Max(160f, body.width - 12f);
             float columnWidth = (viewWidth - (columns - 1) * 10f - 12f) / columns;
             GList? list = CreateNativeChoiceList(false);
@@ -262,7 +267,7 @@ namespace StarCompanion.Features.Companion {
                 list.autoResizeItem = false;
                 list.columnGap = 10;
                 list.lineGap = 6;
-                list.SetXY(3f, 4f);
+                list.SetXY(3f, actionListTop);
                 list.SetSize(viewWidth, viewHeight);
                 body.AddChild(list);
                 for (int i = 0; i < actions.Count; i++) {
@@ -279,7 +284,7 @@ namespace StarCompanion.Features.Companion {
                 list.scrollPane.onScroll.Add(() => _actionScroll = list.scrollPane.posY);
             } else {
                 var viewport = new GComponent { name = "StarCompanion_ActionFallbackView", opaque = true };
-                viewport.SetXY(3f, 4f);
+                viewport.SetXY(3f, actionListTop);
                 viewport.SetSize(viewWidth, viewHeight);
                 viewport.rootContainer.clipRect = new Rect(0f, 0f, viewWidth, viewHeight);
                 body.AddChild(viewport);
@@ -309,8 +314,8 @@ namespace StarCompanion.Features.Companion {
             }
             _actionScroll = 0f;
             _actionMaxScroll = Math.Max(0f, rows * rowHeight - viewHeight);
-            var close = AddButton(body, "关闭动作列表", 5f, body.height - 45f,
-                body.width - 10f, 41f, 18);
+            var close = AddButton(body, "关闭动作列表", 5f, body.height - 50f,
+                body.width - 10f, 42f, 18);
             close.onClick.Add(CloseSubMenu);
             OpenSubMenu(anchor, panel, "action");
         }

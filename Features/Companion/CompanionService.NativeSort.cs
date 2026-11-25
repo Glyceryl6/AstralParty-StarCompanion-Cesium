@@ -23,7 +23,7 @@ namespace StarCompanion.Features.Companion {
                         float scaledComboWidth = combo.width * factor;
                         float scaledSortWidth = order.width * factor;
                         // 与角色面板一样放在正文左侧，不再水平居中。
-                        float left = 11f;
+                        float left = 0f;
                         combo.SetScale(factor, factor);
                         combo.SetXY(left, 4f + (43f - combo.height * factor) * 0.5f);
                         combo.items = new[] {
@@ -61,7 +61,7 @@ namespace StarCompanion.Features.Companion {
             for (int i = 0; i < names.Length; i++) {
                 int mode = i;
                 var button = AddButton(parent, (_heroSortMode == i ? "✓ " : "") + names[i],
-                    10f + i * (buttonWidth + 4f), 5f, buttonWidth, 39f, 16);
+                    i * (buttonWidth + 4f), 5f, buttonWidth, 39f, 16);
                 button.onClick.Add(() => ChangeHeroSort(mode));
             }
             var direction = AddButton(parent, _heroSortAscending ? "升序 ↑" : "降序 ↓",

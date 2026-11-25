@@ -49,10 +49,19 @@ namespace StarCompanion.Features.Companion {
             float height = Math.Min(605f, Math.Max(390f, GetMenuViewport(page).height - 12f));
             var panel = MakePopup(monsters ? "选择怪物" : "选择角色", width, height);
             GComponent body = PopupBody(panel);
-            if (!monsters) AddOriginalHeroSortControls(body, body.width);
-            float top = monsters ? 6f : 54f;
+            if (!monsters) {
+                var sortBar = new GComponent {
+                    name = "StarCompanion_HeroSortBar", touchable = true
+                };
+                sortBar.SetXY(12f, 12f);
+                sortBar.SetSize(Math.Max(1f, body.width - 24f), 55f);
+                body.AddChild(sortBar);
+                AddOriginalHeroSortControls(sortBar, sortBar.width);
+            }
+            // 排序区在正文独占一行，避免标题、卡片与原生下拉按钮交叠。
+            float top = monsters ? 12f : 82f;
             float listWidth = body.width - 8f;
-            float listHeight = Math.Max(80f, body.height - top - 6f);
+            float listHeight = Math.Max(80f, body.height - top - 12f);
             const float gap = 7f;
             const float rowHeight = 204f;
             // 留出原版 GScrollBar 的宽度：它归属于 GList，不另外占一个自绘格。

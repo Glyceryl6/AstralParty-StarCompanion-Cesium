@@ -59,7 +59,13 @@ namespace StarCompanion.Features.Companion {
             var panel = MakePopup("大小与朝向", 320f, 275f);
             GComponent body = PopupBody(panel);
             var scaleText = MakeLabel("大小：" + _scalePercent + "%",
-                8f, 7f, body.width - 16f, 35f, 18);
+                8f, 9f, body.width - 16f, 35f, 19);
+            scaleText.textFormat = new TextFormat {
+                font = UIConfig.defaultFont, size = 19, bold = true,
+                color = new Color(0.15f, 0.20f, 0.30f, 1f), align = AlignType.Center
+            };
+            scaleText.align = AlignType.Center;
+            scaleText.verticalAlign = VertAlignType.Middle;
             body.AddChild(scaleText);
             var minus = AddButton(body, "－10%", 5f, 53f, 82f, 40f, 16);
             var restore = AddButton(body, "原比例", 96f, 53f, 89f, 40f, 16);
