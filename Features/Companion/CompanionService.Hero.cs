@@ -24,7 +24,9 @@ namespace StarCompanion.Features.Companion {
             var results = new List<HeroCardData>();
             GameLogicManager game = GameLogicManager.inst;
             if (game == null || !game.initialize || game.heroCard == null) return results;
-            List<HeroCardData>? all = game.heroCard.GetHeroCards(true);
+            // false：读取完整角色卡数据，不按当前活动的 IsVailItem 状态隐藏。
+            // 只用于桌宠的本地预览，不改变账号拥有状态或对局选人规则。
+            List<HeroCardData>? all = game.heroCard.GetHeroCards(false);
             if (all == null) return results;
             foreach (HeroCardData hero in all) {
                 if (hero != null && hero.InfoConfig != null && hero.standingPainting != null)
