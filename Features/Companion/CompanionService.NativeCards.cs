@@ -84,6 +84,55 @@ namespace StarCompanion.Features.Companion {
             return card;
         }
 
+        /// <summary>
+        /// 对应原版 HeroPanel 的 UIHero_Com_SkinSelector / UIHero_Button_SkinItem：
+        /// 使用整张原生皮肤卡片与其文字、品质和高亮状态，按比例缩进列表格子。
+        /// 素材不可用时才使用通用的 BuildChoiceCard。
+        /// </summary>
+        private GComponent BuildSkinChoiceCard(MenuChoice choice, float width,
+            float height, out TextureLoader? loader) {
+            loader = null;
+            if (!_nativeUiReady) return BuildChoiceCard(choice, "skin", width, height, out loader);
+            UIHero_Button_SkinItem? native = null;
+            try {
+                native = UIHero_Button_SkinItem.CreateInstance();
+                if (native == null || native.width <= 0f || native.height <= 0f ||
+                    native.com_SkinImage == null)
+                    throw new InvalidOperationException("原版皮肤卡片未就绪");
+                var card = new GComponent {
+                    name = "StarCompanion_NativeSkinCard", opaque = true, touchable = true
+                };
+                card.SetSize(width, height);
+                card.rootContainer.clipRect = new Rect(0f, 0f, width, height);
+                float factor = Math.Min(width / native.width, height / native.height);
+                native.SetScale(factor, factor);
+                native.SetXY((width - native.width * factor) * 0.5f,
+                    (height - native.height * factor) * 0.5f);
+                native.title = choice.Label;
+                native.selected = choice.Selected;
+                if (native.Using != null) native.Using.selectedIndex = choice.Selected ? 1 : 0;
+                if (native.com_SkinImage.loader_Skin != null)
+                    native.com_SkinImage.loader_Skin.url =
+                        choice.NativeSkinResource ?? choice.Portrait ?? "";
+                if (native.com_SkinImage.graph_Effect != null)
+                    native.com_SkinImage.graph_Effect.visible = false;
+                native.onClick.Add(() => {
+                    if (!_cardScrollDragging) choice.Action();
+                });
+                card.tooltips = choice.Label;
+                card.AddChild(native);
+                GTextField tick = MakeLabel(choice.Selected ? "✓" : "",
+                    width - 29f, 5f, 24f, 25f, 20);
+                tick.touchable = false;
+                card.AddChild(tick);
+                _cardCheckmarks[choice.Id] = tick;
+                return card;
+            } catch (Exception) {
+                if (native != null && native.parent == null && !native.isDisposed) native.Dispose();
+                return BuildChoiceCard(choice, "skin", width, height, out loader);
+            }
+        }
+
         private static void DrawCardFrame(GGraph frame, float width, float height,
             bool selected, bool hovered) {
             Color outline = selected ? new Color(1f, 0.41f, 0.67f) :

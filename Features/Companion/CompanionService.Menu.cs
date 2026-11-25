@@ -36,6 +36,7 @@ namespace StarCompanion.Features.Companion {
             internal int Id;
             internal string Label = "";
             internal string? Portrait;
+            internal string? NativeSkinResource;
             internal bool Selected;
             internal Action Action = () => { };
         }
@@ -214,11 +215,15 @@ namespace StarCompanion.Features.Companion {
             var choices = new List<MenuChoice>();
             foreach (SkinStandingPaintingConfigureItem skin in AvailableSkins(_hero)) {
                 SkinStandingPaintingConfigureItem selected = skin;
-                choices.Add(Choice(SkinName(skin) + (SkinOwned(skin) ? "" : "（未拥有·仅预览）"),
+                MenuChoice option = Choice(
+                    SkinName(skin) + (SkinOwned(skin) ? "" : "（未拥有·仅预览）"),
                     PortraitForSkin(skin), () => {
-                    SelectSkin(selected);
-                    UpdateCardSelection(selected.ItemID);
-                }, skin.ItemID, skin.ItemID == _savedSkinId));
+                        SelectSkin(selected);
+                        UpdateCardSelection(selected.ItemID);
+                    }, skin.ItemID, skin.ItemID == _savedSkinId);
+                // 原版 UIHero_Button_SkinItem 使用 Ready 资源；缩略/升级图保留在回退卡片中。
+                option.NativeSkinResource = skin.GetCharacterReady();
+                choices.Add(option);
             }
             ShowCardMenu(anchor, "选择皮肤", "skin", choices);
         }
@@ -323,7 +328,7 @@ namespace StarCompanion.Features.Companion {
         private void ShowCardMenu(GObject anchor, string title, string kind, List<MenuChoice> choices) {
             CloseSubMenu();
             float width = Math.Min(675f, Math.Max(390f, GRoot.inst.width - 24f));
-            float height = kind == "gift" ? 545f : 330f;
+            float height = kind == "gift" ? 545f : kind == "skin" ? 367f : 330f;
             var panel = MakePopup(title, width, height);
             GComponent body = PopupBody(panel);
             if (choices.Count == 0) {
@@ -336,20 +341,28 @@ namespace StarCompanion.Features.Companion {
             const float cardStep = 154f;
             float viewWidth = body.width - 86f;
             const float viewHeight = 194f;
+            float cardTop = kind == "skin" ? 25f : 6f;
             _cardCheckmarks.Clear();
-            GList? list = CreateNativeChoiceList(true);
+            // 皮肤选择完整保留 Hero_Com_SkinSelector 的背景及原生列表，
+            // 不再把列表拆离后销毁原版 Selector 外框。
+            UIHero_Com_SkinSelector? nativeSkin = kind == "skin" ?
+                CreateOriginalSkinSelector(body, 43f, cardTop, viewWidth, viewHeight) : null;
+            GList? list = nativeSkin?.list_StandingPainting ??
+                (nativeSkin == null ? CreateNativeChoiceList(true) : null);
             GComponent? manualContent = null;
             if (list != null) {
                 list.name = "StarCompanion_HorizontalNativeList";
                 list.lineCount = 1;
                 list.columnGap = (int)(cardStep - cardWidth);
-                list.SetXY(43f, 6f);
-                list.SetSize(viewWidth, viewHeight);
-                body.AddChild(list);
+                if (nativeSkin == null) {
+                    list.SetXY(43f, cardTop);
+                    list.SetSize(viewWidth, viewHeight);
+                    body.AddChild(list);
+                }
             } else {
                 var viewport = new GComponent { name = "StarCompanion_HorizontalFallbackView", opaque = true };
                 viewport.SetSize(viewWidth, viewHeight);
-                viewport.SetXY(43f, 6f);
+                viewport.SetXY(43f, cardTop);
                 viewport.rootContainer.clipRect = new Rect(0f, 0f, viewWidth, viewHeight);
                 body.AddChild(viewport);
                 manualContent = new GComponent { name = "StarCompanion_ScrollContent" };
@@ -368,7 +381,9 @@ namespace StarCompanion.Features.Companion {
             for (int i = 0; i < choices.Count; i++) {
                 MenuChoice choice = choices[i];
                 TextureLoader? portrait;
-                GComponent card = BuildChoiceCard(choice, kind, cardWidth, 183f, out portrait);
+                GComponent card = kind == "skin" ?
+                    BuildSkinChoiceCard(choice, cardWidth, 183f, out portrait) :
+                    BuildChoiceCard(choice, kind, cardWidth, 183f, out portrait);
                 if (portrait != null) portrait.url = choice.Portrait ?? "";
                 if (list != null) list.AddChild(card);
                 else {
@@ -391,8 +406,8 @@ namespace StarCompanion.Features.Companion {
                     SaveCardScrollPosition();
                 });
             } else if (manualContent != null) manualContent.SetXY(-_cardScroll, 0f);
-            AddScrollArrow(body, "◀", 3f, 76f, () => ScrollCards(-cardStep * 2));
-            AddScrollArrow(body, "▶", body.width - 37f, 76f,
+            AddScrollArrow(body, "◀", 3f, cardTop + 70f, () => ScrollCards(-cardStep * 2));
+            AddScrollArrow(body, "▶", body.width - 37f, cardTop + 70f,
                 () => ScrollCards(cardStep * 2));
             if (kind == "gift") BuildGiftConfirmation(body, body.width);
             // 原版横向列表自带 ScrollPane.hzScrollBar (GScrollBar)，不再画一个假滑条。
