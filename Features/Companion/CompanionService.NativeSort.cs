@@ -17,15 +17,20 @@ namespace StarCompanion.Features.Companion {
                     order = UIPackage.CreateObject("Hero", "Hero_Btn_Sort") as GButton;
                     if (combo != null && order != null && combo.width > 1f && combo.height > 1f &&
                         order.width > 1f && order.height > 1f) {
-                        float factor = Math.Min(1.4f, Math.Min(
-                            43f / Math.Max(combo.height, order.height),
-                            (width - 28f) / (combo.width + order.width + 12f)));
-                        float scaledComboWidth = combo.width * factor;
-                        float scaledSortWidth = order.width * factor;
-                        // 与角色面板一样放在正文左侧，不再水平居中。
+                        // 组件原始高度不同，按同一可见高度缩放，并共享同一上边线。
+                        // 旧版对两者使用同一 factor 后再分别居中，按钮会显得更低。
+                        const float visibleHeight = 40f;
+                        const float sortTop = 10f;
+                        float comboScale = visibleHeight / combo.height;
+                        float orderScale = visibleHeight / order.height;
+                        float totalWidth = combo.width * comboScale + order.width * orderScale + 12f;
+                        float fit = Math.Min(1f, Math.Max(0.1f, (width - 18f) / totalWidth));
+                        comboScale *= fit;
+                        orderScale *= fit;
+                        float scaledComboWidth = combo.width * comboScale;
                         float left = 0f;
-                        combo.SetScale(factor, factor);
-                        combo.SetXY(left, 4f + (43f - combo.height * factor) * 0.5f);
+                        combo.SetScale(comboScale, comboScale);
+                        combo.SetXY(left, sortTop);
                         combo.items = new[] {
                             1070001.GetLocal(UIStringType.GUI),
                             1070002.GetLocal(UIStringType.GUI),
@@ -35,14 +40,13 @@ namespace StarCompanion.Features.Companion {
                         combo.selectedIndex = _heroSortMode;
                         // 实际可见字体大小和 Mod 标题一致，补偿组件本身的缩放。
                         combo.titleFontSize = Math.Max(16,
-                            (int)Math.Round(19f / Math.Max(0.1f, factor)));
-                        if (combo.dropdown != null) combo.dropdown.SetScale(factor, factor);
+                            (int)Math.Round(19f / Math.Max(0.1f, comboScale)));
+                        if (combo.dropdown != null) combo.dropdown.SetScale(comboScale, comboScale);
                         combo.onChanged.Add(() => ChangeHeroSort(combo.selectedIndex));
                         parent.AddChild(combo);
 
-                        order.SetScale(factor, factor);
-                        order.SetXY(left + scaledComboWidth + 9f,
-                            4f + (43f - order.height * factor) * 0.5f);
+                        order.SetScale(orderScale, orderScale);
+                        order.SetXY(left + scaledComboWidth + 12f, sortTop);
                         Controller? control = order is UIHero_Btn_Sort native ? native.sort :
                             (order.Controllers.Count > 1 ? order.GetControllerAt(1) : null);
                         if (control != null) control.selectedIndex = _heroSortAscending ? 0 : 1;
@@ -61,11 +65,11 @@ namespace StarCompanion.Features.Companion {
             for (int i = 0; i < names.Length; i++) {
                 int mode = i;
                 var button = AddButton(parent, (_heroSortMode == i ? "✓ " : "") + names[i],
-                    i * (buttonWidth + 4f), 5f, buttonWidth, 39f, 16);
+                    i * (buttonWidth + 4f), 10f, buttonWidth, 40f, 16);
                 button.onClick.Add(() => ChangeHeroSort(mode));
             }
             var direction = AddButton(parent, _heroSortAscending ? "升序 ↑" : "降序 ↓",
-                width - 119f, 5f, 109f, 39f, 16);
+                width - 119f, 10f, 109f, 40f, 16);
             direction.onClick.Add(() => ChangeHeroSort(_heroSortMode, true));
         }
     }

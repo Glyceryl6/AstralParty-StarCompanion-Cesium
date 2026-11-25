@@ -53,13 +53,13 @@ namespace StarCompanion.Features.Companion {
                 var sortBar = new GComponent {
                     name = "StarCompanion_HeroSortBar", touchable = true
                 };
-                sortBar.SetXY(12f, 12f);
-                sortBar.SetSize(Math.Max(1f, body.width - 24f), 55f);
+                sortBar.SetXY(12f, 16f);
+                sortBar.SetSize(Math.Max(1f, body.width - 24f), 58f);
                 body.AddChild(sortBar);
                 AddOriginalHeroSortControls(sortBar, sortBar.width);
             }
             // 排序区在正文独占一行，避免标题、卡片与原生下拉按钮交叠。
-            float top = monsters ? 12f : 82f;
+            float top = monsters ? 12f : 91f;
             float listWidth = body.width - 8f;
             float listHeight = Math.Max(80f, body.height - top - 12f);
             const float gap = 7f;
