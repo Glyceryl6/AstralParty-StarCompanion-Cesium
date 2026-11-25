@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using CesiumLoader.SDK.Logging;
 using Core;
 using Core.Unit;
 using Cysharp.Threading.Tasks;
@@ -20,6 +21,7 @@ namespace StarCompanion.Features {
             internal SkinStandingPaintingConfigureItem Skin = null!;
             internal TextureLoader Loader = null!;
             internal bool Queued;
+            internal bool Failed;
             internal NTexture? Image;
         }
 
@@ -45,7 +47,8 @@ namespace StarCompanion.Features {
                     req.Image = null;
                     req.Queued = false;
                 }
-                if (!visible || req.Queued) continue;
+                if (!visible) { req.Failed = false; continue; }
+                if (req.Queued || req.Failed) continue;
                 req.Queued = true;
                 _monsterPortraitQueue.Enqueue(req);
             }
@@ -84,39 +87,52 @@ namespace StarCompanion.Features {
                 if (generation != _monsterPortraitGeneration || req.Loader.isDisposed) return;
                 CharacterAsset? asset = role.Result as CharacterAsset;
                 GameObject? source = prefab.Result as GameObject;
-                if (asset?.animationController == null || source == null) return;
+                if (asset?.animationController == null || source == null)
+                    throw new InvalidOperationException("缺少怪物预览资源或动作控制器");
                 copy = CompanionUnityCalls.Instantiate(source);
-                if (copy == null) return;
+                if (copy == null) throw new InvalidOperationException("无法创建怪物预览实例");
                 CharacterAnimator? character = CompanionUnityCalls.Character(copy);
                 if (character?.animator == null ||
                     !CompanionUnityCalls.SetController(character.animator, asset.animationController) ||
-                    !CompanionUnityCalls.Rebind(character.animator)) return;
+                    !CompanionUnityCalls.Rebind(character.animator))
+                    throw new InvalidOperationException("怪物动作控制器初始化失败");
                 AnimationClip? idle = null;
                 foreach (AnimationClip clip in CompanionUnityCalls.Clips(character.animator)) {
                     string name = clip == null ? "" : CompanionUnityCalls.Name(clip);
-                    if (name.Equals("Idle", StringComparison.OrdinalIgnoreCase) ||
-                        name.StartsWith("Idle_", StringComparison.OrdinalIgnoreCase)) {
+                    if (name.Equals("Idle", StringComparison.OrdinalIgnoreCase)) {
                         idle = clip;
                         break;
                     }
+                    if (idle == null && (name.StartsWith("Idle", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("Stand", StringComparison.OrdinalIgnoreCase) ||
+                        name.StartsWith("Stand_", StringComparison.OrdinalIgnoreCase))) idle = clip;
                 }
-                if (idle == null) return;
                 character.defaultAnimationScale = req.Skin.SkinScale.Count > 0 ?
                     req.Skin.SkinScale[0] * 4f : 4f;
                 // 动画由多个精灵部件组成，不能再取单个 SpriteRenderer.sprite。
-                NTexture? image = CompanionIdlePortraitRenderer.Capture(copy, idle);
-                if (image == null) return;
+                NTexture? image = CompanionIdlePortraitRenderer.Capture(copy, character.animator, idle);
+                if (image == null) throw new InvalidOperationException("未取得可见的完整待机画面");
                 if (generation != _monsterPortraitGeneration || req.Loader.isDisposed ||
                     req.Row < _monsterPortraitFirstRow || req.Row > _monsterPortraitLastRow) {
                     CompanionIdlePortraitRenderer.Release(image);
                     req.Queued = false;
                     return;
                 }
-                req.Loader.texture = image;
-                req.Image = image;
-            } catch (Exception) {
-                // 单个限时活动怪物没有标准 Idle 精灵时，保留名称与空图片位。
+                try {
+                    req.Loader.texture = image;
+                    req.Image = image;
+                } catch (Exception) {
+                    CompanionIdlePortraitRenderer.Release(image);
+                    throw;
+                }
+            } catch (Exception ex) {
+                if (generation == _monsterPortraitGeneration && !req.Loader.isDisposed) {
+                    req.Failed = req.Row >= _monsterPortraitFirstRow && req.Row <= _monsterPortraitLastRow;
+                    SdkLog.Warn("StarCompanion", "怪物 " + req.MonsterId + " 待机缩略图生成失败：" + ex.Message);
+                }
             } finally {
+                // 成功的请求保持 Queued，失败的请求离开可视区后允许再尝试。
+                if (req.Image == null) req.Queued = false;
                 CompanionUnityCalls.Destroy(copy);
                 if (hasRole) { try { Addressables.Release(role); } catch (Exception) { } }
                 if (hasPrefab) { try { Addressables.Release(prefab); } catch (Exception) { } }
