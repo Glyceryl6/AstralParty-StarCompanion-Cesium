@@ -11,7 +11,8 @@ namespace StarCompanion.Features.Companion {
     /// <summary>使用 FairyGUI 的 Popup 栈实现可连续操作的右键菜单与横向图片选择。</summary>
     internal sealed partial class CompanionService {
         private const float RootWidth = 338f;
-        private const float MenuRowHeight = 49f;
+        private const float MenuRowHeight = 56f;
+        private const float MenuRowTop = 18f;
         private const float CardWidth = 145f;
         private const float CardStep = 150f;
         // 菜单和透明关闭层挂回 HomePanel，与 v0.1.1 相同的可见层级。
@@ -65,7 +66,7 @@ namespace StarCompanion.Features.Companion {
             // 为最后一项与原版背景底边留出额外空间；向上挪动窗口而非压扁按钮。
             int menuRows = IsMonster ? 9 : 11;
             float menuHeight = PopupHeaderHeight + PopupBottomInset +
-                menuRows * MenuRowHeight + 52f;
+                MenuRowTop + menuRows * MenuRowHeight + 24f;
             var menu = MakePopup(CurrentSubjectName(), RootWidth, menuHeight);
             int row = 0;
             _heroMenuAnchor = AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
@@ -134,8 +135,8 @@ namespace StarCompanion.Features.Companion {
         private GComponent AddRootCategory(GComponent menu, string label, int index,
             Action<GObject> open, bool enabled = true) {
             GComponent body = PopupBody(menu);
-            var row = AddButton(body, label + "   ›", 4f, 4f + MenuRowHeight * index,
-                body.width - 8f, MenuRowHeight - 4f, 19);
+            var row = AddButton(body, label + "   ›", 4f, MenuRowTop + MenuRowHeight * index,
+                body.width - 8f, MenuRowHeight - 9f, 19);
             row.touchable = enabled;
             row.grayed = !enabled;
             if (enabled) {
@@ -148,8 +149,8 @@ namespace StarCompanion.Features.Companion {
         private void AddRootCommand(GComponent menu, string label, int index,
             Action action, bool enabled = true) {
             GComponent body = PopupBody(menu);
-            var row = AddButton(body, label, 4f, 4f + MenuRowHeight * index,
-                body.width - 8f, MenuRowHeight - 4f, 19);
+            var row = AddButton(body, label, 4f, MenuRowTop + MenuRowHeight * index,
+                body.width - 8f, MenuRowHeight - 9f, 19);
             row.touchable = enabled;
             row.grayed = !enabled;
             if (enabled) {
@@ -161,7 +162,7 @@ namespace StarCompanion.Features.Companion {
         private void AddVoiceSwitch(GComponent menu, int index) {
             GComponent body = PopupBody(menu);
             var row = AddButton(body, _individualVoiceEnabled ? "当前桌宠语音：开启" : "当前桌宠语音：关闭",
-                4f, 4f + MenuRowHeight * index, body.width - 8f, MenuRowHeight - 4f, 19);
+                4f, MenuRowTop + MenuRowHeight * index, body.width - 8f, MenuRowHeight - 9f, 19);
             row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
             row.onClick.Add(() => {
                 SetIndividualVoiceEnabled(!_individualVoiceEnabled);
@@ -172,7 +173,7 @@ namespace StarCompanion.Features.Companion {
         private void AddGlobalVoiceSwitch(GComponent menu, int index) {
             GComponent body = PopupBody(menu);
             var row = AddButton(body, _voiceEnabled ? "全部语音：开启" : "全部语音：关闭",
-                4f, 4f + MenuRowHeight * index, body.width - 8f, MenuRowHeight - 4f, 19);
+                4f, MenuRowTop + MenuRowHeight * index, body.width - 8f, MenuRowHeight - 9f, 19);
             row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
             row.onClick.Add(() => {
                 SetVoiceEnabled(!_voiceEnabled);
