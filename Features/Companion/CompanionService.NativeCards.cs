@@ -23,8 +23,9 @@ namespace StarCompanion.Features.Companion {
             };
             card.SetSize(width, height);
             card.rootContainer.clipRect = new Rect(0f, 0f, width, height);
-            const float inset = 5f;
-            const float nameHeight = 52f;
+            bool enlargedPortraitCard = kind == "hero" || kind == "monster";
+            float inset = enlargedPortraitCard ? 7f : 5f;
+            float nameHeight = enlargedPortraitCard ? 64f : 52f;
             float portraitHeight = Math.Max(30f, height - nameHeight - inset * 2f);
             var frame = new GGraph { name = "StarCompanion_CardFrame", touchable = false };
             DrawCardFrame(frame, width, height, choice.Selected, false);
@@ -53,7 +54,8 @@ namespace StarCompanion.Features.Companion {
 
             GTextField name = MakeLabel(choice.Label, inset + 3f,
                 height - nameHeight - inset + 1f,
-                width - 2f * inset - 6f, nameHeight - 2f, 15);
+                width - 2f * inset - 6f, nameHeight - 2f,
+                enlargedPortraitCard ? 22 : 15);
             name.name = "StarCompanion_ChoiceName";
             name.autoSize = AutoSizeType.None;
             name.align = AlignType.Center;
@@ -61,8 +63,11 @@ namespace StarCompanion.Features.Companion {
             name.singleLine = false;
             // 框内底栏独立于贴图居中；描边保证游戏原版浅色/深色主题都能看清。
             name.textFormat = new TextFormat {
-                font = UIConfig.defaultFont, size = choice.Label.Length > 12 ? 13 :
-                    choice.Label.Length > 8 ? 15 : 17, bold = true,
+                font = UIConfig.defaultFont,
+                size = enlargedPortraitCard
+                    ? (choice.Label.Length > 12 ? 17 : choice.Label.Length > 8 ? 19 : 23)
+                    : (choice.Label.Length > 12 ? 13 : choice.Label.Length > 8 ? 15 : 17),
+                bold = true,
                 color = new Color(1f, 1f, 1f, 1f), align = AlignType.Center
             };
             name.align = AlignType.Center;

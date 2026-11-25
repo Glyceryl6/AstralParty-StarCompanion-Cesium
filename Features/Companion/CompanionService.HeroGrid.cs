@@ -8,7 +8,11 @@ using UnityEngine;
 
 namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
-        // 和原版角色面板一致：四列，默认降序，原生 GList 自带 GScrollBar。
+        // 常规桌面尺寸显示四列；窄屏下减少列数，避免裁切并保持卡片可读。
+        private const float HeroGridRowHeight = 252f;
+        private const float HeroGridGap = 5f;
+        private int _heroGridColumns = 4;
+        // 默认降序，优先使用原版 GList 和滚动条。
         private int _heroSortMode;
         private bool _heroGridRefreshPending;
         private bool _heroSortAscending;
@@ -45,8 +49,9 @@ namespace StarCompanion.Features.Companion {
             CloseSubMenu();
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
             GComponent page = _home.UIObject;
-            float width = Math.Min(746f, Math.Max(395f, page.width - 18f));
-            float height = Math.Min(605f, Math.Max(390f, GetMenuViewport(page).height - 12f));
+            Rect usable = GetMenuViewport(page);
+            float width = Math.Min(958f, Math.Max(390f, usable.width - 18f));
+            float height = Math.Min(686f, Math.Max(390f, usable.height - 12f));
             var panel = MakePopup(monsters ? "选择怪物" : "选择角色", width, height);
             GComponent body = PopupBody(panel);
             if (!monsters) {
@@ -62,12 +67,11 @@ namespace StarCompanion.Features.Companion {
             float top = monsters ? 12f : 91f;
             float listWidth = body.width - 8f;
             float listHeight = Math.Max(80f, body.height - top - 12f);
-            const float gap = 7f;
-            const float rowHeight = 204f;
-            // 留出原版 GScrollBar 的宽度：它归属于 GList，不另外占一个自绘格。
-            float cardWidth = (listWidth - 25f - 3f * gap) / 4f;
-            int rows = (choices.Count + 3) / 4;
-            _heroGridMaxScroll = Math.Max(0f, rows * rowHeight - listHeight);
+            _heroGridColumns = width >= 860f ? 4 : width >= 650f ? 3 : 2;
+            float cardWidth = (listWidth - 20f - (_heroGridColumns - 1) * HeroGridGap)
+                / _heroGridColumns;
+            int rows = (choices.Count + _heroGridColumns - 1) / _heroGridColumns;
+            _heroGridMaxScroll = Math.Max(0f, rows * HeroGridRowHeight - listHeight);
             _heroGridPortraits.Clear();
             _cardCheckmarks.Clear();
 
@@ -76,9 +80,9 @@ namespace StarCompanion.Features.Companion {
             GComponent? manualContent = null;
             if (list != null) {
                 list.name = "StarCompanion_HeroNativeList";
-                list.columnCount = 4;
-                list.columnGap = (int)gap;
-                list.lineGap = (int)gap;
+                list.columnCount = _heroGridColumns;
+                list.columnGap = (int)HeroGridGap;
+                list.lineGap = (int)HeroGridGap;
                 list.SetXY(4f, top);
                 list.SetSize(listWidth, listHeight);
                 body.AddChild(list);
@@ -90,12 +94,12 @@ namespace StarCompanion.Features.Companion {
                 viewport.rootContainer.clipRect = new Rect(0f, 0f, listWidth, listHeight);
                 body.AddChild(viewport);
                 manualContent = new GComponent { name = "StarCompanion_HeroFallbackItems" };
-                manualContent.SetSize(listWidth, Math.Max(listHeight, rows * rowHeight));
+                manualContent.SetSize(listWidth, Math.Max(listHeight, rows * HeroGridRowHeight));
                 viewport.AddChild(manualContent);
                 viewport.displayObject.onMouseWheel.Add(context => {
                     if (context.inputEvent == null) return;
                     UpdateHeroGridScroll(_heroGridScroll +
-                        Math.Sign(context.inputEvent.mouseWheelDelta) * rowHeight);
+                        Math.Sign(context.inputEvent.mouseWheelDelta) * HeroGridRowHeight);
                     context.StopPropagation();
                 });
             }
@@ -104,21 +108,22 @@ namespace StarCompanion.Features.Companion {
                 MenuChoice choice = choices[i];
                 TextureLoader? portrait;
                 GComponent card = BuildChoiceCard(choice,
-                    monsters ? "monster" : "hero", cardWidth, rowHeight - gap, out portrait);
+                    monsters ? "monster" : "hero", cardWidth, HeroGridRowHeight - HeroGridGap, out portrait);
                 if (list != null) list.AddChild(card);
                 else {
-                    card.SetXY((i % 4) * (cardWidth + gap), (i / 4) * rowHeight);
+                    card.SetXY((i % _heroGridColumns) * (cardWidth + HeroGridGap),
+                        (i / _heroGridColumns) * HeroGridRowHeight);
                     manualContent!.AddChild(card);
                 }
                 if (portrait != null && !string.IsNullOrEmpty(choice.Portrait)) {
                     _heroGridPortraits.Add(new HeroPortraitSlot {
-                        Loader = portrait, Resource = choice.Portrait!, Row = i / 4
+                        Loader = portrait, Resource = choice.Portrait!, Row = i / _heroGridColumns
                     });
                 }
             }
             if (list?.scrollPane != null) {
                 list.EnsureBoundsCorrect();
-                list.scrollPane.scrollStep = rowHeight;
+                list.scrollPane.scrollStep = HeroGridRowHeight;
                 list.scrollPane.onScroll.Add(() => {
                     _heroGridScroll = list.scrollPane.posY;
                     UpdateHeroGridPortraits();
@@ -162,9 +167,8 @@ namespace StarCompanion.Features.Companion {
         private void UpdateHeroGridPortraits() {
             float height = _heroGridList != null && !_heroGridList.isDisposed ?
                 _heroGridList.height : Math.Max(80f, GetHeroGridFallbackHeight());
-            const float rowHeight = 204f;
-            int first = Math.Max(0, (int)Math.Floor(_heroGridScroll / rowHeight) - 1);
-            int last = (int)Math.Ceiling((_heroGridScroll + height) / rowHeight) + 1;
+            int first = Math.Max(0, (int)Math.Floor(_heroGridScroll / HeroGridRowHeight) - 1);
+            int last = (int)Math.Ceiling((_heroGridScroll + height) / HeroGridRowHeight) + 1;
             foreach (HeroPortraitSlot slot in _heroGridPortraits) {
                 if (slot.Loader.isDisposed) continue;
                 string desired = slot.Row >= first && slot.Row <= last ? slot.Resource : "";

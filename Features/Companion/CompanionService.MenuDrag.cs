@@ -85,8 +85,24 @@ namespace StarCompanion.Features.Companion {
             float gap = 3f;
             float leftFree = Math.Max(0f, menuLeft - usable.xMin - 6f - gap);
             float rightFree = Math.Max(0f, usable.xMax - menuRight - 6f - gap);
-            // 以菜单外边缘为基准，而不是以「菜单内选项」为基准：向左展开绝不压住主菜单。
+            // 宽选择页不要因初始右键位置靠中间而整体缩小。
+            // 当首页可以并排容纳两窗时，先平移主菜单留出完整宽度。
             float desiredWidth = panel.width * panel.scaleX;
+            float combined = desiredWidth + menu.width * menu.scaleX + gap + 12f;
+            if (!_menuDragPressed && combined <= usable.width - 8f &&
+                Math.Max(leftFree, rightFree) < desiredWidth) {
+                float moveRight = desiredWidth - leftFree;
+                float moveLeft = desiredWidth - rightFree;
+                float targetX = moveRight <= moveLeft ? menu.x + moveRight : menu.x - moveLeft;
+                targetX = ClampMenuCoordinate(targetX, usable.xMin, usable.xMax,
+                    menu.width * menu.scaleX);
+                menu.SetXY(targetX, menu.y);
+                menuLeft = menu.x;
+                menuRight = menu.x + menu.width * menu.scaleX;
+                leftFree = Math.Max(0f, menuLeft - usable.xMin - 6f - gap);
+                rightFree = Math.Max(0f, usable.xMax - menuRight - 6f - gap);
+            }
+            // 以菜单外边缘为基准，向左展开不覆盖主菜单。
             bool placeRight = rightFree >= desiredWidth || rightFree >= leftFree;
             float available = placeRight ? rightFree : leftFree;
             float fit = Math.Min(panel.scaleX, Math.Min(
