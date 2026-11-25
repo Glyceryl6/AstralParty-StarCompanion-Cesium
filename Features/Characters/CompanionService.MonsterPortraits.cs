@@ -87,9 +87,42 @@ namespace StarCompanion.Features {
                 // 优先取待机循环中间，避开尚未显示部件的第 0 帧。
                 foreach (float fraction in new[] { .25f, .5f, .08f }) {
                     if (!PortraitStillVisible(generation, req)) return false;
-                    if (await pose.SetClip(clip, fraction)) return true;
+                    if (await pose.SetClip(clip, fraction, () => PortraitStillVisible(generation, req))) return true;
                 }
             }
+            return false;
+        }
+
+        private static string PortraitResourceType(object? asset) {
+            if (asset == null || (asset is UnityEngine.Object obj && obj == null)) return "null";
+            return asset.GetType().FullName ?? asset.GetType().Name;
+        }
+
+        private async UniTask<bool> TryPreparePortraitAsset(int generation, MonsterPortraitRequest req,
+            CompanionIdlePortraitRenderer.FrozenPose pose, object? asset, bool explicitIdleKey) {
+            if (!PortraitStillVisible(generation, req)) return false;
+            CharacterAsset? characterAsset = asset as CharacterAsset;
+            RuntimeAnimatorController? controller = characterAsset != null ? characterAsset.animationController :
+                asset as RuntimeAnimatorController;
+            string controllerError = "缺少动画控制器";
+            if (controller != null) {
+                if (await pose.SetIdleState(controller, .25f, () => PortraitStillVisible(generation, req))) return true;
+                controllerError = pose.LastFailure;
+            }
+            if (!PortraitStillVisible(generation, req)) return false;
+            var candidates = new List<AnimationClip>();
+            if (characterAsset != null)
+                candidates.AddRange(CompanionIdlePortraitRenderer.IdleClips(characterAsset.animationClips));
+            if (controller != null)
+                candidates.AddRange(CompanionIdlePortraitRenderer.IdleClips(
+                    CompanionIdlePortraitRenderer.ControllerClips(controller)));
+            // 只有明确的独立 Idle 资源才可以直接作为片段播放；不会从任意图集取图。
+            if (explicitIdleKey && asset is AnimationClip idleClip && idleClip != null)
+                candidates.Add(idleClip);
+            if (candidates.Count > 0 && await TryPortraitClips(generation, req, pose, candidates)) return true;
+            string clipError = candidates.Count == 0 ? "未找到明确待机片段" : pose.LastFailure;
+            pose.LastFailure = "类型=" + PortraitResourceType(asset) + "；控制器=" + controllerError +
+                "；待机片段=" + candidates.Count + "；" + clipError;
             return false;
         }
 
@@ -111,34 +144,35 @@ namespace StarCompanion.Features {
                 string platform = AddressableLabel.GetPlatformLabel();
                 roleKey = label + "_" + platform;
                 idleKey = label + "_Idle_" + platform;
-                CharacterAsset? characterAsset = null;
-                // 原版 CharacterAssetManager 与 ExternalAssetManager 的两种资源来源。
-                // 即使 CharacterAsset 不存在或 controller 被裁剪，也继续找独立 Idle 资源。
+                object? roleAsset = null;
+                // 怪物与普通桌宠一样，优先加载游戏对局所用的 CharacterAsset。
                 try {
                     role = Addressables.LoadAssetAsync<object>(roleKey);
                     hasRole = true;
                     await role;
-                    characterAsset = role.Result as CharacterAsset;
-                    if (characterAsset == null) roleError = "未取得 CharacterAsset";
-                } catch (Exception ex) { roleError = ex.Message; }
+                    if (role.Status == AsyncOperationStatus.Succeeded) roleAsset = role.Result;
+                    else roleError = "加载状态=" + role.Status;
+                } catch (Exception ex) { roleError = "加载失败：" + ex.Message; }
                 if (!PortraitStillVisible(generation, req)) return;
                 copy = CompanionUnityCalls.Instantiate(source);
                 if (copy == null) throw new InvalidOperationException("无法创建怪物预览实例");
                 CharacterAnimator? character = CompanionUnityCalls.Character(copy);
                 if (character?.animator == null) throw new InvalidOperationException("预览对象缺少 Animator");
                 character.defaultAnimationScale = req.Skin.SkinScale.Count > 0 ? req.Skin.SkinScale[0] * 4f : 4f;
-                pose = CompanionIdlePortraitRenderer.CreatePose(copy, character.animator);
-                if (pose == null) throw new InvalidOperationException("无法创建原生 GoWrapper");
+                pose = CompanionIdlePortraitRenderer.CreatePose(copy, character.animator, out string poseError);
+                if (pose == null) throw new InvalidOperationException("无法激活离屏预览：" + poseError);
                 copy = null; // 由 pose 持有。
 
-                var candidates = new List<AnimationClip>();
-                if (characterAsset != null) {
-                    candidates.AddRange(CompanionIdlePortraitRenderer.IdleClips(characterAsset.animationClips));
-                    candidates.AddRange(CompanionIdlePortraitRenderer.IdleClips(
-                        CompanionIdlePortraitRenderer.ControllerClips(characterAsset.animationController)));
-                }
-                bool prepared = await TryPortraitClips(generation, req, pose, candidates);
-                string origin = "CharacterAsset.Idle";
+                bool prepared = false;
+                string origin = "CharacterAsset";
+                if (roleAsset != null) {
+                    try {
+                        prepared = await TryPreparePortraitAsset(generation, req, pose, roleAsset, false);
+                        if (!prepared) roleError = pose.LastFailure;
+                    } catch (Exception ex) {
+                        roleError = "类型=" + PortraitResourceType(roleAsset) + "；采样失败：" + ex.Message;
+                    }
+                } else if (string.IsNullOrEmpty(roleError)) roleError = "资源为空";
                 if (!PortraitStillVisible(generation, req)) return;
                 if (!prepared) {
                     try {
@@ -146,21 +180,19 @@ namespace StarCompanion.Features {
                         hasIdle = true;
                         await idle;
                         if (!PortraitStillVisible(generation, req)) return;
-                        if (idle.Result is AnimationClip idleClip) {
-                            prepared = await TryPortraitClips(generation, req, pose, new[] { idleClip });
-                            origin = "独立 Idle";
-                            if (!prepared) idleError = "独立 Idle 无可见姿态";
-                        } else idleError = "资源不是 AnimationClip";
-                    } catch (Exception ex) { idleError = ex.Message; }
+                        // 不再把非 AnimationClip 的返回值直接当成最终失败。
+                        // 若此键实际返回 CharacterAsset 或控制器，也按完整动画处理。
+                        if (idle.Status == AsyncOperationStatus.Succeeded) {
+                            prepared = await TryPreparePortraitAsset(generation, req, pose, idle.Result, true);
+                            origin = "独立 Idle 资源";
+                            if (!prepared) idleError = pose.LastFailure;
+                        } else idleError = "加载状态=" + idle.Status;
+                    } catch (Exception ex) { idleError = "加载/采样失败：" + ex.Message; }
                 }
                 if (!PortraitStillVisible(generation, req)) return;
-                if (!prepared && characterAsset?.animationController != null) {
-                    // 保留控制器明确的 Idle/Stand 状态作为最后一种动画来源。
-                    prepared = await pose.SetIdleState(characterAsset.animationController, .25f);
-                    origin = "Animator.Idle";
-                }
-                if (!PortraitStillVisible(generation, req)) return;
-                if (!prepared) throw new InvalidOperationException("未得到完整待机姿态；" + roleError + "；" + idleError);
+                if (!prepared) throw new InvalidOperationException("未得到完整待机姿态；角色资源[" +
+                    roleError + "]；独立 Idle[" + idleError + "]");
+                origin += " / " + pose.SourceDescription;
 
                 NTexture? image = CompanionIdlePortraitRenderer.Capture(pose, out string captureError);
                 if (!PortraitStillVisible(generation, req)) {

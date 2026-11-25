@@ -21,6 +21,9 @@ namespace StarCompanion.Features {
             internal readonly Animator Animator;
             internal readonly GoWrapper Wrapper;
             internal Rect Bounds;
+            internal string LastFailure = "";
+            internal string SourceDescription = "";
+            private const int MaxPoseFrames = 12;
             private PlayableGraph _graph;
             private bool _hasGraph;
             private bool _disposed;
@@ -33,17 +36,19 @@ namespace StarCompanion.Features {
                 Wrapper = wrapper;
             }
 
-            internal async UniTask<bool> SetClip(AnimationClip clip, float fraction) {
+            internal async UniTask<bool> SetClip(AnimationClip clip, float fraction, Func<bool> stillVisible) {
                 ResetPlayback();
+                LastFailure = "";
+                SourceDescription = "片段 " + CompanionUnityCalls.Name(clip);
                 float seconds = Math.Max(0f, CompanionUnityCalls.ClipLength(clip) * fraction);
-                // 游戏的 CharacterAnimator.PlayAnimationByPlayable 也使用同一个 PlayClip API。
-                // 先让原生图真正求值，避免刚 Rebind 的 Animator 仍显示空 Sprite。
+                // 包装器必须处于激活状态；在 Hidden VUI 层播放，避免污染首页画面。
                 if (CompanionUnityCalls.PlayBattleClip(Animator, clip, out _graph)) {
                     _hasGraph = true;
                     await UniTask.NextFrame();
+                    if (!stillVisible()) return false;
                     if (CompanionUnityCalls.HoldGraph(_graph, seconds)) {
                         await UniTask.NextFrame();
-                        if (Measure()) return true;
+                        if (stillVisible() && Measure()) return true;
                     }
                     ResetPlayback();
                 }
@@ -53,45 +58,110 @@ namespace StarCompanion.Features {
                         _animatorFrozen = true;
                         RawSample(clip, RawGameObject(Animator), seconds);
                         await UniTask.NextFrame();
-                        if (Measure()) return true;
+                        if (stillVisible() && Measure()) return true;
                     }
-                } catch (Exception) { }
+                } catch (Exception ex) { LastFailure = "片段采样失败：" + ex.Message; }
                 ResetPlayback();
-                // 最后使用已经自然更新的完整动画帧，并停止图；不是 Sprite 碎片回退。
+                if (!stillVisible()) return false;
+                // 求值接口不可用时，允许完整待机片段自然播放几帧后再停止。
                 if (CompanionUnityCalls.PlayBattleClip(Animator, clip, out _graph)) {
                     _hasGraph = true;
-                    await UniTask.NextFrame();
-                    await UniTask.NextFrame();
-                    try { RawStopGraph(_graph); }
-                    catch (Exception) { ResetPlayback(); return false; }
-                    return Measure();
-                }
+                    for (int frame = 0; frame < MaxPoseFrames; frame++) {
+                        await UniTask.NextFrame();
+                        if (!stillVisible()) return false;
+                        if (frame < 1 || !Measure()) continue;
+                        try { RawStopGraph(_graph); }
+                        catch (Exception ex) { LastFailure = "停止片段失败：" + ex.Message; break; }
+                        return true;
+                    }
+                } else if (string.IsNullOrEmpty(LastFailure)) LastFailure = "无法播放待机片段";
+                if (string.IsNullOrEmpty(LastFailure)) LastFailure = "片段未生成可见姿态";
+                ResetPlayback();
                 return false;
             }
 
-            internal async UniTask<bool> SetIdleState(RuntimeAnimatorController controller, float fraction) {
+            // 怪物在原版地图由 CharacterAsset.animationController 驱动；并不保证存在
+            // 名为 Idle 的独立资源，甚至控制器的默认状态也不一定叫 Idle。
+            internal async UniTask<bool> SetIdleState(RuntimeAnimatorController controller, float fraction,
+                Func<bool> stillVisible) {
                 ResetPlayback();
-                if (!CompanionUnityCalls.SetController(Animator, controller) ||
-                    !CompanionUnityCalls.Rebind(Animator)) return false;
+                LastFailure = "";
+                string controllerName = CompanionUnityCalls.Name(controller);
+                if (!CompanionUnityCalls.SetController(Animator, controller)) {
+                    LastFailure = "无法绑定控制器 " + controllerName;
+                    return false;
+                }
+                // 新实例上绑定控制器本身就会初始化。Rebind/Update 不可用时仍可自然更新。
+                CompanionUnityCalls.Rebind(Animator);
+                try { RawUpdate(Animator); } catch (Exception) { }
                 int hash = 0;
                 foreach (string name in new[] { "Idle", "Stand", "Standby" }) {
                     hash = CompanionUnityCalls.FindState(Animator, name);
                     if (hash != 0) break;
                 }
-                if (hash == 0) return false;
-                try {
-                    RawPlay(Animator, hash, fraction);
+                bool explicitIdle = false;
+                if (hash != 0) {
+                    try { RawPlay(Animator, hash, fraction); explicitIdle = true; }
+                    catch (Exception) { /* 自然进入原版默认状态。 */ }
                     try { RawUpdate(Animator); } catch (Exception) { }
-                    await UniTask.NextFrame();
-                    if (!CompanionUnityCalls.TryFreezeAnimator(Animator, out _animatorSpeed)) return false;
-                    _animatorFrozen = true;
-                    return Measure();
-                } catch (Exception) { return false; }
+                }
+                // 首选明确待机状态；无该名称/失败时按原版初始化后的默认状态采样。
+                for (int attempt = 0; attempt < (explicitIdle ? 2 : 1); attempt++) {
+                    if (attempt == 1) {
+                        ResetPlayback();
+                        if (!CompanionUnityCalls.SetController(Animator, controller)) {
+                            LastFailure = "无法重新绑定控制器 " + controllerName;
+                            return false;
+                        }
+                        CompanionUnityCalls.Rebind(Animator);
+                        try { RawUpdate(Animator); } catch (Exception) { }
+                    }
+                    string source = explicitIdle && attempt == 0 ? "明确待机状态" : "默认状态";
+                    SourceDescription = "控制器 " + controllerName + " / " + source;
+                    for (int frame = 0; frame < MaxPoseFrames; frame++) {
+                        await UniTask.NextFrame();
+                        if (!stillVisible()) return false;
+                        if (frame < 1 || !Measure()) continue;
+                        int state = CompanionUnityCalls.CurrentState(Animator);
+                        // 需要实际进入控制器状态，不能把未求值的预制体当成待机画面。
+                        if (state == 0) { LastFailure = "控制器尚未进入有效状态"; continue; }
+                        if (explicitIdle && attempt == 0 && state != hash) {
+                            // FindState 可能返回 shortNameHash；用 IsName 判断避免只比较完整路径。
+                            bool isIdle = false;
+                            foreach (string name in new[] { "Idle", "Stand", "Standby" })
+                                if (CompanionUnityCalls.TryActionProgress(Animator, name, out _, out _)) {
+                                    isIdle = true; break;
+                                }
+                            if (!isIdle) { LastFailure = "明确待机状态已退出"; break; }
+                        }
+                        if (!CompanionUnityCalls.TryFreezeAnimator(Animator, out _animatorSpeed)) {
+                            LastFailure = "无法冻结控制器姿态";
+                            break;
+                        }
+                        _animatorFrozen = true;
+                        await UniTask.NextFrame();
+                        if (!stillVisible()) return false;
+                        if (Measure()) {
+                            AnimationClip? current = CompanionUnityCalls.MotionClip(Animator, false);
+                            SourceDescription += " / state=" + state + (current == null ? "" :
+                                " / clip=" + CompanionUnityCalls.Name(current));
+                            return true;
+                        }
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(LastFailure)) LastFailure = "控制器未生成可见姿态";
+                ResetPlayback();
+                return false;
             }
 
             internal bool Measure() {
-                if (!TryPoseRect(Instance, Wrapper.cachedTransform, out Rect rect)) return false;
+                if (!TryPoseRect(Instance, Wrapper.cachedTransform, out Rect rect, out string reason)) {
+                    LastFailure = reason;
+                    return false;
+                }
                 Bounds = rect;
+                LastFailure = "";
                 return true;
             }
 
@@ -116,18 +186,25 @@ namespace StarCompanion.Features {
             }
         }
 
-        internal static FrozenPose? CreatePose(GameObject instance, Animator animator) {
+        internal static FrozenPose? CreatePose(GameObject instance, Animator animator, out string reason) {
+            reason = "";
             GoWrapper? wrapper = null;
             try {
-                // 与 ExternalAssetManager.PlayAnimationInUI 使用完全相同的角色包装器。
                 wrapper = new GoWrapper(instance);
+                // FairyGUI.DisplayObject.CreateGameObject 明确调用 SetActive(false)。
+                // 普通桌宠挂入 GGraph 后会自动激活；离屏包装器没有父容器，不会自动激活。
+                // 必须先切到隐藏层并远离舞台，再显式启用包装器与预览实例。
                 wrapper.layer = CaptureCamera.hiddenLayer;
                 wrapper.SetPosition(2048f, 2048f, 0f);
-                // 隐藏层中的 Animator 仍需更新精灵和骨骼，不能因相机不可见而裁剪动画。
+                RawSetActive(wrapper.gameObject, true);
+                RawSetActive(instance, true);
+                if (!RawActiveInHierarchy(wrapper.gameObject) || !RawActiveInHierarchy(instance))
+                    throw new InvalidOperationException("离屏包装器或预览实例未激活");
                 try { RawAlwaysAnimate(animator); } catch (Exception) { }
                 CompanionUnityCalls.ClearController(animator);
                 return new FrozenPose(instance, animator, wrapper);
-            } catch (Exception) {
+            } catch (Exception ex) {
+                reason = ex.Message;
                 if (wrapper != null) { try { wrapper.Dispose(); } catch (Exception) { } }
                 return null;
             }
@@ -172,7 +249,7 @@ namespace StarCompanion.Features {
             RenderTexture? previousCameraTarget = null;
             bool saved = false;
             try {
-                if (!pose.Measure()) { reason = "完整姿态没有可见范围"; return null; }
+                if (!pose.Measure()) { reason = "完整姿态没有可见范围：" + pose.LastFailure; return null; }
                 Rect rect = pose.Bounds;
                 float size = Math.Max(.001f, Math.Max(rect.width, rect.height) * Padding);
                 // FairyGUI 原生 CaptureCamera.Capture 已经负责正交投影、透明背景、
@@ -246,18 +323,24 @@ namespace StarCompanion.Features {
             } catch (Exception) { return false; }
         }
 
-        private static bool TryPoseRect(GameObject instance, Transform relative, out Rect rect) {
+        private static bool TryPoseRect(GameObject instance, Transform relative, out Rect rect, out string reason) {
             rect = default;
+            reason = "";
             try {
                 float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                if (!RawActiveInHierarchy(instance)) { reason = "预览实例未激活"; return false; }
+                int total = 0, active = 0, visible = 0;
                 foreach (Renderer renderer in RawRenderers(instance)) {
+                    total++;
                     if (renderer == null || !RawEnabled(renderer) || !RawActiveInHierarchy(RawGameObject(renderer))) continue;
+                    active++;
                     if (renderer is SpriteRenderer sprite) {
                         if (RawSprite(sprite) == null) continue;
                         try { if (RawAlpha(sprite) <= .01f) continue; } catch (Exception) { }
                     } else if (!(renderer is MeshRenderer || renderer is SkinnedMeshRenderer)) continue;
                     Bounds bounds = RawBounds(renderer);
                     if (bounds.size.x <= .0001f || bounds.size.y <= .0001f) continue;
+                    visible++;
                     // 8 个包围盒角点全部转换到包装器的本地坐标，支持偏移/缩放不同的怪物。
                     for (int i = 0; i < 8; i++) {
                         Vector3 v = RawInverse(relative, new Vector3((i & 1) == 0 ? bounds.min.x : bounds.max.x,
@@ -267,12 +350,17 @@ namespace StarCompanion.Features {
                     }
                 }
                 if (x1 <= x0 || y1 <= y0 || float.IsNaN(x0) || float.IsNaN(y0) ||
-                    float.IsInfinity(x1) || float.IsInfinity(y1)) return false;
+                    float.IsInfinity(x1) || float.IsInfinity(y1)) {
+                    reason = "无有效渲染边界（Renderer=" + total + "，激活=" + active + "，有图=" + visible + "）";
+                    return false;
+                }
                 rect = Rect.MinMaxRect(x0, y0, x1, y1);
                 return true;
-            } catch (Exception) {
+            } catch (Exception ex) {
                 // 已有桌宠点击范围使用同一完整 SpriteRenderer 集合，作为兼容路径。
-                return CompanionUnityCalls.TrySpriteRect(instance, relative, out rect);
+                if (CompanionUnityCalls.TrySpriteRect(instance, relative, out rect)) return true;
+                reason = "渲染边界读取失败：" + ex.Message;
+                return false;
             }
         }
 
@@ -283,6 +371,7 @@ namespace StarCompanion.Features {
         }
         private static void DestroyTexture(Texture texture) { try { RawDestroy(texture); } catch (Exception) { } }
 
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawSetActive(GameObject obj, bool value) => obj.SetActive(value);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawAlwaysAnimate(Animator a) => a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         [MethodImpl(MethodImplOptions.NoInlining)] private static Camera? RawCaptureCamera() => GameObject.Find(CaptureCamera.Name)?.GetComponent<CaptureCamera>()?.cachedCamera;
         [MethodImpl(MethodImplOptions.NoInlining)] private static RenderTexture? RawCameraTarget(Camera camera) => camera.targetTexture;
