@@ -22,5 +22,24 @@
     <Reference Include="Google.Protobuf.Runtime"><HintPath>refs\Google.Protobuf.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="FairyGUI" Condition="Exists('refs\FairyGUI.dll')"><HintPath>refs\FairyGUI.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
+  <!-- 增量包从旧目录迁移到 Features；避免复制覆盖升级时重复编译旧源码。 -->
+  <ItemGroup>
+    <Compile Remove="Features/Companion/**/*.cs" />
+    <Compile Remove="Domain/**/*.cs" />
+    <Compile Remove="UI/**/*.cs" />
+  </ItemGroup>
   <ItemGroup><None Update="StarCompanion.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup>
+    <Compile Remove="Features\Companion\CompanionService.BattleMotion.cs" />
+    <Compile Remove="Features\Companion\CompanionService.Motion.cs" />
+    <Compile Remove="Features\Companion\HeroPanelVisibility.cs" />
+    <Compile Remove="Features\Companion\CompanionService.Appearance.cs" />
+    <Compile Remove="Features\Companion\CompanionService.HeroGrid.cs" />
+    <Compile Remove="Features\Companion\CompanionService.Menu.cs" />
+    <Compile Remove="Features\Companion\CompanionService.NativeCards.cs" />
+    <Compile Remove="Features\Companion\CompanionService.NativeUi.cs" />
+    <Compile Remove="Features\Companion\CompanionService.NativeWindow.cs" />
+    <Compile Remove="Features\Companion\CompanionService.Presentation.cs" />
+    <Compile Remove="Features\Companion\CompanionService.SkinScrollbar.cs" />
+  </ItemGroup>
 </Project>

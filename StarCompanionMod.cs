@@ -1,5 +1,5 @@
 using CesiumLoader.SDK.Mods;
-using StarCompanion.Features.Companion;
+using StarCompanion.Features;
 using UnityEngine.SceneManagement;
 
 namespace StarCompanion {

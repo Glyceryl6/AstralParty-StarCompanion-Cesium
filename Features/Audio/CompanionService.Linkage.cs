@@ -1,0 +1,107 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using Tools;
+using UI;
+
+namespace StarCompanion.Features {
+    internal sealed partial class CompanionService {
+        // 联动判断只由主桌宠执行，单次进入首页至多选出一条台词。
+        // 对局 BattleLogic.GetHeroShowVoice 使用 ShowVoice[其他角色ID] 找特殊入场语音，
+        // ShowVoice[0] 则是普通入场语音。本初版不假定任何角色的具体 ID。
+        private bool _linkageVoiceEnabled = true;
+        private bool _playLinkageOnHomeEnter;
+        private bool _homeLinkageEvaluated;
+        private CompanionService? _homeLinkageSpeaker;
+
+        private struct LinkageVoiceCandidate {
+            internal CompanionService Speaker;
+            internal int EventId;
+            internal int BankId;
+
+            internal LinkageVoiceCandidate(CompanionService speaker, int eventId, int bankId) {
+                Speaker = speaker;
+                EventId = eventId;
+                BankId = bankId;
+            }
+        }
+
+        private void TryPlayHomeLinkageVoice() {
+            if (_slotIndex != 0 || _home == null || !_shown || _host == null ||
+                !UIManager.hasInstance || UIManager.inst.currentPanel != _home ||
+                _companionCount < 2 || _homeLinkageEvaluated ||
+                _otherCompanions.Count != _companionCount - 1) return;
+
+            // 等每位桌宠选好角色与皮肤再判断。空角色时暂时不作决定，
+            // 防止首次进入首页的异步数据初始化遗漏角色组合。
+            // 怪物不参与角色联动，但不应阻止同屏其他英雄匹配组合。
+            var members = new List<CompanionService>();
+            if (_skin == null || (_hero == null && _monster == null)) return;
+            if (_hero != null) members.Add(this);
+            foreach (CompanionService companion in _otherCompanions) {
+                if (!companion._shown || companion._host == null ||
+                    companion._home != _home || companion._skin == null ||
+                    (companion._hero == null && companion._monster == null)) return;
+                if (companion._hero != null) members.Add(companion);
+            }
+            _homeLinkageEvaluated = true;
+            if (members.Count < 2 || !_voiceEnabled || !_linkageVoiceEnabled ||
+                !_playLinkageOnHomeEnter) return;
+
+            var matches = new List<LinkageVoiceCandidate>();
+            foreach (CompanionService speaker in members) {
+                if (!speaker.CanPlayIndividualVoice()) continue;
+                CharacterVoiceConfigure? voice = speaker._skin!.Voice.GetVoiceConfigure();
+                if (voice == null || voice.ShowVoice == null) continue;
+                voice.ShowVoice.TryGetValue(0, out int ordinaryEvent);
+
+                foreach (CompanionService partner in members) {
+                    if (ReferenceEquals(speaker, partner) ||
+                        speaker._hero!.HeroId == partner._hero!.HeroId) continue;
+                    // 只使用明确标记了另一位在场角色的专属事件。
+                    if (!voice.ShowVoice.TryGetValue(partner._hero!.HeroId, out int specialEvent) ||
+                        specialEvent <= 0 || specialEvent == ordinaryEvent) continue;
+                    bool duplicate = false;
+                    foreach (LinkageVoiceCandidate existing in matches) {
+                        if (ReferenceEquals(existing.Speaker, speaker) && existing.EventId == specialEvent) {
+                            duplicate = true;
+                            break;
+                        }
+                    }
+                    if (!duplicate)
+                        matches.Add(new LinkageVoiceCandidate(speaker, specialEvent, voice.SoundBank));
+                }
+            }
+            if (matches.Count == 0) return; // 没有可靠联动配置时，保持完全安静。
+
+            // 本阶段只播一条，多个候选随机挑选，后续可为个别角色扩展有序对话。
+            LinkageVoiceCandidate chosen = matches[_voiceRandom.Next(matches.Count)];
+            _homeLinkageSpeaker = chosen.Speaker;
+            chosen.Speaker.RequestLinkageVoice(chosen.EventId, chosen.BankId);
+        }
+
+        private void ForgetLinkageSpeakerOnManualAction() {
+            CompanionService root = _rootCompanion ?? this;
+            if (ReferenceEquals(root._homeLinkageSpeaker, this))
+                root._homeLinkageSpeaker = null;
+        }
+
+        private void OnHomeRosterChanged() {
+            CompanionService root = _rootCompanion ?? this;
+            root.CancelHomeLinkageVoice();
+            // 更改角色或桌宠数量不是「进入首页」，不应重新自动播放入场语音。
+            // 下一次真正离开并返回 HomePanel 时再重新评估联动。
+            root._homeLinkageEvaluated = true;
+            root.ResetVoiceForSelection();
+            foreach (CompanionService pet in root._otherCompanions)
+                pet.ResetVoiceForSelection();
+        }
+
+        private void CancelHomeLinkageVoice() {
+            CompanionService root = _rootCompanion ?? this;
+            CompanionService? speaker = root._homeLinkageSpeaker;
+            root._homeLinkageSpeaker = null;
+            if (speaker != null) speaker.ResetVoiceForSelection();
+        }
+    }
+}

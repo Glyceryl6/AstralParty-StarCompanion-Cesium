@@ -1,0 +1,212 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using CesiumLoader.SDK.Logging;
+using Cysharp.Threading.Tasks;
+using FairyGUI;
+using UnityEngine;
+using UI;
+using Tools;
+
+namespace StarCompanion.Features {
+    /// <summary>
+    /// 使用游戏自己的 CharacterVoiceConfigure + Wwise Event，不替换系统语音通道。
+    /// 只停止本 Mod 持有的 playing ID；音频 Bank 引用也只释放本 Mod 自己获取的那一份。
+    /// </summary>
+    internal sealed partial class CompanionService {
+        private bool _voiceEnabled = true;  // 总开关
+        private bool _individualVoiceEnabled = true;
+        private bool CanPlayIndividualVoice() => _voiceEnabled && _individualVoiceEnabled;
+
+        private void SetIndividualVoiceEnabled(bool enabled) {
+            if (_individualVoiceEnabled == enabled) return;
+            _individualVoiceEnabled = enabled;
+            if (!enabled) ResetVoiceForSelection();
+            SyncAnimationSoundFilter();
+            PersistProfile(profile => profile.VoiceEnabled = enabled);
+        }
+
+        private void ApplyIndividualVoiceFromConfig() {
+            if (_profile == null) return;
+            bool enabled = _profile.VoiceEnabled;
+            if (enabled == _individualVoiceEnabled) return;
+            _individualVoiceEnabled = enabled;
+            if (!enabled) ResetVoiceForSelection();
+            SyncAnimationSoundFilter();
+        }
+        private readonly System.Random _voiceRandom = new System.Random();
+        private int _voiceGeneration;
+        private int _voiceLoadedBank;
+        private int _voiceLoadingBank;
+        private int _voicePendingEvent;
+        private bool _voicePendingAutomaticEntrance;
+        private bool _newPetVoicePending;
+        private uint _voicePlayingId;
+        private bool _voiceWarned;
+
+        private void SetVoiceEnabled(bool enabled) {
+            if (_voiceEnabled == enabled) return;
+            ApplyVoiceToAllCompanions(enabled);
+            try {
+                if (_config != null) {
+                    _config.Set("companion.voiceEnabled", enabled);
+                    _config.SaveIfDirty();
+                }
+            } catch (Exception ex) {
+                SdkLog.Warn("StarCompanion", "保存语音设置失败：" + ex.Message);
+            }
+        }
+
+        // 角色、皮肤切换 / 退出首页时取消过时的异步请求并立即中止之前的台词。
+        private void ResetVoiceForSelection() {
+            _voiceGeneration++;
+            StopOwnVoice();
+            _voicePendingEvent = 0;
+            _voicePendingAutomaticEntrance = false;
+            _newPetVoicePending = false;
+            _voiceLoadingBank = 0;
+            int bank = _voiceLoadedBank;
+            _voiceLoadedBank = 0;
+            if (bank != 0) {
+                try { SimpleSingletonProvider<Core.AudioManager>.inst.UnloadBank(bank); }
+                catch (Exception ex) { WarnVoiceOnce("释放角色语音资源失败：" + ex.Message); }
+            }
+        }
+
+        private void StopOwnVoice() {
+            uint id = _voicePlayingId;
+            _voicePlayingId = 0;
+            if (id == 0u) return;
+            try {
+                // AudioManager.StopPlayingBGM 实际封装 AkSoundEngine.StopPlayingID，
+                // 对单个声音实例生效，不会停止背景音乐或其他事件。
+                SimpleSingletonProvider<Core.AudioManager>.inst.StopPlayingBGM(id);
+            } catch (Exception ex) { WarnVoiceOnce("停止角色语音失败：" + ex.Message); }
+        }
+
+        private void RequestActionVoice(string clip) {
+            // 自动入场在多桌宠模式下绝不播放普通语音，也不打断已排好的联动台词。
+            bool newPetEntrance = clip == "Show" && _automaticEntranceAction && _permitNewEntranceVoice;
+            if (clip == "Show" && _automaticEntranceAction && IsMultipleCompanionsVisible() &&
+                !newPetEntrance) return;
+            if (newPetEntrance) _permitNewEntranceVoice = false;
+            StopOwnVoice();
+            _voicePendingEvent = 0;
+            _voicePendingAutomaticEntrance = false;
+            _newPetVoicePending = newPetEntrance;
+            // 怪物也可能在其 StandingPainting.Voice 中配置 Wwise 台词。
+            // 有明确事件时按与角色相同的规则加载，没有事件则保持安静。
+            if (!CanPlayIndividualVoice() || _skin == null || clip == "Idle") return;
+            try {
+                int voiceId = _skin.Voice;
+                CharacterVoiceConfigure? config = voiceId.GetVoiceConfigure();
+                if (config == null) return;
+                int eventId = ResolveVoiceEvent(config, clip);
+                if (eventId <= 0) return;
+                _voicePendingEvent = eventId;
+                _voicePendingAutomaticEntrance = clip == "Show" && _automaticEntranceAction;
+                int bank = config.SoundBank;
+                if (bank == 0 || bank == _voiceLoadedBank) {
+                    PlayPendingVoice();
+                } else if (_voiceLoadingBank != bank) {
+                    _voiceLoadingBank = bank;
+                    LoadVoiceBankAsync(_voiceGeneration, bank).Forget();
+                }
+            } catch (Exception ex) { WarnVoiceOnce("读取角色语音失败：" + ex.Message); }
+        }
+
+        // 由首页联动协调器选择专用事件；不再让每个角色自行随机挑一条普通入场语音。
+        private void RequestLinkageVoice(int eventId, int bankId) {
+            if (!CanPlayIndividualVoice() || !IsMultipleCompanionsVisible() || _home == null || eventId <= 0)
+                return;
+            ResetVoiceForSelection();
+            _voicePendingEvent = eventId;
+            _voicePendingAutomaticEntrance = false;
+            if (bankId == 0 || bankId == _voiceLoadedBank) {
+                PlayPendingVoice();
+            } else {
+                _voiceLoadingBank = bankId;
+                LoadVoiceBankAsync(_voiceGeneration, bankId).Forget();
+            }
+        }
+
+        private int ResolveVoiceEvent(CharacterVoiceConfigure config, string clip) {
+            // 仅使用动作本身有明确游戏语音含义的字段，不再将通用事件音效
+            // EventVoice、商店问候 ShopVoice 或防御语音 DefVoice 误当作受伤、
+            // 吃礼物、闪避、死亡等动作的语音。没有专用语音的动作保持安静。
+            switch (clip) {
+                case "Show": return PickRandomShowVoice(config);
+                case "Walk":
+                case "Walk-Back": return config.MoveVoice;
+                case "Attack": return config.AtkVoice;
+                case "Talent": return config.SkillVoice;
+                case "Cheer": return config.WinVoice;
+                // 原版 HeroVoiceType 没有死亡/闪避专用 Voice 项；
+                // 不能以 KillVoice、DefVoice 或通用 EventVoice 冒充。
+                case "Die": case "Dead": case "Dodge": return 0;
+                default: return 0;
+            }
+        }
+
+        private int PickRandomShowVoice(CharacterVoiceConfigure config) {
+            // BattleLogic.GetHeroShowVoice：0 是普通入场，其他键是同场角色 ID。
+            // 单桌宠不能随机抽取可能属于其他角色的联动台词。
+            return config.ShowVoice != null && config.ShowVoice.TryGetValue(0, out int eventId)
+                ? eventId : 0;
+        }
+
+        private async UniTaskVoid LoadVoiceBankAsync(int generation, int bankId) {
+            bool acquired = false;
+            try {
+                await SimpleSingletonProvider<Core.AudioManager>.inst.LoadBank(bankId);
+                acquired = true;
+                // 加载可能跨越换角色、关闭菜单、离开首页；旧 Bank 不得用于新角色。
+                if (generation != _voiceGeneration || !CanPlayIndividualVoice() || _home == null ||
+                    _voiceLoadingBank != bankId) return;
+                _voiceLoadingBank = 0;
+                _voiceLoadedBank = bankId;
+                acquired = false; // 转交给服务持有，Detach/换角时再释放。
+                PlayPendingVoice();
+            } catch (Exception ex) {
+                if (generation == _voiceGeneration) {
+                    _voiceLoadingBank = 0;
+                    _voicePendingEvent = 0;
+                    _voicePendingAutomaticEntrance = false;
+                    _newPetVoicePending = false;
+                    WarnVoiceOnce("加载角色语音失败：" + ex.Message);
+                }
+            } finally {
+                if (acquired) {
+                    try { SimpleSingletonProvider<Core.AudioManager>.inst.UnloadBank(bankId); }
+                    catch (Exception) { /* 异步返回后 UI 已关闭。 */ }
+                }
+            }
+        }
+
+        private void PlayPendingVoice() {
+            int eventId = _voicePendingEvent;
+            bool autoEntrance = _voicePendingAutomaticEntrance;
+            _voicePendingEvent = 0;
+            _voicePendingAutomaticEntrance = false;
+            if (eventId == 0 || !CanPlayIndividualVoice() || _home == null ||
+                (autoEntrance && IsMultipleCompanionsVisible() && !_newPetVoicePending)) return;
+            _newPetVoicePending = false;
+            try {
+                // 多桌宠不能共用 Stage 的同一个 Wwise GameObject：按角色实例播放，
+                // 避免同一对象的声音实例限制使后进入首页的角色没有台词。
+                GameObject target = _previewObject ?? _walkPreviewObject ?? Stage.inst.gameObject;
+                uint id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(eventId, target);
+                if (id == 0u && target != Stage.inst.gameObject)
+                    id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(
+                        eventId, Stage.inst.gameObject);
+                _voicePlayingId = id;
+            } catch (Exception ex) { WarnVoiceOnce("播放角色语音失败：" + ex.Message); }
+        }
+
+        private void WarnVoiceOnce(string reason) {
+            if (_voiceWarned) return;
+            _voiceWarned = true;
+            SdkLog.Warn("StarCompanion", reason);
+        }
+    }
+}

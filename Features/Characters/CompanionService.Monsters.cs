@@ -1,0 +1,122 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using GameLogic;
+using Tools;
+using UI;
+
+namespace StarCompanion.Features {
+    internal sealed partial class CompanionService {
+        private MonsterInfoConfigure? _monster;
+        private string _savedKind = "hero";
+        private int _savedMonsterId;
+        private bool IsMonster => _monster != null;
+
+        private string CurrentSubjectName() => _monster != null ? MonsterName(_monster) :
+            (_hero != null ? HeroDisplayName(_hero) : "桌宠");
+
+        private static string MonsterName(MonsterInfoConfigure monster) =>
+            CompanionMonsterNames.Resolve(monster);
+
+        private List<MonsterInfoConfigure> AvailableMonsters() {
+            var monsters = new List<MonsterInfoConfigure>();
+            if (StaticConfigure.Monster?.InfoDict == null) return monsters;
+            foreach (KeyValuePair<int, MonsterInfoConfigure> entry in StaticConfigure.Monster.InfoDict) {
+                MonsterInfoConfigure monster = entry.Value;
+                if (monster != null && monster.StandingPainting != 0 &&
+                    MonsterSkin(monster) != null) monsters.Add(monster);
+            }
+            monsters.Sort((a, b) => {
+                int result = a.OrderWeight.CompareTo(b.OrderWeight);
+                return result != 0 ? result : a.Id.CompareTo(b.Id);
+            });
+            return monsters;
+        }
+
+        private static SkinStandingPaintingConfigureItem? MonsterSkin(MonsterInfoConfigure monster) {
+            try {
+                // 与 InternalAssetManager.PreLoadMonsterAsset 相同的怪物立绘选择方式。
+                var cards = GameLogicManager.inst?.heroCard;
+                if (cards != null) {
+                    SkinStandingPaintingConfigureItem? configured =
+                        cards.GetConfigStandingPainting(0, 0, monster.StandingPainting);
+                    if (configured != null) return configured;
+                }
+                if (StaticConfigure.Skin?.StandingPaintingDict != null &&
+                    StaticConfigure.Skin.StandingPaintingDict.TryGetValue(monster.StandingPainting,
+                        out var group) && group.SkinStandingPaintingConfigureItems.Count > 0)
+                    return group.SkinStandingPaintingConfigureItems[0];
+            } catch (Exception) { /* 未装载的怪物留给下一次 UI 初始化。 */ }
+            return null;
+        }
+
+        /// <summary>
+        /// 地图像素头像 CharacterMap 和一般高清整身图都不是战斗 Bust。
+        /// 只选资源配置中明确的 UT_Monster_Bust_（或相同 Bust 命名）素材，
+        /// 不再把 GetBust()[0] 的任意全身大图当成战斗半身像。
+        /// 资源未配置时留空，由选择列表显示名称，不凭怪物 ID 拼接猜测路径。
+        /// </summary>
+        private static string MonsterBustPortrait(MonsterInfoConfigure monster,
+            SkinStandingPaintingConfigureItem skin) {
+            try {
+                var busts = skin.GetBust();
+                if (busts != null) {
+                    foreach (string resource in busts) {
+                        if (IsMonsterBustName(resource)) return resource;
+                    }
+                }
+                // 角色升级立绘属于另一种资源，不作为怪物战斗 Bust 回退。
+            } catch (Exception) { /* 单个怪物缺少战斗资源不影响其它怪物。 */ }
+            return "";
+        }
+
+        private static bool IsMonsterBustName(string? resource) {
+            if (string.IsNullOrEmpty(resource)) return false;
+            int start = resource.LastIndexOf('/') + 1;
+            string file = resource.Substring(start);
+            return file.StartsWith("UT_Monster_Bust_", StringComparison.OrdinalIgnoreCase) ||
+                file.StartsWith("Monster_Bust_", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool PopulateInitialMonster() {
+            if (_savedKind != "monster") return false;
+            List<MonsterInfoConfigure> monsters = AvailableMonsters();
+            if (monsters.Count == 0) return false;
+            MonsterInfoConfigure chosen = monsters.Find(m => m.Id == _savedMonsterId) ?? monsters[0];
+            SelectMonster(chosen, false);
+            return true;
+        }
+
+        private void SelectMonster(MonsterInfoConfigure monster, bool fromUser) {
+            SkinStandingPaintingConfigureItem? skin = MonsterSkin(monster);
+            if (skin == null) return;
+            if (fromUser) OnHomeRosterChanged();
+            ResetVoiceForSelection();
+            _hero = null;
+            _monster = monster;
+            _skin = skin;
+            _savedKind = "monster";
+            _savedMonsterId = monster.Id;
+            _savedSkinId = 0;
+            SaveSelection();
+            RefreshRootMenuTitle();
+            RenderSelectedHero();
+            RequestAnimation("Show", 1.6f, automaticEntrance: !fromUser);
+        }
+
+        private void ShowMonsterMenu(FairyGUI.GObject anchor) {
+            if (_submenuKind == "monster" && _submenu?.parent != null) return;
+            var choices = new List<MenuChoice>();
+            foreach (MonsterInfoConfigure monster in AvailableMonsters()) {
+                MonsterInfoConfigure selected = monster;
+                SkinStandingPaintingConfigureItem? skin = MonsterSkin(monster);
+                if (skin == null) continue;
+                string portrait = MonsterBustPortrait(monster, skin);
+                choices.Add(Choice(MonsterName(monster), portrait,
+                    () => { SelectMonster(selected, true); UpdateCardSelection(selected.Id); },
+                    monster.Id, IsMonster && monster.Id == _savedMonsterId));
+            }
+            ShowHeroGridMenu(anchor, choices, true);
+        }
+    }
+}
