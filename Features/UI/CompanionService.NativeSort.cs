@@ -6,6 +6,36 @@ using UI;
 
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
+        // 原版排序箭头的背景画面有自己的内边距；对齐实际可见底图，
+        // 而不是只比较两个根 GObject 的外框中心。
+        private static void AlignSortArtwork(GComponent combo, GComponent order,
+            GComponent parent) {
+            float comboY = GetSortArtworkCenterY(combo);
+            float orderY = GetSortArtworkCenterY(order);
+            float y1 = parent.GlobalToLocal(new UnityEngine.Vector2(0f, comboY)).y;
+            float y2 = parent.GlobalToLocal(new UnityEngine.Vector2(0f, orderY)).y;
+            order.y += y1 - y2;
+        }
+
+        private static float GetSortArtworkCenterY(GComponent component) {
+            float largestArea = 0f;
+            float visualY = component.LocalToGlobal(new UnityEngine.Rect(
+                0f, 0f, component.width, component.height)).center.y;
+            for (int i = 0; i < component.numChildren; i++) {
+                GObject child = component.GetChildAt(i);
+                // 以实际显示的图像为基准；标题文本的字体基线不能代表按钮中心。
+                if (!child.visible || !(child is GImage || child is GLoader ||
+                    child is GGraph)) continue;
+                float area = child.width * child.height;
+                if (area <= largestArea) continue;
+                UnityEngine.Rect rect = child.LocalToGlobal(new UnityEngine.Rect(
+                    0f, 0f, child.width, child.height));
+                largestArea = area;
+                visualY = rect.center.y;
+            }
+            return visualY;
+        }
+
         private void AddOriginalHeroSortControls(GComponent parent, float width) {
             // 原版控件有自己的背景尺寸和动画：必须等 Hero 包加载完，
             // 只用等比例缩放，绝不使用 SetSize(231,35) 压扁资源。
@@ -17,20 +47,33 @@ namespace StarCompanion.Features {
                     order = UIPackage.CreateObject("Hero", "Hero_Btn_Sort") as GButton;
                     if (combo != null && order != null && combo.width > 1f && combo.height > 1f &&
                         order.width > 1f && order.height > 1f) {
-                        // 组件原始高度不同，按同一可见高度缩放，并共享同一上边线。
-                        // 旧版对两者使用同一 factor 后再分别居中，按钮会显得更低。
+                        // 原生控件的 pivot/pivotAsAnchor 可能不同。
+                        // 改用统一的中心锚点，而不是只让两个 SetXY 的 y 相同。
                         const float visibleHeight = 40f;
                         const float sortTop = 10f;
+                        const float gap = 12f;
                         float comboScale = visibleHeight / combo.height;
                         float orderScale = visibleHeight / order.height;
-                        float totalWidth = combo.width * comboScale + order.width * orderScale + 12f;
-                        float fit = Math.Min(1f, Math.Max(0.1f, (width - 18f) / totalWidth));
+                        float fullWidth = combo.width * comboScale +
+                            order.width * orderScale + gap;
+                        float fit = Math.Min(1f, Math.Max(0.1f,
+                            (width - 18f) / fullWidth));
                         comboScale *= fit;
                         orderScale *= fit;
                         float scaledComboWidth = combo.width * comboScale;
-                        float left = 0f;
+                        float scaledOrderWidth = order.width * orderScale;
+                        float middleY = sortTop + visibleHeight * fit * 0.5f;
+                        // 先挂在共同的父容器，再配置视觉中心；避免原版轴心偏移。
+                        parent.AddChild(combo);
+                        parent.AddChild(order);
+                        combo.SetPivot(0.5f, 0.5f, true);
+                        order.SetPivot(0.5f, 0.5f, true);
                         combo.SetScale(comboScale, comboScale);
-                        combo.SetXY(left, sortTop);
+                        order.SetScale(orderScale, orderScale);
+                        combo.SetXY(scaledComboWidth * 0.5f, middleY);
+                        order.SetXY(scaledComboWidth + gap + scaledOrderWidth * 0.5f,
+                            middleY);
+                        AlignSortArtwork(combo, order, parent);
                         combo.items = new[] {
                             1070001.GetLocal(UIStringType.GUI),
                             1070002.GetLocal(UIStringType.GUI),
@@ -43,16 +86,12 @@ namespace StarCompanion.Features {
                             (int)Math.Round(19f / Math.Max(0.1f, comboScale)));
                         if (combo.dropdown != null) combo.dropdown.SetScale(comboScale, comboScale);
                         combo.onChanged.Add(() => ChangeHeroSort(combo.selectedIndex));
-                        parent.AddChild(combo);
 
-                        order.SetScale(orderScale, orderScale);
-                        order.SetXY(left + scaledComboWidth + 12f, sortTop);
                         Controller? control = order is UIHero_Btn_Sort native ? native.sort :
                             (order.Controllers.Count > 1 ? order.GetControllerAt(1) : null);
                         if (control != null) control.selectedIndex = _heroSortAscending ? 0 : 1;
                         order.tooltips = _heroSortAscending ? "升序" : "降序";
                         order.onClick.Add(() => ChangeHeroSort(_heroSortMode, true));
-                        parent.AddChild(order);
                         return;
                     }
                 } catch (Exception) { /* 确认回退后只丢弃没挂载的原生控件。 */ }
