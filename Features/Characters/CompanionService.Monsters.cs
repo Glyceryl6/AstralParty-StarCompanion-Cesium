@@ -101,6 +101,7 @@ namespace StarCompanion.Features {
             SaveSelection();
             RefreshRootMenuTitle();
             RenderSelectedHero();
+            if (fromUser) RequestSubjectMenuRefresh();
             RequestAnimation("Show", 1.6f, automaticEntrance: !fromUser);
         }
 
@@ -111,10 +112,13 @@ namespace StarCompanion.Features {
                 MonsterInfoConfigure selected = monster;
                 SkinStandingPaintingConfigureItem? skin = MonsterSkin(monster);
                 if (skin == null) continue;
-                string portrait = MonsterBustPortrait(monster, skin);
-                choices.Add(Choice(MonsterName(monster), portrait,
+                // Bust 是战斗受击界面裁剪图，不能冒充完整的怪物缩略图。
+                // 图片区域将在角色资源就绪后从待机 AnimationClip 采样一帧。
+                MenuChoice choice = Choice(MonsterName(monster), null,
                     () => { SelectMonster(selected, true); UpdateCardSelection(selected.Id); },
-                    monster.Id, IsMonster && monster.Id == _savedMonsterId));
+                    monster.Id, IsMonster && monster.Id == _savedMonsterId);
+                choice.MonsterSkin = skin;
+                choices.Add(choice);
             }
             ShowHeroGridMenu(anchor, choices, true);
         }

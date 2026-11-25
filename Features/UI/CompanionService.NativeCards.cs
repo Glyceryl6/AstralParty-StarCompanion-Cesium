@@ -29,7 +29,8 @@ namespace StarCompanion.Features {
             card.AddChild(frame);
 
             loader = null;
-            if (!string.IsNullOrEmpty(choice.Portrait)) {
+            if (!string.IsNullOrEmpty(choice.Portrait) ||
+                (kind == "monster" && choice.MonsterSkin != null)) {
                 loader = new TextureLoader {
                     name = "StarCompanion_ChoicePortrait", touchable = false,
                     fill = FillType.Scale,

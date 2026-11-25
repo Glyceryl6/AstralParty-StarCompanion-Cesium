@@ -73,6 +73,7 @@ namespace StarCompanion.Features {
             int rows = (choices.Count + _heroGridColumns - 1) / _heroGridColumns;
             _heroGridMaxScroll = Math.Max(0f, rows * HeroGridRowHeight - listHeight);
             _heroGridPortraits.Clear();
+            _monsterPortraitRequests.Clear();
             _cardCheckmarks.Clear();
 
             GList? list = CreateNativeChoiceList(false);
@@ -118,6 +119,11 @@ namespace StarCompanion.Features {
                 if (portrait != null && !string.IsNullOrEmpty(choice.Portrait)) {
                     _heroGridPortraits.Add(new HeroPortraitSlot {
                         Loader = portrait, Resource = choice.Portrait!, Row = i / _heroGridColumns
+                    });
+                } else if (portrait != null && monsters && choice.MonsterSkin != null) {
+                    _monsterPortraitRequests.Add(new MonsterPortraitRequest {
+                        Loader = portrait, Skin = choice.MonsterSkin,
+                        MonsterId = choice.Id, Row = i / _heroGridColumns
                     });
                 }
             }
@@ -174,6 +180,8 @@ namespace StarCompanion.Features {
                 string desired = slot.Row >= first && slot.Row <= last ? slot.Resource : "";
                 if (slot.Loader.url != desired) slot.Loader.url = desired;
             }
+            // 仅采样当前可见区域以及相邻一行，避免打开数百怪物时同时加载资源。
+            QueueVisibleMonsterPortraits(first, last);
         }
 
         private float GetHeroGridFallbackHeight() =>
@@ -183,6 +191,7 @@ namespace StarCompanion.Features {
             _heroGridList = null;
             _heroGridFallbackContent = null;
             _heroGridPortraits.Clear();
+            _monsterPortraitRequests.Clear();
         }
     }
 }

@@ -2,6 +2,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using Core.Unit;
+using FairyGUI;
 using UnityEngine;
 using UnityEngine.Playables;
 
@@ -12,6 +13,32 @@ namespace StarCompanion.Features {
     /// 参见 CesiumLoader 的 SDK-UnityInterop 约定。
     /// </summary>
     internal static class CompanionUnityCalls {
+        // 取动画待机帧的静态精灵，不对贴图做 ReadPixels，也不假设贴图可读。
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Sprite? RawSampleIdleSprite(GameObject objectCopy, AnimationClip clip) {
+            clip.SampleAnimation(objectCopy, Math.Min(0.04f, Math.Max(0f, clip.length * 0.08f)));
+            SpriteRenderer[] sprites = objectCopy.GetComponentsInChildren<SpriteRenderer>(true);
+            foreach (SpriteRenderer sprite in sprites) {
+                if (sprite != null && sprite.sprite != null) return sprite.sprite;
+            }
+            return null;
+        }
+
+        internal static Sprite? SampleIdleSprite(GameObject copy, AnimationClip clip) {
+            try { return RawSampleIdleSprite(copy, clip); }
+            catch (Exception) { return null; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static NTexture RawSpriteTexture(Sprite sprite) => new NTexture(sprite) {
+            destroyMethod = DestroyMethod.None
+        };
+
+        internal static NTexture? SpriteTexture(Sprite sprite) {
+            try { return RawSpriteTexture(sprite); }
+            catch (Exception) { return null; }
+        }
+
         // Unity Transform 的访问与写入隔离在非内联方法，符合 IL2CPP ECall 限制。
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void RawSetFacing(GameObject target, bool left) {
@@ -256,6 +283,36 @@ namespace StarCompanion.Features {
                 catch (Exception) { /* 兼容个别裁剪后的动画控制器。 */ }
             }
             return 0;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static AnimatorStateInfo RawStateInfo(Animator animator) =>
+            animator.GetCurrentAnimatorStateInfo(0);
+
+        internal static bool TryActionProgress(Animator animator, string clip,
+            out bool looping, out float normalized) {
+            looping = false;
+            normalized = 0f;
+            try {
+                AnimatorStateInfo state = RawStateInfo(animator);
+                if (!state.IsName(clip) && !state.IsName("Base Layer." + clip))
+                    return false;
+                looping = state.loop;
+                normalized = state.normalizedTime;
+                return true;
+            } catch (Exception) { return false; }
+        }
+
+        internal static bool TryNonLoopingState(Animator animator,
+            out int stateHash, out float progress) {
+            stateHash = 0;
+            progress = 0f;
+            try {
+                AnimatorStateInfo state = RawStateInfo(animator);
+                stateHash = state.fullPathHash;
+                progress = state.normalizedTime;
+                return !state.loop;
+            } catch (Exception) { return false; }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
