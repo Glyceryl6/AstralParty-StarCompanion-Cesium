@@ -12,7 +12,7 @@ namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
         private const float RootWidth = 338f;
         private const float MenuRowHeight = 56f;
-        private const float MenuRowTop = 18f;
+        private const float MenuRowTop = 26f;
         private const float CardWidth = 145f;
         private const float CardStep = 150f;
         // 菜单和透明关闭层挂回 HomePanel，与 v0.1.1 相同的可见层级。
@@ -126,7 +126,7 @@ namespace StarCompanion.Features.Companion {
                 name = "StarCompanion_DragHeader", opaque = true, touchable = true
             };
             header.SetXY(4f, 4f);
-            header.SetSize(Math.Max(72f, width - 65f), 38f);
+            header.SetSize(Math.Max(72f, width - 8f), PopupHeaderHeight - 6f);
             popup.AddChild(header);
             return popup;
         }
