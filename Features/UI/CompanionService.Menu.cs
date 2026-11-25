@@ -138,8 +138,16 @@ namespace StarCompanion.Features {
             row.touchable = enabled;
             row.grayed = !enabled;
             if (enabled) {
-                row.onRollOver.Add(() => { if (!_menuDragPressed) open(row); });
-                row.onClick.Add(() => open(row));
+                // 只有点击才切换；悬停只由按钮负责视觉高亮，不能打开或替换子窗口。
+                row.onClick.Add(() => {
+                    if (_menuDragPressed) return;
+                    if (ReferenceEquals(_submenuAnchor, row) && _submenu != null &&
+                        !_submenu.isDisposed && _submenu.parent != null) {
+                        CloseSubMenu();
+                        return;
+                    }
+                    open(row);
+                });
             }
             return row;
         }
@@ -152,8 +160,11 @@ namespace StarCompanion.Features {
             row.touchable = enabled;
             row.grayed = !enabled;
             if (enabled) {
-                row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
-                row.onClick.Add(() => action());
+                row.onClick.Add(() => {
+                    if (_menuDragPressed) return;
+                    CloseSubMenu();
+                    action();
+                });
             }
         }
 
@@ -161,7 +172,6 @@ namespace StarCompanion.Features {
             GComponent body = PopupBody(menu);
             var row = AddButton(body, _individualVoiceEnabled ? "当前桌宠语音：开启" : "当前桌宠语音：关闭",
                 4f, MenuRowTop + MenuRowHeight * index, body.width - 8f, MenuRowHeight - 9f, 19);
-            row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
             row.onClick.Add(() => {
                 SetIndividualVoiceEnabled(!_individualVoiceEnabled);
                 SetMenuButtonText(row, _individualVoiceEnabled ? "当前桌宠语音：开启" : "当前桌宠语音：关闭");
@@ -172,7 +182,6 @@ namespace StarCompanion.Features {
             GComponent body = PopupBody(menu);
             var row = AddButton(body, _voiceEnabled ? "全部语音：开启" : "全部语音：关闭",
                 4f, MenuRowTop + MenuRowHeight * index, body.width - 8f, MenuRowHeight - 9f, 19);
-            row.onRollOver.Add(() => { if (!_menuDragPressed) CloseSubMenu(); });
             row.onClick.Add(() => {
                 SetVoiceEnabled(!_voiceEnabled);
                 SetMenuButtonText(row, _voiceEnabled ? "全部语音：开启" : "全部语音：关闭");
@@ -486,11 +495,15 @@ namespace StarCompanion.Features {
             ScalePopupToPage(page, panel);
             page.AddChild(panel);
             _submenuAnchor = anchor;
+            if (anchor is CompanionMenuButton category && !category.isDisposed)
+                category.SetActive(true);
             AttachMenuDrag(panel);
             PositionSubMenu();
         }
 
         private void CloseSubMenu() {
+            if (_submenuAnchor is CompanionMenuButton category && !category.isDisposed)
+                category.SetActive(false);
             GComponent? panel = _submenu;
             _submenu = null;
             _submenuAnchor = null;

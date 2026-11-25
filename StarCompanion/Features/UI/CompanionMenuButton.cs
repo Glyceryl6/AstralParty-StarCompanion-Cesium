@@ -12,6 +12,8 @@ namespace StarCompanion.Features {
         private readonly GTextField _caption;
         private readonly float _width;
         private readonly float _height;
+        private bool _hovered;
+        private bool _active;
 
         internal CompanionMenuButton(string caption, float width, float height, int fontSize) {
             name = "StarCompanion_MenuButton";
@@ -43,9 +45,9 @@ namespace StarCompanion.Features {
             _caption.text = caption;
             AddChild(_caption);
             title = caption;
-            Draw(false);
-            onRollOver.Add(() => Draw(true));
-            onRollOut.Add(() => Draw(false));
+            Draw();
+            onRollOver.Add(() => { _hovered = true; Draw(); });
+            onRollOut.Add(() => { _hovered = false; Draw(); });
         }
 
         internal void SetCaption(string value) {
@@ -53,12 +55,19 @@ namespace StarCompanion.Features {
             _caption.text = value;
         }
 
-        private void Draw(bool hover) {
+        internal void SetActive(bool active) {
+            _active = active;
+            selected = active;
+            Draw();
+        }
+
+        private void Draw() {
             // 不缩放贴图，形状与命中区域始终同宽同高。
             float radius = Mathf.Min(16f, _height * 0.35f);
             _background.DrawRoundRect(_width, _height,
                 grayed ? new Color(0.27f, 0.28f, 0.30f, 1f) :
-                hover ? new Color(1f, 0.40f, 0.69f, 1f) :
+                _active ? new Color(0.57f, 0.93f, 0.29f, 1f) :
+                _hovered ? new Color(1f, 0.40f, 0.69f, 1f) :
                 new Color(0.96f, 0.13f, 0.50f, 1f),
                 new[] { radius, radius, radius, radius });
         }
