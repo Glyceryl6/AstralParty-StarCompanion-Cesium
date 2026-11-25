@@ -6,7 +6,6 @@ using Core;
 using Core.Unit;
 using Cysharp.Threading.Tasks;
 using FairyGUI;
-using GameLogic;
 using Tools;
 using UI;
 using UnityEngine;
@@ -21,8 +20,15 @@ namespace StarCompanion.Features {
             internal SkinStandingPaintingConfigureItem Skin = null!;
             internal TextureLoader Loader = null!;
             internal bool Queued;
-            internal bool Failed;
+            internal int Attempts;
+            internal float RetryAt;
             internal NTexture? Image;
+            internal CompanionIdlePortraitRenderer.FrozenPose? Pose;
+            internal GGraph? FrozenGraph;
+            internal bool HasPrefab, HasRole, HasIdle;
+            internal AsyncOperationHandle<UnityEngine.Object> Prefab, Idle;
+            internal AsyncOperationHandle<object> Role;
+            internal bool Ready => Image != null || Pose != null;
         }
 
         private readonly List<MonsterPortraitRequest> _monsterPortraitRequests =
@@ -34,21 +40,23 @@ namespace StarCompanion.Features {
         private bool _monsterPortraitBusy;
         private int _monsterPortraitGeneration;
 
+        private bool PortraitStillVisible(int generation, MonsterPortraitRequest req) =>
+            generation == _monsterPortraitGeneration && !req.Loader.isDisposed &&
+            req.Row >= _monsterPortraitFirstRow && req.Row <= _monsterPortraitLastRow;
+
         private void QueueVisibleMonsterPortraits(int firstRow, int lastRow) {
             _monsterPortraitFirstRow = firstRow;
             _monsterPortraitLastRow = lastRow;
+            float now = Realtime();
             foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
-                if (req.Loader.isDisposed) continue;
-                bool visible = req.Row >= firstRow && req.Row <= lastRow;
-                if (!visible && req.Image != null) {
-                    // 滚出可视区域时释放 CPU/GPU 缩略图，列表再滚回来时重新生成。
-                    req.Loader.texture = null;
-                    CompanionIdlePortraitRenderer.Release(req.Image);
-                    req.Image = null;
-                    req.Queued = false;
+                bool visible = !req.Loader.isDisposed && req.Row >= firstRow && req.Row <= lastRow;
+                if (!visible) {
+                    if (req.Ready) ReleaseMonsterPortrait(req);
+                    req.Attempts = 0;
+                    req.RetryAt = 0f;
+                    continue;
                 }
-                if (!visible) { req.Failed = false; continue; }
-                if (req.Queued || req.Failed) continue;
+                if (req.Ready || req.Queued || req.Attempts >= 2 || now < req.RetryAt) continue;
                 req.Queued = true;
                 _monsterPortraitQueue.Enqueue(req);
             }
@@ -57,10 +65,11 @@ namespace StarCompanion.Features {
         private void PumpMonsterPortraitQueue() {
             if (_monsterPortraitBusy || _submenuKind != "monster" ||
                 _submenu == null || _submenu.isDisposed) return;
+            // 首次失败时即使不滚动也允许一次延时重试，避免把暂未就绪的资源永久留白。
+            QueueVisibleMonsterPortraits(_monsterPortraitFirstRow, _monsterPortraitLastRow);
             while (_monsterPortraitQueue.Count > 0) {
                 MonsterPortraitRequest req = _monsterPortraitQueue.Dequeue();
-                if (req.Loader.isDisposed || req.Row < _monsterPortraitFirstRow ||
-                    req.Row > _monsterPortraitLastRow) {
+                if (!PortraitStillVisible(_monsterPortraitGeneration, req) || req.Ready) {
                     req.Queued = false;
                     continue;
                 }
@@ -70,84 +79,155 @@ namespace StarCompanion.Features {
             }
         }
 
-        private async UniTaskVoid LoadMonsterIdlePortraitAsync(int generation,
-            MonsterPortraitRequest req) {
-            AsyncOperationHandle<UnityEngine.Object> prefab = default;
+        private async UniTask<bool> TryPortraitClips(int generation, MonsterPortraitRequest req,
+            CompanionIdlePortraitRenderer.FrozenPose pose, IEnumerable<AnimationClip> clips) {
+            var tried = new HashSet<AnimationClip>();
+            foreach (AnimationClip clip in clips) {
+                if (!tried.Add(clip)) continue;
+                // 优先取待机循环中间，避开尚未显示部件的第 0 帧。
+                foreach (float fraction in new[] { .25f, .5f, .08f }) {
+                    if (!PortraitStillVisible(generation, req)) return false;
+                    if (await pose.SetClip(clip, fraction)) return true;
+                }
+            }
+            return false;
+        }
+
+        private async UniTaskVoid LoadMonsterIdlePortraitAsync(int generation, MonsterPortraitRequest req) {
+            AsyncOperationHandle<UnityEngine.Object> prefab = default, idle = default;
             AsyncOperationHandle<object> role = default;
-            bool hasPrefab = false, hasRole = false;
+            bool hasPrefab = false, hasRole = false, hasIdle = false;
             GameObject? copy = null;
+            CompanionIdlePortraitRenderer.FrozenPose? pose = null;
+            GGraph? attachedGraph = null;
+            string roleKey = "", idleKey = "", roleError = "", idleError = "";
             try {
-                prefab = await AddressableHelper.LoadAssetAsync<UnityEngine.Object>(
-                    "ExternalAnimationInstance");
+                prefab = Addressables.LoadAssetAsync<UnityEngine.Object>("ExternalAnimationInstance");
                 hasPrefab = true;
-                if (generation != _monsterPortraitGeneration) return;
-                string key = req.Skin.GetCharacterLabel() + "_" + AddressableLabel.GetPlatformLabel();
-                role = await AddressableHelper.LoadAssetAsync<object>(key);
-                hasRole = true;
-                if (generation != _monsterPortraitGeneration || req.Loader.isDisposed) return;
-                CharacterAsset? asset = role.Result as CharacterAsset;
-                GameObject? source = prefab.Result as GameObject;
-                if (asset?.animationController == null || source == null)
-                    throw new InvalidOperationException("缺少怪物预览资源或动作控制器");
+                await prefab;
+                if (!PortraitStillVisible(generation, req)) return;
+                if (!(prefab.Result is GameObject source)) throw new InvalidOperationException("缺少预览预制体");
+                string label = req.Skin.GetCharacterLabel();
+                string platform = AddressableLabel.GetPlatformLabel();
+                roleKey = label + "_" + platform;
+                idleKey = label + "_Idle_" + platform;
+                CharacterAsset? characterAsset = null;
+                // 原版 CharacterAssetManager 与 ExternalAssetManager 的两种资源来源。
+                // 即使 CharacterAsset 不存在或 controller 被裁剪，也继续找独立 Idle 资源。
+                try {
+                    role = Addressables.LoadAssetAsync<object>(roleKey);
+                    hasRole = true;
+                    await role;
+                    characterAsset = role.Result as CharacterAsset;
+                    if (characterAsset == null) roleError = "未取得 CharacterAsset";
+                } catch (Exception ex) { roleError = ex.Message; }
+                if (!PortraitStillVisible(generation, req)) return;
                 copy = CompanionUnityCalls.Instantiate(source);
                 if (copy == null) throw new InvalidOperationException("无法创建怪物预览实例");
                 CharacterAnimator? character = CompanionUnityCalls.Character(copy);
-                if (character?.animator == null ||
-                    !CompanionUnityCalls.SetController(character.animator, asset.animationController) ||
-                    !CompanionUnityCalls.Rebind(character.animator))
-                    throw new InvalidOperationException("怪物动作控制器初始化失败");
-                AnimationClip? idle = null;
-                foreach (AnimationClip clip in CompanionUnityCalls.Clips(character.animator)) {
-                    string name = clip == null ? "" : CompanionUnityCalls.Name(clip);
-                    if (name.Equals("Idle", StringComparison.OrdinalIgnoreCase)) {
-                        idle = clip;
-                        break;
-                    }
-                    if (idle == null && (name.StartsWith("Idle", StringComparison.OrdinalIgnoreCase) ||
-                        name.Equals("Stand", StringComparison.OrdinalIgnoreCase) ||
-                        name.StartsWith("Stand_", StringComparison.OrdinalIgnoreCase))) idle = clip;
+                if (character?.animator == null) throw new InvalidOperationException("预览对象缺少 Animator");
+                character.defaultAnimationScale = req.Skin.SkinScale.Count > 0 ? req.Skin.SkinScale[0] * 4f : 4f;
+                pose = CompanionIdlePortraitRenderer.CreatePose(copy, character.animator);
+                if (pose == null) throw new InvalidOperationException("无法创建原生 GoWrapper");
+                copy = null; // 由 pose 持有。
+
+                var candidates = new List<AnimationClip>();
+                if (characterAsset != null) {
+                    candidates.AddRange(CompanionIdlePortraitRenderer.IdleClips(characterAsset.animationClips));
+                    candidates.AddRange(CompanionIdlePortraitRenderer.IdleClips(
+                        CompanionIdlePortraitRenderer.ControllerClips(characterAsset.animationController)));
                 }
-                character.defaultAnimationScale = req.Skin.SkinScale.Count > 0 ?
-                    req.Skin.SkinScale[0] * 4f : 4f;
-                // 动画由多个精灵部件组成，不能再取单个 SpriteRenderer.sprite。
-                NTexture? image = CompanionIdlePortraitRenderer.Capture(copy, character.animator, idle);
-                if (image == null) throw new InvalidOperationException("未取得可见的完整待机画面");
-                if (generation != _monsterPortraitGeneration || req.Loader.isDisposed ||
-                    req.Row < _monsterPortraitFirstRow || req.Row > _monsterPortraitLastRow) {
-                    CompanionIdlePortraitRenderer.Release(image);
-                    req.Queued = false;
+                bool prepared = await TryPortraitClips(generation, req, pose, candidates);
+                string origin = "CharacterAsset.Idle";
+                if (!PortraitStillVisible(generation, req)) return;
+                if (!prepared) {
+                    try {
+                        idle = Addressables.LoadAssetAsync<UnityEngine.Object>(idleKey);
+                        hasIdle = true;
+                        await idle;
+                        if (!PortraitStillVisible(generation, req)) return;
+                        if (idle.Result is AnimationClip idleClip) {
+                            prepared = await TryPortraitClips(generation, req, pose, new[] { idleClip });
+                            origin = "独立 Idle";
+                            if (!prepared) idleError = "独立 Idle 无可见姿态";
+                        } else idleError = "资源不是 AnimationClip";
+                    } catch (Exception ex) { idleError = ex.Message; }
+                }
+                if (!PortraitStillVisible(generation, req)) return;
+                if (!prepared && characterAsset?.animationController != null) {
+                    // 保留控制器明确的 Idle/Stand 状态作为最后一种动画来源。
+                    prepared = await pose.SetIdleState(characterAsset.animationController, .25f);
+                    origin = "Animator.Idle";
+                }
+                if (!PortraitStillVisible(generation, req)) return;
+                if (!prepared) throw new InvalidOperationException("未得到完整待机姿态；" + roleError + "；" + idleError);
+
+                NTexture? image = CompanionIdlePortraitRenderer.Capture(pose, out string captureError);
+                if (!PortraitStillVisible(generation, req)) {
+                    if (image != null) CompanionIdlePortraitRenderer.Release(image);
                     return;
                 }
-                try {
-                    req.Loader.texture = image;
-                    req.Image = image;
-                } catch (Exception) {
-                    CompanionIdlePortraitRenderer.Release(image);
-                    throw;
+                if (image != null) {
+                    try {
+                        req.Loader.texture = image;
+                        req.Image = image;
+                    } catch (Exception) { CompanionIdlePortraitRenderer.Release(image); throw; }
+                    SdkLog.Info("StarCompanion", "怪物 " + req.MonsterId + " 缩略图：" + origin + " / 完整待机截图");
+                    return;
                 }
+
+                // 如果原生相机或 GPU 读回不可用，不再留空，而是把已冻结的完整待机
+                // 动画实例放进相同图片区域。它保持一帧，不播放动作、不截取身体碎片。
+                if (!CompanionIdlePortraitRenderer.AttachFrozenPose(pose, req.Loader, out attachedGraph))
+                    throw new InvalidOperationException("冻结姿态显示失败；" + captureError);
+                req.Pose = pose;
+                req.FrozenGraph = attachedGraph;
+                req.Prefab = prefab; req.Role = role; req.Idle = idle;
+                req.HasPrefab = hasPrefab; req.HasRole = hasRole; req.HasIdle = hasIdle;
+                hasPrefab = hasRole = hasIdle = false;
+                pose = null;
+                attachedGraph = null;
+                SdkLog.Info("StarCompanion", "怪物 " + req.MonsterId + " 缩略图：" + origin +
+                    " / 冻结完整待机姿态（" + captureError + "）");
             } catch (Exception ex) {
-                if (generation == _monsterPortraitGeneration && !req.Loader.isDisposed) {
-                    req.Failed = req.Row >= _monsterPortraitFirstRow && req.Row <= _monsterPortraitLastRow;
-                    SdkLog.Warn("StarCompanion", "怪物 " + req.MonsterId + " 待机缩略图生成失败：" + ex.Message);
+                if (PortraitStillVisible(generation, req)) {
+                    req.Attempts++;
+                    req.RetryAt = Realtime() + 1.5f;
+                    SdkLog.Warn("StarCompanion", "怪物 " + req.MonsterId + " 待机缩略图失败：" +
+                        ex.Message + "；CharacterAsset=" + roleKey + "；Idle=" + idleKey +
+                        "；尝试 " + req.Attempts + "/2");
                 }
             } finally {
-                // 成功的请求保持 Queued，失败的请求离开可视区后允许再尝试。
-                if (req.Image == null) req.Queued = false;
+                req.Queued = false;
+                if (pose != null) pose.Dispose(attachedGraph);
                 CompanionUnityCalls.Destroy(copy);
+                if (hasIdle) { try { Addressables.Release(idle); } catch (Exception) { } }
                 if (hasRole) { try { Addressables.Release(role); } catch (Exception) { } }
                 if (hasPrefab) { try { Addressables.Release(prefab); } catch (Exception) { } }
                 _monsterPortraitBusy = false;
             }
         }
 
+        private static void ReleaseMonsterPortrait(MonsterPortraitRequest req) {
+            if (!req.Loader.isDisposed) {
+                try { req.Loader.texture = null; req.Loader.visible = true; } catch (Exception) { }
+            }
+            if (req.Image != null) CompanionIdlePortraitRenderer.Release(req.Image);
+            req.Image = null;
+            if (req.Pose != null) req.Pose.Dispose(req.FrozenGraph);
+            req.Pose = null;
+            req.FrozenGraph = null;
+            if (req.HasIdle) { try { Addressables.Release(req.Idle); } catch (Exception) { } }
+            if (req.HasRole) { try { Addressables.Release(req.Role); } catch (Exception) { } }
+            if (req.HasPrefab) { try { Addressables.Release(req.Prefab); } catch (Exception) { } }
+            req.HasPrefab = req.HasRole = req.HasIdle = false;
+            req.Queued = false;
+        }
+
         private void ReleaseMonsterPortraits() {
             _monsterPortraitGeneration++;
             _monsterPortraitQueue.Clear();
-            foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
-                if (req.Loader != null && !req.Loader.isDisposed) req.Loader.texture = null;
-                if (req.Image != null) CompanionIdlePortraitRenderer.Release(req.Image);
-                req.Image = null;
-            }
+            foreach (MonsterPortraitRequest req in _monsterPortraitRequests) ReleaseMonsterPortrait(req);
             _monsterPortraitRequests.Clear();
         }
     }
