@@ -14,6 +14,7 @@ namespace StarCompanion.Features {
         private readonly float _height;
         private bool _hovered;
         private bool _active;
+        private string? _expandLabel;
 
         internal CompanionMenuButton(string caption, float width, float height, int fontSize) {
             name = "StarCompanion_MenuButton";
@@ -53,6 +54,15 @@ namespace StarCompanion.Features {
         internal void SetCaption(string value) {
             title = value;
             _caption.text = value;
+        }
+
+        internal void SetExpandLabel(string value) {
+            _expandLabel = value;
+            SetExpandDirection(true);
+        }
+
+        internal void SetExpandDirection(bool toRight) {
+            if (_expandLabel != null) SetCaption(_expandLabel + (toRight ? "   ›" : "   ‹"));
         }
 
         internal void SetActive(bool active) {

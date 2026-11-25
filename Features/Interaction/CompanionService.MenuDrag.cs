@@ -104,6 +104,8 @@ namespace StarCompanion.Features {
             }
             // 以菜单外边缘为基准，向左展开不覆盖主菜单。
             bool placeRight = rightFree >= desiredWidth || rightFree >= leftFree;
+            if (anchor is CompanionMenuButton expansion && !expansion.isDisposed)
+                expansion.SetExpandDirection(placeRight);
             float available = placeRight ? rightFree : leftFree;
             float fit = Math.Min(panel.scaleX, Math.Min(
                 available / Math.Max(1f, panel.width),

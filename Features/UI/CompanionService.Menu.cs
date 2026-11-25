@@ -17,6 +17,7 @@ namespace StarCompanion.Features {
         // 菜单和透明关闭层挂回 HomePanel，与 v0.1.1 相同的可见层级。
         // GRoot.ShowPopup 在本游戏主界面可能被其他面板遮挡，不再作为桌宠菜单的承载层。
         private GComponent? _menuDismissLayer;
+        private bool _subjectMenuRefreshPending;
         private GComponent? _submenu;
         private GObject? _submenuAnchor;
         private GObject? _heroMenuAnchor;
@@ -36,6 +37,7 @@ namespace StarCompanion.Features {
             internal int Id;
             internal string Label = "";
             internal string? Portrait;
+            internal SkinStandingPaintingConfigureItem? MonsterSkin;
             internal bool Selected;
             internal Action Action = () => { };
         }
@@ -55,7 +57,7 @@ namespace StarCompanion.Features {
             ShowRootMenu();
         }
 
-        private void ShowRootMenu() {
+        private void ShowRootMenu(Vector2? restoredPosition = null) {
             if (_hero == null && _monster == null) { Tip("桌宠数据尚未就绪。"); return; }
             if (!_nativeUiReady && !_nativeUiFailed) { _pendingNativeMenuOpen = true; EnsureNativeUi(); return; }
             if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
@@ -102,13 +104,15 @@ namespace StarCompanion.Features {
             _menuDismissLayer = dismiss;
             ScalePopupToPage(page, menu);
             page.AddChild(menu);
-            Vector2 at = page.GlobalToLocal(Stage.inst.touchPosition);
+            Vector2 at = restoredPosition ?? page.GlobalToLocal(Stage.inst.touchPosition);
             float visualWidth = menu.width * menu.scaleX;
             float visualHeight = menu.height * menu.scaleY;
             float x = at.x + 12f + visualWidth <= usable.xMax - 6f ? at.x + 12f :
                 at.x - visualWidth - 12f;
-            menu.SetXY(ClampMenuCoordinate(x, usable.xMin, usable.xMax, visualWidth),
-                ClampMenuCoordinate(at.y - 28f, usable.yMin, usable.yMax, visualHeight));
+            menu.SetXY(ClampMenuCoordinate(restoredPosition.HasValue ? at.x : x,
+                    usable.xMin, usable.xMax, visualWidth),
+                ClampMenuCoordinate(restoredPosition.HasValue ? at.y : at.y - 28f,
+                    usable.yMin, usable.yMax, visualHeight));
             _menu = menu;
             AttachMenuDrag(menu);
         }
@@ -136,6 +140,7 @@ namespace StarCompanion.Features {
             GComponent body = PopupBody(menu);
             var row = AddButton(body, label + "   ›", 4f, MenuRowTop + MenuRowHeight * index,
                 body.width - 8f, MenuRowHeight - 9f, 19);
+            if (row is CompanionMenuButton expansion) expansion.SetExpandLabel(label);
             row.touchable = enabled;
             row.grayed = !enabled;
             if (enabled) {
@@ -287,7 +292,7 @@ namespace StarCompanion.Features {
                 for (int i = 0; i < actions.Count; i++) {
                     CompanionAction action = actions[i];
                     GComponent button = AddButton(list, action.Name, 0f, 0f,
-                        columnWidth, rowHeight - 6f, 17);
+                        columnWidth, rowHeight - 6f, 20);
                     button.tooltips = action.Clip;
                     button.onClick.Add(() => RequestAnimation(action.Clip, action.Duration));
                 }
@@ -309,7 +314,7 @@ namespace StarCompanion.Features {
                     CompanionAction action = actions[i];
                     GComponent button = AddButton(content, action.Name,
                         (i % columns) * (columnWidth + 9f), (i / columns) * rowHeight,
-                        columnWidth, rowHeight - 6f, 17);
+                        columnWidth, rowHeight - 6f, 20);
                     button.tooltips = action.Clip;
                     button.onClick.Add(() => RequestAnimation(action.Clip, action.Duration));
                 }
@@ -337,7 +342,7 @@ namespace StarCompanion.Features {
         private void ShowCardMenu(GObject anchor, string title, string kind, List<MenuChoice> choices) {
             CloseSubMenu();
             float width = Math.Min(675f, Math.Max(390f, GRoot.inst.width - 24f));
-            float height = kind == "gift" ? 545f : kind == "skin" ? 367f : 330f;
+            float height = kind == "gift" ? 545f : kind == "skin" ? 421f : 330f;
             var panel = MakePopup(title, width, height);
             GComponent body = PopupBody(panel);
             if (choices.Count == 0) {
@@ -346,10 +351,10 @@ namespace StarCompanion.Features {
                 OpenSubMenu(anchor, panel, kind);
                 return;
             }
-            const float cardWidth = 146f;
-            const float cardStep = 154f;
+            float cardWidth = kind == "skin" ? 172f : 146f;
+            float cardStep = cardWidth + 8f;
             float viewWidth = body.width - 86f;
-            const float viewHeight = 194f;
+            float viewHeight = kind == "skin" ? 239f : 194f;
             float cardTop = kind == "skin" ? 25f : 6f;
             _cardCheckmarks.Clear();
             // 皮肤与角色使用同款卡片外框，仅复用原生 GList/ScrollPane。
@@ -386,7 +391,8 @@ namespace StarCompanion.Features {
             for (int i = 0; i < choices.Count; i++) {
                 MenuChoice choice = choices[i];
                 TextureLoader? portrait;
-                GComponent card = BuildChoiceCard(choice, kind, cardWidth, 183f,
+                GComponent card = BuildChoiceCard(choice, kind, cardWidth,
+                    kind == "skin" ? 227f : 183f,
                     out portrait);
                 if (portrait != null) portrait.url = choice.Portrait ?? "";
                 if (list != null) list.AddChild(card);
@@ -494,8 +500,11 @@ namespace StarCompanion.Features {
         }
 
         private void CloseSubMenu() {
-            if (_submenuAnchor is CompanionMenuButton category && !category.isDisposed)
+            ReleaseMonsterPortraits();
+            if (_submenuAnchor is CompanionMenuButton category && !category.isDisposed) {
                 category.SetActive(false);
+                category.SetExpandDirection(true);
+            }
             GComponent? panel = _submenu;
             _submenu = null;
             _submenuAnchor = null;
@@ -520,7 +529,23 @@ namespace StarCompanion.Features {
             }
         }
 
+        // 从角色切换到怪物（或反向）之后，下一个 Tick 重新构建分类列表。
+        // 延迟到本次点击事件派发结束后，避免在卡片 onClick 内销毁触发事件的对象。
+        private void RequestSubjectMenuRefresh() {
+            if (_menu != null && !_menu.isDisposed && _menu.parent != null)
+                _subjectMenuRefreshPending = true;
+        }
+
+        private void RefreshSubjectMenuAfterSelection() {
+            if (!_subjectMenuRefreshPending) return;
+            _subjectMenuRefreshPending = false;
+            if (_menu == null || _menu.isDisposed || _menu.parent == null) return;
+            Vector2 lastPosition = new Vector2(_menu.x, _menu.y);
+            ShowRootMenu(lastPosition);
+        }
+
         private void CloseMenu() {
+            _subjectMenuRefreshPending = false;
             CloseSubMenu();
             _heroMenuAnchor = null;
             _giftMenuAnchor = null;

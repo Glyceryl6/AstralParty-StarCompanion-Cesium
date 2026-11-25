@@ -80,6 +80,7 @@ namespace StarCompanion.Features {
             SaveSelection();
             RefreshRootMenuTitle();
             RenderSelectedHero();
+            if (fromUser) RequestSubjectMenuRefresh();
             // 进入首页仍播放入场动作；多桌宠的普通入场语音由统一策略静音。
             // 手动切换角色仍遵循当前语音开关。
             RequestAnimation("Show", 1.6f, automaticEntrance: !fromUser);

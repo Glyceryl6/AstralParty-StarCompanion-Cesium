@@ -61,6 +61,8 @@ namespace StarCompanion.Features {
                 RefreshPetHitArea();
                 CleanupDismissedMenu();
                 RefreshHeroGridAfterSort();
+                RefreshSubjectMenuAfterSelection();
+                PumpMonsterPortraitQueue();
             } catch (Exception ex) {
                 if (!_warned) {
                     _warned = true;

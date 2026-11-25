@@ -89,14 +89,20 @@ namespace StarCompanion.Features {
                 close = frame.closeButton;
             if (close != null && !close.isDisposed) {
                 close.RemoveFromParent();
-                close.SetPivot(0f, 0f, false);
+                // 原版关闭按钮按下时使用 Scale 效果；先将轴心置于中心，
+                // 再按视觉中心定位，避免按下时从左上角向右下角单向膨胀。
                 float factor = Math.Min(1f, Math.Min(53f / Math.Max(1f, close.width),
                     53f / Math.Max(1f, close.height)));
+                close.SetPivot(0.5f, 0.5f, true);
                 close.SetScale(factor, factor);
-                close.SetXY(Math.Max(2f, popup.width - close.width * factor - 27f), 17f);
+                float visualWidth = close.width * factor;
+                float visualHeight = close.height * factor;
+                close.SetXY(Math.Max(visualWidth * 0.5f + 2f,
+                    popup.width - 27f - visualWidth * 0.5f), 17f + visualHeight * 0.5f);
             } else {
                 close = new CompanionMenuButton("×", 48f, 48f, 31);
-                close.SetXY(Math.Max(2f, popup.width - 75f), 17f);
+                close.SetPivot(0.5f, 0.5f, true);
+                close.SetXY(Math.Max(26f, popup.width - 51f), 41f);
             }
             close.name = "StarCompanion_PopupClose";
             close.visible = true;
