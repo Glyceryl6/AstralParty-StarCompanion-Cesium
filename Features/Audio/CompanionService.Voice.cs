@@ -42,6 +42,26 @@ namespace StarCompanion.Features {
         private bool _voicePendingAutomaticEntrance;
         private bool _newPetVoicePending;
         private uint _voicePlayingId;
+        // Wwise AK_EndOfEvent=1；回调只更新原子整数，UI/Animator 始终在 Tick 主线程处理。
+        private int _voiceSerial;
+        private volatile int _voiceCompletedSerial;
+        private int _voiceAwaitedSerial;
+        private float _voiceAwaitedUntil;
+
+        private void AwaitActionVoice() {
+            _voiceAwaitedSerial = ++_voiceSerial;
+            _voiceAwaitedUntil = Realtime() + 22f; // Bank 未就绪或回调丢失时有限期降级。
+        }
+
+        private bool IsActionVoicePending(float now) {
+            int serial = _voiceAwaitedSerial;
+            if (serial == 0) return false;
+            if (_voiceCompletedSerial == serial || now >= _voiceAwaitedUntil) {
+                _voiceAwaitedSerial = 0;
+                return false;
+            }
+            return true;
+        }
         private bool _voiceWarned;
 
         private void SetVoiceEnabled(bool enabled) {
@@ -74,6 +94,10 @@ namespace StarCompanion.Features {
         }
 
         private void StopOwnVoice() {
+            // 停止旧声后其迟到的结束回调不得完成新动作的等待。
+            _voiceSerial++;
+            _voiceAwaitedSerial = 0;
+            _voiceAwaitedUntil = 0f;
             uint id = _voicePlayingId;
             _voicePlayingId = 0;
             if (id == 0u) return;
@@ -105,6 +129,7 @@ namespace StarCompanion.Features {
                 if (eventId <= 0) return;
                 _voicePendingEvent = eventId;
                 _voicePendingAutomaticEntrance = clip == "Show" && _automaticEntranceAction;
+                AwaitActionVoice();
                 int bank = config.SoundBank;
                 if (bank == 0 || bank == _voiceLoadedBank) {
                     PlayPendingVoice();
@@ -171,6 +196,7 @@ namespace StarCompanion.Features {
                 if (generation == _voiceGeneration) {
                     _voiceLoadingBank = 0;
                     _voicePendingEvent = 0;
+                    _voiceAwaitedSerial = 0;
                     _voicePendingAutomaticEntrance = false;
                     _newPetVoicePending = false;
                     WarnVoiceOnce("加载角色语音失败：" + ex.Message);
@@ -189,18 +215,39 @@ namespace StarCompanion.Features {
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
             if (eventId == 0 || !CanPlayIndividualVoice() || _home == null ||
-                (autoEntrance && IsMultipleCompanionsVisible() && !_newPetVoicePending)) return;
+                (autoEntrance && IsMultipleCompanionsVisible() && !_newPetVoicePending)) {
+                _voiceAwaitedSerial = 0;
+                return;
+            }
             _newPetVoicePending = false;
             try {
                 // 多桌宠不能共用 Stage 的同一个 Wwise GameObject：按角色实例播放，
                 // 避免同一对象的声音实例限制使后进入首页的角色没有台词。
                 GameObject target = _previewObject ?? _walkPreviewObject ?? Stage.inst.gameObject;
-                uint id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(eventId, target);
-                if (id == 0u && target != Stage.inst.gameObject)
+                int serial = _voiceAwaitedSerial;
+                // 使用游戏已有的 uint markerType 重载，1u 是 Wwise AK_EndOfEvent。
+                // 若当前游戏运行时缺少该回调，降级为普通播放且不无限等待。
+                Action<int, int> finished = (_, __) => {
+                    if (serial != 0) _voiceCompletedSerial = serial;
+                };
+                uint id;
+                try {
                     id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(
-                        eventId, Stage.inst.gameObject);
+                        eventId, target, 1u, finished);
+                    if (id == 0u && target != Stage.inst.gameObject)
+                        id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(
+                            eventId, Stage.inst.gameObject, 1u, finished);
+                } catch (Exception) {
+                    id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(eventId, target);
+                    _voiceAwaitedSerial = 0;
+                }
                 _voicePlayingId = id;
-            } catch (Exception ex) { WarnVoiceOnce("播放角色语音失败：" + ex.Message); }
+                if (id == 0u) _voiceAwaitedSerial = 0;
+                else if (serial != 0) _voiceAwaitedUntil = Realtime() + 22f;
+            } catch (Exception ex) {
+                _voiceAwaitedSerial = 0;
+                WarnVoiceOnce("播放角色语音失败：" + ex.Message);
+            }
         }
 
         private void WarnVoiceOnce(string reason) {

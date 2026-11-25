@@ -21,6 +21,7 @@ namespace StarCompanion.Features {
         private bool _automaticEntranceAction;
         private float _resumeIdleAt;
         private float _requestedActionDuration;
+        private bool _actionSawState;
         private string _runningClip = "";
         private string _activeBool = "";
         private bool _awaitingAnimationReveal;
@@ -52,6 +53,7 @@ namespace StarCompanion.Features {
             _runningClip = "";
             _resumeIdleAt = 0f;
             _requestedActionDuration = 0f;
+            _actionSawState = false;
             _baseStateHash = 0;
             _directState = false;
             StopBattleClip();
@@ -84,6 +86,7 @@ namespace StarCompanion.Features {
             _desiredClip = clip;
             _resumeIdleAt = 0f;
             _requestedActionDuration = seconds;
+            _actionSawState = false;
             _animationDirty = true;
             UpdateAnimation(Realtime());
         }
@@ -97,9 +100,11 @@ namespace StarCompanion.Features {
                 if (_hero == null && _monster == null && _host != null) PopulateInitialHero();
                 return;
             }
-            if (_resumeIdleAt > 0f && now >= _resumeIdleAt) {
+            if (_resumeIdleAt > 0f && now >= _resumeIdleAt &&
+                HasActionReachedFinalFrame(now) && !IsActionVoicePending(now)) {
                 _resumeIdleAt = 0f;
                 _requestedActionDuration = 0f;
+                _actionSawState = false;
                 _desiredClip = "Idle";
                 RestoreControllerPose();
                 _animationDirty = false;
@@ -140,6 +145,26 @@ namespace StarCompanion.Features {
             else if (_requestedActionDuration > 0f && _previewAnimator?.animator != null)
                 _resumeIdleAt = now + CompanionUnityCalls.Duration(
                     _previewAnimator.animator, _runningClip, _requestedActionDuration);
+        }
+
+        // 触发器动画常在下一帧才进入目标状态。不能只凭菜单预估秒数立刻还原，
+        // 也不能让 Die 等非循环状态在最后一帧之前被切回待机。
+        private bool HasActionReachedFinalFrame(float now) {
+            if (_battleClipPlaying) return true; // 独立 Timeline 已走到片段结束时间。
+            Animator? animator = _previewAnimator?.animator;
+            if (animator == null || string.IsNullOrEmpty(_runningClip)) return true;
+            if (CompanionUnityCalls.TryActionProgress(animator, _runningClip,
+                out bool loops, out float normalized)) {
+                _actionSawState = true;
+                return loops || normalized >= 0.995f;
+            }
+            // 状态名称未必等于资源名（例如死亡 Bool 进入 Dead_XX）。
+            // 只要此时仍处于非循环的非待机状态，就等待其播放到最后一帧。
+            if (CompanionUnityCalls.TryNonLoopingState(animator,
+                out int hash, out float progress) && hash != 0 &&
+                hash != _baseStateHash && progress < 0.995f)
+                return false;
+            return true;
         }
 
         private void RestoreControllerPose() {
