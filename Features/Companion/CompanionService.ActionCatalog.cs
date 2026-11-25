@@ -12,28 +12,6 @@ namespace StarCompanion.Features.Companion {
             internal float Duration;
         }
 
-        private static string ActionTitle(string key) {
-            switch (key) {
-                case "Idle": return "待机";
-                case "Show": return "入场";
-                case "Walk": return "走路";
-                case "Walk-Back": return "后退";
-                case "Hit": case "Hit_01": case "Hit_02": return "受伤";
-                case "Attack": return "攻击";
-                case "Dodge": return "闪避";
-                case "Die": case "Dead": case "Death": return "死亡";
-                case "Talent": case "Talenting": return "使用技能";
-                case "Cheer": return "欢呼";
-                case "Eat": return "进食";
-                case "Cry": case "Lose": return "失落";
-                case "Hospitalized": return "住院";
-                case "Sleep": return "睡眠";
-                case "Electricshock": return "触电";
-                case "Vomit": return "呕吐";
-                default: return key;
-            }
-        }
-
         private List<CompanionAction> AvailableActions() {
             var list = new List<CompanionAction>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -61,6 +39,8 @@ namespace StarCompanion.Features.Companion {
             void Add(string name, float defaultDuration = 1.8f, bool force = false) {
                 // 睡眠仅从确切的动画片段中识别：某些通用控制器虽含 Sleep
                 // 参数，但该角色实际并未配置专属睡眠片段。
+                if (name.Equals("Vomit", StringComparison.OrdinalIgnoreCase) ||
+                    name.IndexOf("Vomit", StringComparison.OrdinalIgnoreCase) >= 0) return;
                 if (name == "Sleep") {
                     bool hasSleepClip = false;
                     foreach (string assetName in clips.Keys) {
@@ -75,17 +55,19 @@ namespace StarCompanion.Features.Companion {
                 if (!seen.Add(name)) return;
                 float duration = clips.TryGetValue(name, out AnimationClip value) ?
                     Math.Max(0.3f, CompanionUnityCalls.ClipLength(value)) : defaultDuration;
+                // 显示动画原始名称，避免把 Hit / Hit_01 / Hit_02 全翻成
+                // “受伤”导致重复且无法分辨实际资源。
                 list.Add(new CompanionAction { Clip = name,
-                    Name = ActionTitle(name), Duration = duration });
+                    Name = name, Duration = duration });
             }
 
-            Add("Idle", 0f, true);
+            // 仅展示控制器、独立动画片段或当前皮肤战斗资源确实提供的动作。
+            Add("Idle", 0f);
             Add("Show");
-            // 走路可以使用旧版原生预览回退，因此即使没有 Animator 参数也允许显示。
-            Add("Walk", 2f, _skin != null);
+            Add("Walk", 2f);
             string[] known = { "Walk-Back", "Attack", "Dodge", "Hit", "Hit_01", "Hit_02",
                 "Die", "Dead", "Talent", "Talenting", "Cheer", "Eat", "Cry", "Lose",
-                "Hospitalized", "Sleep", "Electricshock", "Vomit" };
+                "Hospitalized", "Sleep", "Electricshock" };
             foreach (string name in known) {
                 bool battle = (name == "Attack" || name == "Dodge" || name == "Hit" ||
                     name == "Die") && FindBattleAnimation(name) != null;
@@ -100,7 +82,8 @@ namespace StarCompanion.Features.Companion {
             }
             // 对应角色本身的 Bool/Trigger 动作；排除引擎默认的基础状态控制参数。
             foreach (string name in paramsByName) {
-                if (name == "Speed" || name == "Moving" || name == "IsGrounded") continue;
+                if (name == "Speed" || name == "Moving" || name == "IsGrounded" ||
+                    name.IndexOf("Vomit", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 Add(name);
             }
             return list;
