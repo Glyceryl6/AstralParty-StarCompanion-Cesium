@@ -47,9 +47,13 @@ namespace StarCompanion.Features {
                     UpdateWalkPreview(now);
                 } catch (Exception ex) { WarnActionProgress("动作进度检查失败：" + ex.Message); }
             }
-            if (now < _nextTick) return;
-            _nextTick = now + 0.15f;
             try {
+                if (now < _nextTick) {
+                    // 缩略图仍然串行生成，但无需每张额外等待 150ms 的界面刷新间隔。
+                    PumpMonsterPortraitQueue();
+                    return;
+                }
+                _nextTick = now + 0.15f;
                 InitConfig();
                 if (!UIManager.hasInstance || !(_shown && UIManager.inst.currentPanel is HomePanel home) ||
                     home.UIObject == null || home.UIObject.isDisposed) {

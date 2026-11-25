@@ -173,15 +173,18 @@ namespace StarCompanion.Features {
         private void UpdateHeroGridPortraits() {
             float height = _heroGridList != null && !_heroGridList.isDisposed ?
                 _heroGridList.height : Math.Max(80f, GetHeroGridFallbackHeight());
-            int first = Math.Max(0, (int)Math.Floor(_heroGridScroll / HeroGridRowHeight) - 1);
-            int last = (int)Math.Ceiling((_heroGridScroll + height) / HeroGridRowHeight) + 1;
+            int visibleFirst = Math.Max(0, (int)Math.Floor(_heroGridScroll / HeroGridRowHeight));
+            int visibleLast = Math.Max(visibleFirst,
+                (int)Math.Ceiling((_heroGridScroll + height) / HeroGridRowHeight) - 1);
+            // 普通角色仍使用原来的可见范围懒加载；怪物则按实际可视行优先生成。
+            int first = Math.Max(0, visibleFirst - 1);
+            int last = visibleLast + 2;
             foreach (HeroPortraitSlot slot in _heroGridPortraits) {
                 if (slot.Loader.isDisposed) continue;
                 string desired = slot.Row >= first && slot.Row <= last ? slot.Resource : "";
                 if (slot.Loader.url != desired) slot.Loader.url = desired;
             }
-            // 仅采样当前可见区域以及相邻一行，避免打开数百怪物时同时加载资源。
-            QueueVisibleMonsterPortraits(first, last);
+            SetMonsterPortraitViewport(visibleFirst, visibleLast);
         }
 
         private float GetHeroGridFallbackHeight() =>
