@@ -343,6 +343,7 @@ namespace StarCompanion.Features.Companion {
             const float viewHeight = 194f;
             float cardTop = kind == "skin" ? 25f : 6f;
             _cardCheckmarks.Clear();
+            _nativeSkinCards.Clear();
             // 皮肤选择完整保留 Hero_Com_SkinSelector 的背景及原生列表，
             // 不再把列表拆离后销毁原版 Selector 外框。
             UIHero_Com_SkinSelector? nativeSkin = kind == "skin" ?
@@ -430,6 +431,12 @@ namespace StarCompanion.Features.Companion {
         private void UpdateCardSelection(int id) {
             foreach (KeyValuePair<int, GTextField> pair in _cardCheckmarks)
                 if (!pair.Value.isDisposed) pair.Value.text = pair.Key == id ? "✓" : "";
+            foreach (KeyValuePair<int, UIHero_Button_SkinItem> pair in _nativeSkinCards) {
+                if (pair.Value.isDisposed) continue;
+                pair.Value.selected = pair.Key == id;
+                if (pair.Value.Using != null)
+                    pair.Value.Using.selectedIndex = pair.Key == id ? 1 : 0;
+            }
         }
 
         private void ScrollCards(float delta) {
@@ -499,6 +506,7 @@ namespace StarCompanion.Features.Companion {
             _cardScrollPressed = false;
             _cardScrollDragging = false;
             _cardCheckmarks.Clear();
+            _nativeSkinCards.Clear();
             ResetHeroGridReferences();
             ResetSkinScrollbar();
             CloseGiftConfirmation();

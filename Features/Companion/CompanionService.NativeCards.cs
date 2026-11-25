@@ -1,11 +1,15 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using FairyGUI;
 using UI;
 using UnityEngine;
 
 namespace StarCompanion.Features.Companion {
     internal sealed partial class CompanionService {
+        private readonly Dictionary<int, UIHero_Button_SkinItem> _nativeSkinCards =
+            new Dictionary<int, UIHero_Button_SkinItem>();
+
         /// <summary>
         /// 原版 Hero_Button_Hero 内部带独立设计稿的头像偏移、突破、收藏与特效层，
         /// 不能作为缩略卡片再按外部格子压缩，否则只露出一角。
@@ -109,6 +113,7 @@ namespace StarCompanion.Features.Companion {
                 native.SetXY((width - native.width * factor) * 0.5f,
                     (height - native.height * factor) * 0.5f);
                 native.title = choice.Label;
+                native.IsHas = choice.Label.IndexOf("未拥有", StringComparison.Ordinal) < 0;
                 native.selected = choice.Selected;
                 if (native.Using != null) native.Using.selectedIndex = choice.Selected ? 1 : 0;
                 if (native.com_SkinImage.loader_Skin != null)
@@ -126,6 +131,7 @@ namespace StarCompanion.Features.Companion {
                 tick.touchable = false;
                 card.AddChild(tick);
                 _cardCheckmarks[choice.Id] = tick;
+                _nativeSkinCards[choice.Id] = native;
                 return card;
             } catch (Exception) {
                 if (native != null && native.parent == null && !native.isDisposed) native.Dispose();
