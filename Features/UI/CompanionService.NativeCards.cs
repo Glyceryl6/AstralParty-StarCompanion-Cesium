@@ -7,9 +7,6 @@ using UnityEngine;
 
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
-        private readonly Dictionary<int, UIHero_Button_SkinItem> _nativeSkinCards =
-            new Dictionary<int, UIHero_Button_SkinItem>();
-
         /// <summary>
         /// 原版 Hero_Button_Hero 内部带独立设计稿的头像偏移、突破、收藏与特效层，
         /// 不能作为缩略卡片再按外部格子压缩，否则只露出一角。
@@ -23,7 +20,7 @@ namespace StarCompanion.Features {
             };
             card.SetSize(width, height);
             card.rootContainer.clipRect = new Rect(0f, 0f, width, height);
-            bool enlargedPortraitCard = kind == "hero" || kind == "monster";
+            bool enlargedPortraitCard = kind == "hero" || kind == "monster" || kind == "skin";
             float inset = enlargedPortraitCard ? 7f : 5f;
             float nameHeight = enlargedPortraitCard ? 64f : 52f;
             float portraitHeight = Math.Max(30f, height - nameHeight - inset * 2f);
@@ -91,70 +88,6 @@ namespace StarCompanion.Features {
                 choice.Action();
             });
             return card;
-        }
-
-        /// <summary>
-        /// 对应原版 HeroPanel 的 UIHero_Com_SkinSelector / UIHero_Button_SkinItem：
-        /// 使用整张原生皮肤卡片与其文字、品质和高亮状态，按比例缩进列表格子。
-        /// 素材不可用时才使用通用的 BuildChoiceCard。
-        /// </summary>
-        private GComponent BuildSkinChoiceCard(MenuChoice choice, float width,
-            float height, out TextureLoader? loader) {
-            loader = null;
-            if (!_nativeUiReady) return BuildChoiceCard(choice, "skin", width, height, out loader);
-            UIHero_Button_SkinItem? native = null;
-            try {
-                native = UIHero_Button_SkinItem.CreateInstance();
-                if (native == null || native.width <= 0f || native.height <= 0f ||
-                    native.com_SkinImage == null)
-                    throw new InvalidOperationException("原版皮肤卡片未就绪");
-                var card = new GComponent {
-                    name = "StarCompanion_NativeSkinCard", opaque = true, touchable = true
-                };
-                card.SetSize(width, height);
-                card.rootContainer.clipRect = new Rect(0f, 0f, width, height);
-                float factor = Math.Min(width / native.width, height / native.height);
-                native.SetScale(factor, factor);
-                native.SetXY((width - native.width * factor) * 0.5f,
-                    (height - native.height * factor) * 0.5f);
-                native.title = choice.Label;
-                native.IsHas = choice.Label.IndexOf("未拥有", StringComparison.Ordinal) < 0;
-                native.selected = choice.Selected;
-                if (native.Using != null) native.Using.selectedIndex = choice.Selected ? 1 : 0;
-                // UIHero_Button_SkinItem 默认使用 GetCharacterReady()：那是高清预览图。
-                // 保留原生皮肤框和选中效果，但在原图位置嵌入游戏自己的
-                // TextureLoader，才能正确加载 GetCharacterLevelUp() 的升级贴图。
-                GLoader original = native.com_SkinImage.loader_Skin;
-                var upgradePortrait = new TextureLoader {
-                    name = "StarCompanion_SkinLevelUp", touchable = false,
-                    fill = FillType.Scale,
-                    align = AlignType.Center,
-                    verticalAlign = VertAlignType.Middle
-                };
-                upgradePortrait.SetSize(original.width, original.height);
-                upgradePortrait.SetXY(original.x, original.y);
-                native.com_SkinImage.AddChildAt(upgradePortrait,
-                    native.com_SkinImage.GetChildIndex(original) + 1);
-                original.visible = false;
-                loader = upgradePortrait;
-                if (native.com_SkinImage.graph_Effect != null)
-                    native.com_SkinImage.graph_Effect.visible = false;
-                native.onClick.Add(() => {
-                    if (!_cardScrollDragging) choice.Action();
-                });
-                card.tooltips = choice.Label;
-                card.AddChild(native);
-                GTextField tick = MakeLabel(choice.Selected ? "✓" : "",
-                    width - 29f, 5f, 24f, 25f, 20);
-                tick.touchable = false;
-                card.AddChild(tick);
-                _cardCheckmarks[choice.Id] = tick;
-                _nativeSkinCards[choice.Id] = native;
-                return card;
-            } catch (Exception) {
-                if (native != null && native.parent == null && !native.isDisposed) native.Dispose();
-                return BuildChoiceCard(choice, "skin", width, height, out loader);
-            }
         }
 
         private static void DrawCardFrame(GGraph frame, float width, float height,

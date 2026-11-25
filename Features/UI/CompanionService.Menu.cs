@@ -352,23 +352,18 @@ namespace StarCompanion.Features {
             const float viewHeight = 194f;
             float cardTop = kind == "skin" ? 25f : 6f;
             _cardCheckmarks.Clear();
-            _nativeSkinCards.Clear();
-            // 皮肤选择完整保留 Hero_Com_SkinSelector 的背景及原生列表，
-            // 不再把列表拆离后销毁原版 Selector 外框。
-            UIHero_Com_SkinSelector? nativeSkin = kind == "skin" ?
-                CreateOriginalSkinSelector(body, 43f, cardTop, viewWidth, viewHeight) : null;
-            GList? list = nativeSkin?.list_StandingPainting ??
-                (nativeSkin == null ? CreateNativeChoiceList(true) : null);
+            // 皮肤与角色使用同款卡片外框，仅复用原生 GList/ScrollPane。
+            // 不再把整张 Hero_Com_SkinSelector 的额外框架叠在列表后面。
+            GList? list = CreateNativeChoiceList(true);
             GComponent? manualContent = null;
             if (list != null) {
                 list.name = "StarCompanion_HorizontalNativeList";
                 list.lineCount = 1;
                 list.columnGap = (int)(cardStep - cardWidth);
-                if (nativeSkin == null) {
-                    list.SetXY(43f, cardTop);
-                    list.SetSize(viewWidth, viewHeight);
-                    body.AddChild(list);
-                }
+                list.SetXY(43f, cardTop);
+                // 给水平 GScrollBar 留出底部空间，不挤占卡片本身。
+                list.SetSize(viewWidth, viewHeight + (kind == "skin" ? 23f : 0f));
+                body.AddChild(list);
             } else {
                 var viewport = new GComponent { name = "StarCompanion_HorizontalFallbackView", opaque = true };
                 viewport.SetSize(viewWidth, viewHeight);
@@ -391,9 +386,8 @@ namespace StarCompanion.Features {
             for (int i = 0; i < choices.Count; i++) {
                 MenuChoice choice = choices[i];
                 TextureLoader? portrait;
-                GComponent card = kind == "skin" ?
-                    BuildSkinChoiceCard(choice, cardWidth, 183f, out portrait) :
-                    BuildChoiceCard(choice, kind, cardWidth, 183f, out portrait);
+                GComponent card = BuildChoiceCard(choice, kind, cardWidth, 183f,
+                    out portrait);
                 if (portrait != null) portrait.url = choice.Portrait ?? "";
                 if (list != null) list.AddChild(card);
                 else {
@@ -414,13 +408,15 @@ namespace StarCompanion.Features {
                 list.scrollPane.onScroll.Add(() => {
                     _cardScroll = list.scrollPane.posX;
                     SaveCardScrollPosition();
+                    UpdateSkinScrollbar();
                 });
             } else if (manualContent != null) manualContent.SetXY(-_cardScroll, 0f);
             AddScrollArrow(body, "◀", 3f, cardTop + 70f, () => ScrollCards(-cardStep * 2));
             AddScrollArrow(body, "▶", body.width - 37f, cardTop + 70f,
                 () => ScrollCards(cardStep * 2));
             if (kind == "gift") BuildGiftConfirmation(body, body.width);
-            // 原版横向列表自带 ScrollPane.hzScrollBar (GScrollBar)，不再画一个假滑条。
+            if (kind == "skin") ConfigureSkinScrollbar(body, list,
+                choices.Count * cardStep, viewWidth, cardTop + viewHeight + 4f);
             OpenSubMenu(anchor, panel, kind);
         }
 
@@ -440,12 +436,6 @@ namespace StarCompanion.Features {
         private void UpdateCardSelection(int id) {
             foreach (KeyValuePair<int, GTextField> pair in _cardCheckmarks)
                 if (!pair.Value.isDisposed) pair.Value.text = pair.Key == id ? "✓" : "";
-            foreach (KeyValuePair<int, UIHero_Button_SkinItem> pair in _nativeSkinCards) {
-                if (pair.Value.isDisposed) continue;
-                pair.Value.selected = pair.Key == id;
-                if (pair.Value.Using != null)
-                    pair.Value.Using.selectedIndex = pair.Key == id ? 1 : 0;
-            }
         }
 
         private void ScrollCards(float delta) {
@@ -455,6 +445,7 @@ namespace StarCompanion.Features {
                 list.scrollPane.SetPosX(_cardScroll, false);
             else _cardContent.SetXY(-_cardScroll, 0f);
             SaveCardScrollPosition();
+            UpdateSkinScrollbar();
         }
 
         private bool _cardScrollPressed;
@@ -519,7 +510,6 @@ namespace StarCompanion.Features {
             _cardScrollPressed = false;
             _cardScrollDragging = false;
             _cardCheckmarks.Clear();
-            _nativeSkinCards.Clear();
             ResetHeroGridReferences();
             ResetSkinScrollbar();
             CloseGiftConfirmation();
