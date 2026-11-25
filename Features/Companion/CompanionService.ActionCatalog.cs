@@ -12,6 +12,44 @@ namespace StarCompanion.Features.Companion {
             internal float Duration;
         }
 
+        // v0.1.16 的中文动作名只用于显示，播放仍使用真实 Clip 名称。
+        // Fight* 是对局使用的另一组动作，与同名的普通动作区分显示。
+        private static string ActionTitle(string clipName) {
+            if (clipName.StartsWith("Fight", StringComparison.OrdinalIgnoreCase)) {
+                string suffix = clipName.Substring(5).TrimStart('_', '-');
+                if (suffix.Length == 0) return "战斗动作（Fight）";
+                return "战斗·" + LocalizedActionTitle(suffix);
+            }
+            return LocalizedActionTitle(clipName);
+        }
+
+        private static string LocalizedActionTitle(string clipName) {
+            return clipName switch {
+                "Idle" => "待机",
+                "Show" => "入场",
+                "Walk" => "走路",
+                "Walk-Back" => "后退",
+                "Hit" => "受伤",
+                "Hit_01" => "受伤 01",
+                "Hit_02" => "受伤 02",
+                "Attack" => "攻击",
+                "Dodge" => "闪避",
+                "Die" => "死亡",
+                "Dead" => "死亡（Dead）",
+                "Death" => "死亡（Death）",
+                "Talent" => "使用技能",
+                "Talenting" => "使用技能（持续）",
+                "Cheer" => "欢呼",
+                "Eat" => "进食",
+                "Cry" => "失落（Cry）",
+                "Lose" => "失落（Lose）",
+                "Hospitalized" => "住院",
+                "Sleep" => "睡眠",
+                "Electricshock" => "触电",
+                _ => clipName
+            };
+        }
+
         private List<CompanionAction> AvailableActions() {
             var list = new List<CompanionAction>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -55,10 +93,10 @@ namespace StarCompanion.Features.Companion {
                 if (!seen.Add(name)) return;
                 float duration = clips.TryGetValue(name, out AnimationClip value) ?
                     Math.Max(0.3f, CompanionUnityCalls.ClipLength(value)) : defaultDuration;
-                // 显示动画原始名称，避免把 Hit / Hit_01 / Hit_02 全翻成
-                // “受伤”导致重复且无法分辨实际资源。
+                // 名称恢复为易读的动作名，但不同片段保留区别；
+                // UI 的中文名不参与资源查找，真正播放使用原始 Clip。
                 list.Add(new CompanionAction { Clip = name,
-                    Name = name, Duration = duration });
+                    Name = ActionTitle(name), Duration = duration });
             }
 
             // 仅展示控制器、独立动画片段或当前皮肤战斗资源确实提供的动作。
