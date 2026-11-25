@@ -1,6 +1,8 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Core;
 using CesiumLoader.SDK.Logging;
 using Cysharp.Threading.Tasks;
 using FairyGUI;
@@ -42,25 +44,120 @@ namespace StarCompanion.Features {
         private bool _voicePendingAutomaticEntrance;
         private bool _newPetVoicePending;
         private uint _voicePlayingId;
-        // Wwise AK_EndOfEvent=1；回调只更新原子整数，UI/Animator 始终在 Tick 主线程处理。
-        private int _voiceSerial;
-        private volatile int _voiceCompletedSerial;
-        private int _voiceAwaitedSerial;
-        private float _voiceAwaitedUntil;
+        // 每次播放独立保存回调数据，停止旧动作后的迟到回调不会影响新动作。
+        private sealed class ActionVoicePlayback {
+            internal volatile bool Ended;
+            internal volatile float EstimatedSeconds;
+            internal uint PlayingId;
+            internal float PostedAt;
+            internal float NextQueryAt;
+            internal bool SawPlaying;
+            internal int MissingQueries;
+            internal bool QueryUnavailable;
+            internal bool DurationLogged;
+        }
+        private ActionVoicePlayback? _actionVoice;
+        private float _voiceBankDeadline;
+        private const float VoiceBankTimeout = 20f;
+        private const float VoiceCallbackTimeout = 120f;
 
         private void AwaitActionVoice() {
-            _voiceAwaitedSerial = ++_voiceSerial;
-            _voiceAwaitedUntil = Realtime() + 22f; // Bank 未就绪或回调丢失时有限期降级。
+            _actionVoice = new ActionVoicePlayback();
+            _voiceBankDeadline = Realtime() + VoiceBankTimeout;
         }
 
         private bool IsActionVoicePending(float now) {
-            int serial = _voiceAwaitedSerial;
-            if (serial == 0) return false;
-            if (_voiceCompletedSerial == serial || now >= _voiceAwaitedUntil) {
-                _voiceAwaitedSerial = 0;
+            ActionVoicePlayback? voice = _actionVoice;
+            if (voice == null) return false;
+            if (voice.PlayingId == 0u) {
+                if (_voicePendingEvent != 0 && now < _voiceBankDeadline) return true;
+                if (_voicePendingEvent != 0) {
+                    SdkLog.Warn("StarCompanion", "动作语音资源加载超时，取消本次语音。");
+                    _voiceGeneration++;
+                    _voiceLoadingBank = 0;
+                    _voicePendingEvent = 0;
+                    _voicePendingAutomaticEntrance = false;
+                    _newPetVoicePending = false;
+                }
+                _actionVoice = null;
+                return false;
+            }
+            // EndOfEvent 表示整个事件结束；Duration 只是当前声音的估算时长，
+            // 随机台词、延迟和多个音源不能仅按它提前结束。
+            if (voice.Ended) {
+                if (_voicePlayingId == voice.PlayingId) _voicePlayingId = 0u;
+                _actionVoice = null;
+                return false;
+            }
+            float duration = voice.EstimatedSeconds;
+            if (duration > 0f && !voice.DurationLogged) {
+                voice.DurationLogged = true;
+                SdkLog.Info("StarCompanion", "动作语音预计时长：" + duration.ToString("0.00") + " 秒");
+            }
+            if (!voice.QueryUnavailable && now >= voice.NextQueryAt) {
+                voice.NextQueryAt = now + .20f;
+                try {
+                    if (RawPlayingEvent(voice.PlayingId) != 0u) {
+                        voice.SawPlaying = true;
+                        voice.MissingQueries = 0;
+                    } else if (++voice.MissingQueries >= 2 && (voice.SawPlaying ||
+                        (duration > 0f && now >= voice.PostedAt + Math.Max(.5f, duration) + .4f))) {
+                        if (_voicePlayingId == voice.PlayingId) _voicePlayingId = 0u;
+                        _actionVoice = null;
+                        return false;
+                    }
+                } catch (Exception) { voice.QueryUnavailable = true; }
+            }
+            // 只有结束通知和查询均无法确认时才使用看门狗；不把估算时长当作结束通知。
+            // 已确认仍在播放的长语音继续等待，未知事件则在异常超时后停止自己的 ID。
+            if ((!voice.SawPlaying || voice.QueryUnavailable) &&
+                now >= voice.PostedAt + Math.Max(VoiceCallbackTimeout, duration + 10f)) {
+                SdkLog.Warn("StarCompanion", "动作语音未收到结束通知且无法确认播放状态，结束本次等待。");
+                StopOwnVoice();
                 return false;
             }
             return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static uint RawPlayingEvent(uint playingId) => AkSoundEngine.GetEventIDFromPlayingID(playingId);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static float RawEstimatedDuration(AkCallbackInfo info) =>
+            info is AkDurationCallbackInfo duration ? duration.fEstimatedDuration / 1000f : 0f;
+
+        private static void OnTimedVoiceCallback(ActionVoicePlayback voice, AkCallbackType type, AkCallbackInfo info) {
+            // 回调不调用 UI/Animator，也不保留 Wwise 复用的原生 info 对象。
+            if ((uint)type == 1u) voice.Ended = true;
+            else if ((uint)type == 8u) {
+                try {
+                    float seconds = RawEstimatedDuration(info);
+                    if (seconds > 0f && !float.IsInfinity(seconds) && !float.IsNaN(seconds))
+                        voice.EstimatedSeconds = Math.Max(voice.EstimatedSeconds, seconds);
+                } catch (Exception) { /* EndOfEvent 仍然有效。 */ }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static uint RawPostTimedVoice(uint eventId, GameObject target, ActionVoicePlayback voice) =>
+            AkSoundEngine.PostEvent(eventId, target, 1u | 8u,
+                (_, type, info) => OnTimedVoiceCallback(voice, type, info), null);
+
+        private static uint PostActionVoice(int configId, GameObject target, ActionVoicePlayback voice) {
+            // 保留原版 AudioManager 的配表及天使模式过滤。其回调重载会丢失回调类型和时长，
+            // 所以只有这里需要直接使用相同的 Wwise PostEvent 重载。
+            if (!StaticConfigure.Audio.EventDict.TryGetValue(configId, out var config) ||
+                (GameSettings.angelMode && config.IsBlock)) return 0u;
+            try { return RawPostTimedVoice(config.EventID, target, voice); }
+            catch (Exception) {
+                // 部分 HybridCLR 版本可能不支持时长回调，优先保留原版结束回调。
+                try {
+                    return SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(configId, target, 1u,
+                        (_, __) => voice.Ended = true);
+                } catch (Exception) {
+                    return SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(configId, target);
+                }
+            }
         }
         private bool _voiceWarned;
 
@@ -95,9 +192,13 @@ namespace StarCompanion.Features {
 
         private void StopOwnVoice() {
             // 停止旧声后其迟到的结束回调不得完成新动作的等待。
-            _voiceSerial++;
-            _voiceAwaitedSerial = 0;
-            _voiceAwaitedUntil = 0f;
+            _actionVoice = null;
+            _voiceBankDeadline = 0f;
+            _voiceGeneration++;
+            _voiceLoadingBank = 0;
+            _voicePendingEvent = 0;
+            _voicePendingAutomaticEntrance = false;
+            _newPetVoicePending = false;
             uint id = _voicePlayingId;
             _voicePlayingId = 0;
             if (id == 0u) return;
@@ -137,7 +238,11 @@ namespace StarCompanion.Features {
                     _voiceLoadingBank = bank;
                     LoadVoiceBankAsync(_voiceGeneration, bank).Forget();
                 }
-            } catch (Exception ex) { WarnVoiceOnce("读取角色语音失败：" + ex.Message); }
+            } catch (Exception ex) {
+                _voicePendingEvent = 0;
+                _actionVoice = null;
+                WarnVoiceOnce("读取角色语音失败：" + ex.Message);
+            }
         }
 
         // 由首页联动协调器选择专用事件；不再让每个角色自行随机挑一条普通入场语音。
@@ -189,14 +294,19 @@ namespace StarCompanion.Features {
                 if (generation != _voiceGeneration || !CanPlayIndividualVoice() || _home == null ||
                     _voiceLoadingBank != bankId) return;
                 _voiceLoadingBank = 0;
+                int previousBank = _voiceLoadedBank;
                 _voiceLoadedBank = bankId;
+                if (previousBank != 0 && previousBank != bankId) {
+                    try { SimpleSingletonProvider<Core.AudioManager>.inst.UnloadBank(previousBank); }
+                    catch (Exception) { }
+                }
                 acquired = false; // 转交给服务持有，Detach/换角时再释放。
                 PlayPendingVoice();
             } catch (Exception ex) {
-                if (generation == _voiceGeneration) {
+                if (generation == _voiceGeneration && _voiceLoadingBank == bankId) {
                     _voiceLoadingBank = 0;
                     _voicePendingEvent = 0;
-                    _voiceAwaitedSerial = 0;
+                    _actionVoice = null;
                     _voicePendingAutomaticEntrance = false;
                     _newPetVoicePending = false;
                     WarnVoiceOnce("加载角色语音失败：" + ex.Message);
@@ -216,36 +326,38 @@ namespace StarCompanion.Features {
             _voicePendingAutomaticEntrance = false;
             if (eventId == 0 || !CanPlayIndividualVoice() || _home == null ||
                 (autoEntrance && IsMultipleCompanionsVisible() && !_newPetVoicePending)) {
-                _voiceAwaitedSerial = 0;
+                _actionVoice = null;
                 return;
             }
             _newPetVoicePending = false;
             try {
                 // 多桌宠不能共用 Stage 的同一个 Wwise GameObject：按角色实例播放，
                 // 避免同一对象的声音实例限制使后进入首页的角色没有台词。
-                GameObject target = _previewObject ?? _walkPreviewObject ?? Stage.inst.gameObject;
-                int serial = _voiceAwaitedSerial;
-                // 使用游戏已有的 uint markerType 重载，1u 是 Wwise AK_EndOfEvent。
-                // 若当前游戏运行时缺少该回调，降级为普通播放且不无限等待。
-                Action<int, int> finished = (_, __) => {
-                    if (serial != 0) _voiceCompletedSerial = serial;
-                };
+                GameObject target = _walkPreviewObject != null && _walkActive ? _walkPreviewObject :
+                    _previewObject ?? Stage.inst.gameObject;
+                ActionVoicePlayback? voice = _actionVoice;
                 uint id;
-                try {
-                    id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(
-                        eventId, target, 1u, finished);
-                    if (id == 0u && target != Stage.inst.gameObject)
-                        id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(
-                            eventId, Stage.inst.gameObject, 1u, finished);
-                } catch (Exception) {
+                if (voice == null) {
+                    // 首页联动台词不绑定到某一个动作。
                     id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(eventId, target);
-                    _voiceAwaitedSerial = 0;
+                    if (id == 0u && target != Stage.inst.gameObject)
+                        id = SimpleSingletonProvider<Core.AudioManager>.inst.SendEvent(eventId, Stage.inst.gameObject);
+                } else {
+                    voice.PostedAt = Realtime();
+                    voice.NextQueryAt = voice.PostedAt + .5f;
+                    id = PostActionVoice(eventId, target, voice);
+                    if (id == 0u && target != Stage.inst.gameObject) {
+                        // 上次失败的回调对象不能被复用。
+                        voice = new ActionVoicePlayback { PostedAt = Realtime(), NextQueryAt = Realtime() + .5f };
+                        _actionVoice = voice;
+                        id = PostActionVoice(eventId, Stage.inst.gameObject, voice);
+                    }
+                    voice.PlayingId = id;
+                    if (id == 0u) _actionVoice = null;
                 }
                 _voicePlayingId = id;
-                if (id == 0u) _voiceAwaitedSerial = 0;
-                else if (serial != 0) _voiceAwaitedUntil = Realtime() + 22f;
             } catch (Exception ex) {
-                _voiceAwaitedSerial = 0;
+                _actionVoice = null;
                 WarnVoiceOnce("播放角色语音失败：" + ex.Message);
             }
         }

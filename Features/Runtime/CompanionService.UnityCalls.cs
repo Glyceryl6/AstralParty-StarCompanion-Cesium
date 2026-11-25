@@ -12,7 +12,7 @@ namespace StarCompanion.Features {
     /// 每个 Raw 方法只接触一项 Unity API；上层方法只负责捕获错误并安全降级。
     /// 参见 CesiumLoader 的 SDK-UnityInterop 约定。
     /// </summary>
-    internal static class CompanionUnityCalls {
+    internal static partial class CompanionUnityCalls {
         // Unity Transform 的访问与写入隔离在非内联方法，符合 IL2CPP ECall 限制。
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void RawSetFacing(GameObject target, bool left) {

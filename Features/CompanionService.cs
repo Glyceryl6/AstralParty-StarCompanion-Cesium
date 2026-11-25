@@ -40,6 +40,13 @@ namespace StarCompanion.Features {
 
         private void TickSingle() {
             float now = Realtime();
+            // 动画末帧与控制器退出过渡可能短于 150ms，不能跟菜单刷新共用节流。
+            if (_home != null && _host != null && !_host.isDisposed) {
+                try {
+                    UpdateActionCompletion(now);
+                    UpdateWalkPreview(now);
+                } catch (Exception ex) { WarnActionProgress("动作进度检查失败：" + ex.Message); }
+            }
             if (now < _nextTick) return;
             _nextTick = now + 0.15f;
             try {

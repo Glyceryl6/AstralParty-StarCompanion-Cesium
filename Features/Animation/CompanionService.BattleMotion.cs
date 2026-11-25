@@ -16,6 +16,10 @@ namespace StarCompanion.Features {
         private PlayableGraph _battleGraph;
         private bool _battleClipPlaying;
         private float _battleClipDuration;
+        private bool _battleClipLoops;
+        private float _battleClipStartedAt;
+        private double _battleLoopEnd = -1;
+        private bool _battlePoseHeld;
         private float _battleBaselineHeight;
         private float _lastIdleSpriteHeight;
         private float _battleScaleFactor = 1f;
@@ -127,8 +131,11 @@ namespace StarCompanion.Features {
                 _battleBaselineHeight = baseline.height;
             if (!CompanionUnityCalls.PlayBattleClip(_previewAnimator.animator, clip, out _battleGraph))
                 return false;
-            _battleClipDuration = Math.Max(0.25f,
-                Math.Min(8f, CompanionUnityCalls.ClipLength(clip)));
+            _battleClipDuration = Math.Max(.001f, CompanionUnityCalls.ClipLength(clip));
+            _battleClipLoops = CompanionUnityCalls.ClipLoops(clip);
+            _battleClipStartedAt = Realtime();
+            _battleLoopEnd = -1;
+            _battlePoseHeld = false;
             _battleClipPlaying = true;
             _runningClip = name;
             return true;
@@ -168,6 +175,10 @@ namespace StarCompanion.Features {
             if (!_battleClipPlaying) return;
             _battleClipPlaying = false;
             _battleClipDuration = 0f;
+            _battleClipLoops = false;
+            _battleClipStartedAt = 0f;
+            _battleLoopEnd = -1;
+            _battlePoseHeld = false;
             _battleBaselineHeight = 0f;
             _battleScaleFactor = 1f;
             CompanionUnityCalls.DestroyBattleGraph(_battleGraph);

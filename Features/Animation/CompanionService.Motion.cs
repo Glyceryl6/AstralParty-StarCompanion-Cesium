@@ -54,6 +54,7 @@ namespace StarCompanion.Features {
             _resumeIdleAt = 0f;
             _requestedActionDuration = 0f;
             _actionSawState = false;
+            ResetActionProgress();
             _baseStateHash = 0;
             _directState = false;
             StopBattleClip();
@@ -76,7 +77,10 @@ namespace StarCompanion.Features {
             // 切动作时中止上一个角色台词；只有动作真正启动才匹配并播放语音。
             StopOwnVoice();
             _voicePendingEvent = 0;
+            ResetActionProgress();
+            _resumeIdleAt = 0f;
             if (_walkActive) FinishWalkPreview();
+            else if (_walkPreviewLoading) ReleaseWalkPreview();
             // 旧版能加载的独立 Walk 仍保留，控制器尚未就绪时也可直接播放。
             if (clip == "Walk" && _previewAnimator == null && StartWalkPreview(seconds)) {
                 _desiredClip = "Idle";
@@ -92,22 +96,12 @@ namespace StarCompanion.Features {
         }
 
         private void UpdateAnimation(float now) {
-            UpdateWalkPreview(now);
             if (_muteUnmatchedSfxUntil > 0f && now >= _muteUnmatchedSfxUntil)
                 ClearUnmatchedAnimationSfxMute();
             if ((_hero == null && _monster == null) || _skin == null ||
                 _animation == null || _animation.isDisposed) {
                 if (_hero == null && _monster == null && _host != null) PopulateInitialHero();
                 return;
-            }
-            if (_resumeIdleAt > 0f && now >= _resumeIdleAt &&
-                HasActionReachedFinalFrame(now) && !IsActionVoicePending(now)) {
-                _resumeIdleAt = 0f;
-                _requestedActionDuration = 0f;
-                _actionSawState = false;
-                _desiredClip = "Idle";
-                RestoreControllerPose();
-                _animationDirty = false;
             }
             if (_animationLoading) return;
             if (_previewAnimator == null) {
@@ -125,6 +119,9 @@ namespace StarCompanion.Features {
             }
             // 资源可能在请求后异步加载；触发真实动作前重新延长静音窗口。
             ArmAnimationSfxMute(_requestedActionDuration);
+            ResetActionProgress();
+            _actionStartHash = _previewAnimator?.animator != null ?
+                CompanionUnityCalls.CurrentState(_previewAnimator.animator) : 0;
             if (!TryPlayControllerAction(_desiredClip)) {
                 if (_desiredClip == "Walk" && StartWalkPreview(_requestedActionDuration)) {
                     _desiredClip = "Idle";
@@ -140,34 +137,15 @@ namespace StarCompanion.Features {
             }
             // 不再给不支持的动作配音，也不把防御/商店语音套用到受伤和进食。
             RequestActionVoice(_desiredClip);
-            if (_battleClipPlaying)
-                _resumeIdleAt = now + _battleClipDuration;
-            else if (_requestedActionDuration > 0f && _previewAnimator?.animator != null)
-                _resumeIdleAt = now + CompanionUnityCalls.Duration(
-                    _previewAnimator.animator, _runningClip, _requestedActionDuration);
-        }
-
-        // 触发器动画常在下一帧才进入目标状态。不能只凭菜单预估秒数立刻还原，
-        // 也不能让 Die 等非循环状态在最后一帧之前被切回待机。
-        private bool HasActionReachedFinalFrame(float now) {
-            if (_battleClipPlaying) return true; // 独立 Timeline 已走到片段结束时间。
-            Animator? animator = _previewAnimator?.animator;
-            if (animator == null || string.IsNullOrEmpty(_runningClip)) return true;
-            if (CompanionUnityCalls.TryActionProgress(animator, _runningClip,
-                out bool loops, out float normalized)) {
-                _actionSawState = true;
-                return loops || normalized >= 0.995f;
-            }
-            // 状态名称未必等于资源名（例如死亡 Bool 进入 Dead_XX）。
-            // 只要此时仍处于非循环的非待机状态，就等待其播放到最后一帧。
-            if (CompanionUnityCalls.TryNonLoopingState(animator,
-                out int hash, out float progress) && hash != 0 &&
-                hash != _baseStateHash && progress < 0.995f)
-                return false;
-            return true;
+            _actionStartedAt = Realtime();
+            _resumeIdleAt = _actionStartedAt + Math.Max(.001f, _requestedActionDuration);
+            if (!_battleClipPlaying && _previewAnimator?.animator != null)
+                _resumeIdleAt = _actionStartedAt + Math.Max(.001f, CompanionUnityCalls.Duration(
+                    _previewAnimator.animator, _runningClip, _requestedActionDuration));
         }
 
         private void RestoreControllerPose() {
+            ResetActionProgress();
             CharacterAnimator? character = _previewAnimator;
             if (character?.animator == null) return;
             Animator animator = character.animator;
