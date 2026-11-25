@@ -8,6 +8,7 @@ using UnityEngine;
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
         // 只记录当前桌宠 Animator 上 CharacterAnimationAudio 的音效配置 ID。
+        // 包括死亡等状态的原版音效，启用语音时不得无条件拦截。
         // 语音开关关闭时，在本次动作的短时间窗口内过滤这些事件。
         // 这与 RequestActionVoice 的 Wwise 语音是两条独立播放路径。
         private readonly HashSet<int> _ownAnimationSfxIds = new HashSet<int>();

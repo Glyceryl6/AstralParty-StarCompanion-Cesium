@@ -66,9 +66,10 @@ namespace StarCompanion.Features {
             if (clip == "Dead" || clip == "Death") clip = "Die";
             _automaticEntranceAction = automaticEntrance && clip == "Show";
             if (!automaticEntrance) ForgetLinkageSpeakerOnManualAction();
-            // 死亡没有独立语音项：避免误放通用动画状态音效。
-            if (clip == "Die" || clip == "Dead") ArmUnmatchedAnimationSfxMute(seconds);
-            else ClearUnmatchedAnimationSfxMute();
+            // 游戏角色的 Die Animator 状态可以自带 CharacterAnimationAudio 音效。
+            // 不要因为没有“死亡专属语音”就屏蔽原生动作音效。
+            // 用户关闭桌宠语音时仍由 ArmAnimationSfxMute 按配置静音。
+            ClearUnmatchedAnimationSfxMute();
             ArmAnimationSfxMute(seconds);
             // 切动作时中止上一个角色台词；只有动作真正启动才匹配并播放语音。
             StopOwnVoice();
@@ -119,8 +120,6 @@ namespace StarCompanion.Features {
             }
             // 资源可能在请求后异步加载；触发真实动作前重新延长静音窗口。
             ArmAnimationSfxMute(_requestedActionDuration);
-            if (_desiredClip == "Die" || _desiredClip == "Dead")
-                ArmUnmatchedAnimationSfxMute(_requestedActionDuration);
             if (!TryPlayControllerAction(_desiredClip)) {
                 if (_desiredClip == "Walk" && StartWalkPreview(_requestedActionDuration)) {
                     _desiredClip = "Idle";
