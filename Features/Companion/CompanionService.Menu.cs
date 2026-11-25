@@ -37,7 +37,6 @@ namespace StarCompanion.Features.Companion {
             internal int Id;
             internal string Label = "";
             internal string? Portrait;
-            internal string? NativeSkinResource;
             internal bool Selected;
             internal Action Action = () => { };
         }
@@ -222,8 +221,8 @@ namespace StarCompanion.Features.Companion {
                         SelectSkin(selected);
                         UpdateCardSelection(selected.ItemID);
                     }, skin.ItemID, skin.ItemID == _savedSkinId);
-                // 原版 UIHero_Button_SkinItem 使用 Ready 资源；缩略/升级图保留在回退卡片中。
-                option.NativeSkinResource = skin.GetCharacterReady();
+                // 原生皮肤卡片的图片由升级图专用 TextureLoader 负责，
+                // 不再由卡片内部默认的 Ready 高清预览图覆盖。
                 choices.Add(option);
             }
             ShowCardMenu(anchor, "选择皮肤", "skin", choices);

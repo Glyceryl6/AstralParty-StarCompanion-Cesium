@@ -116,9 +116,22 @@ namespace StarCompanion.Features.Companion {
                 native.IsHas = choice.Label.IndexOf("未拥有", StringComparison.Ordinal) < 0;
                 native.selected = choice.Selected;
                 if (native.Using != null) native.Using.selectedIndex = choice.Selected ? 1 : 0;
-                if (native.com_SkinImage.loader_Skin != null)
-                    native.com_SkinImage.loader_Skin.url =
-                        choice.NativeSkinResource ?? choice.Portrait ?? "";
+                // UIHero_Button_SkinItem 默认使用 GetCharacterReady()：那是高清预览图。
+                // 保留原生皮肤框和选中效果，但在原图位置嵌入游戏自己的
+                // TextureLoader，才能正确加载 GetCharacterLevelUp() 的升级贴图。
+                GLoader original = native.com_SkinImage.loader_Skin;
+                var upgradePortrait = new TextureLoader {
+                    name = "StarCompanion_SkinLevelUp", touchable = false,
+                    fill = FillType.Scale,
+                    align = AlignType.Center,
+                    verticalAlign = VertAlignType.Middle
+                };
+                upgradePortrait.SetSize(original.width, original.height);
+                upgradePortrait.SetXY(original.x, original.y);
+                native.com_SkinImage.AddChildAt(upgradePortrait,
+                    native.com_SkinImage.GetChildIndex(original) + 1);
+                original.visible = false;
+                loader = upgradePortrait;
                 if (native.com_SkinImage.graph_Effect != null)
                     native.com_SkinImage.graph_Effect.visible = false;
                 native.onClick.Add(() => {
