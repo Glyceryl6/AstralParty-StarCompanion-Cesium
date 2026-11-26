@@ -32,6 +32,8 @@
   <!-- 增量包从旧目录迁移到 Features；避免复制覆盖升级时重复编译旧源码。 -->
   <ItemGroup>
     <Compile Remove="Features/Companion/**/*.cs" />
+    <Compile Remove="StarCompanion/Features/Characters/**/*.cs" />
+    <Compile Remove="StarCompanion/Features/UI/**/*.cs" />
     <Compile Remove="Features/Animation/CompanionService.ActionCatalog.cs" />
     <Compile Remove="Domain/**/*.cs" />
     <Compile Remove="UI/**/*.cs" />
