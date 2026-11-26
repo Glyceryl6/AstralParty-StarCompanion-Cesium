@@ -356,7 +356,9 @@ namespace StarCompanion.Features {
             card.AddChildAt(view, card.GetChildIndex(slot) + 1);
             // 显式切回卡片所在 UI 层，避免此前设置 Hidden VUI 后父层无法覆盖。
             pose.Wrapper.layer = slot.displayObject.layer;
-            if (remeasure && !pose.Measure()) return false;
+            // GList 可能将不可视卡片从显示容器中移出，重新挂入时并不一定处于激活状态。
+            // 保留已采样的完整范围；只有实际激活的实例才重新测量，避免误淘汰前/后半列表。
+            if (remeasure && RawActiveInHierarchy(pose.Instance) && !pose.Measure()) return false;
             Rect rect = pose.Bounds;
             float scale = Math.Min(slot.width / Math.Max(.001f, rect.width),
                 slot.height / Math.Max(.001f, rect.height)) / 1.04f;
@@ -367,21 +369,31 @@ namespace StarCompanion.Features {
             return true;
         }
 
+        private static bool PoseAlive(FrozenPose pose, GGraph view) =>
+            !view.isDisposed && !pose.Wrapper.isDisposed && pose.Instance != null &&
+            pose.Animator != null && pose.Wrapper.gameObject != null;
+
         internal static bool ParkFrozenPose(FrozenPose pose, GGraph view) {
-            if (view.isDisposed || view.parent == null) return false;
             try {
-                // FairyGUI 脱离父节点会停用 GameObject。只有原生 Animator 支持保存状态时
-                // 才允许会话复用冻结实例；否则保持旧版释放路径，避免恢复成未采样姿态。
+                if (!PoseAlive(pose, view)) return false;
+                // 必须保持冻结状态，且从旧页面的 Unity 层级脱离。
+                // FairyGUI 正常移除时会迁移到 _home 或 DontDestroyOnLoad；被裁剪的卡片
+                // 不一定仍在显示容器内，因此显式确认独立的根节点，避免页面销毁带走缓存。
                 RawKeepAnimatorState(pose.Animator);
                 pose.Wrapper.layer = CaptureCamera.hiddenLayer;
-                view.RemoveFromParent();
-                return view.parent == null;
+                if (view.parent != null) view.RemoveFromParent();
+                if (view.parent != null || pose.Wrapper.parent != null) return false;
+                RawSetActive(pose.Wrapper.gameObject, false);
+                RawDetachTransform(pose.Wrapper.cachedTransform);
+                RawKeepAcrossScenes(pose.Wrapper.gameObject);
+                return PoseAlive(pose, view);
             } catch (Exception) { return false; }
         }
 
         internal static bool ReattachFrozenPose(FrozenPose pose, GGraph view, GLoader slot) {
-            if (view.isDisposed || view.parent != null || slot.isDisposed || slot.parent == null) return false;
             try {
+                if (!PoseAlive(pose, view) || view.parent != null || slot.isDisposed || slot.parent == null)
+                    return false;
                 if (PlaceFrozenPose(pose, view, slot, true)) return true;
             } catch (Exception) { }
             // 调用方释放无效的旧实例及其资源，再按正常待机流程重新生成。
@@ -471,6 +483,8 @@ namespace StarCompanion.Features {
         private static void DestroyTexture(Texture texture) { try { RawDestroy(texture); } catch (Exception) { } }
 
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawSetActive(GameObject obj, bool value) => obj.SetActive(value);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawDetachTransform(Transform t) => t.SetParent(null, false);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawKeepAcrossScenes(GameObject obj) => UnityEngine.Object.DontDestroyOnLoad(obj);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawKeepAnimatorState(Animator a) => a.keepAnimatorControllerStateOnDisable = true;
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawAlwaysAnimate(Animator a) => a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawSetCameraTarget(Camera camera, RenderTexture? target) => camera.targetTexture = target;

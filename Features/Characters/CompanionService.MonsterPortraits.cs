@@ -41,9 +41,10 @@ namespace StarCompanion.Features {
             new List<MonsterPortraitRequest>();
         private const int MonsterPortraitMaxAttempts = 2;
         private const int MonsterPortraitCacheHitsPerTick = 8;
-        // 同一首页会话保留当前怪物目录的所有已完成项。磁盘缓存成功的静态图也复用，
-        // 不再按 32 项 FIFO 淘汰列表前半部分；离开首页/卸载时统一释放。
+        // 缓存属于 Mod，而非某个首页、桌宠或弹窗；多桌宠共享根服务的缓存。
+        // 资源键失效、实例销毁或 Mod 卸载时才释放。
         private readonly List<MonsterPortraitRequest> _monsterPortraitSession = new List<MonsterPortraitRequest>();
+        private List<MonsterPortraitRequest> MonsterPortraitSession => (_rootCompanion ?? this)._monsterPortraitSession;
         private int _monsterPortraitFirstRow;
         private int _monsterPortraitLastRow;
         private bool _monsterPortraitBusy;
@@ -78,7 +79,7 @@ namespace StarCompanion.Features {
                 req.CacheKey = MonsterPortraitCache.Key(req.MonsterId, req.Skin);
                 req.DiskEligible = true;
             } catch (Exception ex) {
-                // 配置键读取异常时仍可在同一首页按怪物 ID 复用，不能写入版本不明的磁盘缓存。
+                // 配置键读取异常时仍可在本次 Mod 会话按怪物 ID 复用，不能写入版本不明的磁盘缓存。
                 req.CacheKey = "session|" + req.MonsterId;
                 req.CacheIssue = "资源键读取失败：" + ex.Message;
             }
@@ -94,11 +95,11 @@ namespace StarCompanion.Features {
                 TryRestoreMonsterPortraitSession(req);
             }
             // 资源版本/目录变化后，释放已不属于当前目录的旧会话项。
-            for (int i = _monsterPortraitSession.Count - 1; i >= 0; i--) {
-                MonsterPortraitRequest old = _monsterPortraitSession[i];
+            for (int i = MonsterPortraitSession.Count - 1; i >= 0; i--) {
+                MonsterPortraitRequest old = MonsterPortraitSession[i];
                 if (_monsterPortraitRequests.Exists(req => req.CacheKey == old.CacheKey)) continue;
                 ReleaseMonsterPortrait(old);
-                _monsterPortraitSession.RemoveAt(i);
+                MonsterPortraitSession.RemoveAt(i);
             }
             foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
                 if (!req.Ready && MonsterPortraitDistance(req) == 0) CheckMonsterPortraitDisk(req);
@@ -153,10 +154,10 @@ namespace StarCompanion.Features {
 
         private bool TryRestoreMonsterPortraitSession(MonsterPortraitRequest req) {
             if (string.IsNullOrEmpty(req.CacheKey)) return false;
-            for (int i = _monsterPortraitSession.Count - 1; i >= 0; i--) {
-                MonsterPortraitRequest old = _monsterPortraitSession[i];
+            for (int i = MonsterPortraitSession.Count - 1; i >= 0; i--) {
+                MonsterPortraitRequest old = MonsterPortraitSession[i];
                 if (old.CacheKey != req.CacheKey) continue;
-                _monsterPortraitSession.RemoveAt(i);
+                MonsterPortraitSession.RemoveAt(i);
                 try {
                     if (old.Image != null && CompanionIdlePortraitRenderer.IsUsable(old.Image)) {
                         req.Loader.texture = old.Image;
@@ -464,19 +465,20 @@ namespace StarCompanion.Features {
                 } else if (req.Pose == null || req.FrozenGraph == null ||
                     !CompanionIdlePortraitRenderer.ParkFrozenPose(req.Pose, req.FrozenGraph)) return false;
                 req.Loader = null!; // 缓存不得保留已关闭的卡片或窗口引用。
-                for (int i = _monsterPortraitSession.Count - 1; i >= 0; i--) {
-                    if (_monsterPortraitSession[i].CacheKey != req.CacheKey) continue;
-                    ReleaseMonsterPortrait(_monsterPortraitSession[i]);
-                    _monsterPortraitSession.RemoveAt(i);
+                for (int i = MonsterPortraitSession.Count - 1; i >= 0; i--) {
+                    if (MonsterPortraitSession[i].CacheKey != req.CacheKey) continue;
+                    ReleaseMonsterPortrait(MonsterPortraitSession[i]);
+                    MonsterPortraitSession.RemoveAt(i);
                 }
-                _monsterPortraitSession.Add(req);
+                MonsterPortraitSession.Add(req);
                 return true;
             } catch (Exception) { return false; }
         }
 
         private void ClearMonsterPortraitSession() {
-            foreach (MonsterPortraitRequest req in _monsterPortraitSession) ReleaseMonsterPortrait(req);
-            _monsterPortraitSession.Clear();
+            if (_slotIndex != 0) return;
+            foreach (MonsterPortraitRequest req in MonsterPortraitSession) ReleaseMonsterPortrait(req);
+            MonsterPortraitSession.Clear();
             _monsterPortraitParkFailureReported = false;
         }
 

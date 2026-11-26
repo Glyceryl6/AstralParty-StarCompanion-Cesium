@@ -295,7 +295,7 @@ namespace StarCompanion.Features {
             DetachAdditionalCompanions();
             InvalidateAnimation();
             CloseMenu();
-            ClearMonsterPortraitSession();
+            // 怪物缩略图已从旧菜单迁移到根服务缓存；切换首页不应清空。
             GGraph? graph = _animation;
             _animation = null;
             if (graph != null && !graph.isDisposed) {
@@ -329,7 +329,11 @@ namespace StarCompanion.Features {
 
         public void Dispose() {
             Detach();
-            if (_slotIndex == 0) _otherCompanions.Clear();
+            if (_slotIndex == 0) {
+                foreach (CompanionService pet in _otherCompanions) pet.Dispose();
+                _otherCompanions.Clear();
+                ClearMonsterPortraitSession();
+            }
         }
 
         private static GTextField MakeLabel(string text, float x, float y, float width, float height, int size) {
