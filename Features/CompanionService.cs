@@ -71,6 +71,7 @@ namespace StarCompanion.Features {
                 RememberIdleVisualSize();
                 RefreshPetHitArea();
                 CleanupDismissedMenu();
+                RefreshGiftInventoryIfNeeded();
                 RefreshHeroGridAfterSort();
                 RefreshSubjectMenuAfterSelection();
                 PumpMonsterPortraitQueue();

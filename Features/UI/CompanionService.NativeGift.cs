@@ -37,6 +37,7 @@ namespace StarCompanion.Features {
                 gift.selectGift.selectedIndex = 0;
                 gift.LV5.selectedIndex = _hero.LV >= 5 ? 1 : 0;
                 gift.breakThroughStatus.selectedIndex = 0;
+                gift.btn_GiftTab.visible = false;
                 gift.btn_GiftTab.touchable = false;
                 gift.btn_OperateBreak.visible = false;
                 gift.btn_OperateBreak.touchable = false;
@@ -51,44 +52,47 @@ namespace StarCompanion.Features {
                 gift.list_BreakThroughReward.visible = false;
                 gift.com_MaskGift.touchable = false;
                 gift.com_MaskGift.visible = false;
+                // 页签隐藏后裁掉顶部空白。以实际组件坐标为准，不猜测资源设计高度。
+                float tabBottom = Math.Max(gift.btn_GiftTab.yMin + gift.btn_GiftTab.height,
+                    gift.btn_OperateBreak.yMin + gift.btn_OperateBreak.height);
+                // 友情等级页签在生成的 UIHero_Com_Gift 中没有单独字段，按绑定的控制器识别。
+                for (int i = 0; i < gift.numChildren; i++) {
+                    if (gift.GetChildAt(i) is GButton tab && !ReferenceEquals(tab, gift.btn_giveGift) &&
+                        (ReferenceEquals(tab.relatedController, gift.operateSelect) ||
+                         (tab.yMin < gift.list_Gifts.yMin &&
+                          (tab.title == "友情等级" || tab.title == "赠送礼物")))) {
+                        tabBottom = Math.Max(tabBottom, tab.yMin + tab.height);
+                        tab.visible = false;
+                        tab.touchable = false;
+                    }
+                }
+                float firstContent = Math.Min(gift.list_Gifts.yMin, Math.Min(gift.group_Progress.yMin,
+                    Math.Min(gift.txt_CurFavorValue.yMin, Math.Min(gift.btn_giveGift.yMin,
+                        Math.Min(gift.com_SelectedGift.yMin, Math.Min(gift.btn_Min.yMin, gift.btn_Max.yMin))))));
+                float trimTop = Math.Max(0f, Math.Min(tabBottom, firstContent) - 4f);
+                float contentHeight = Math.Max(1f, gift.height - trimTop);
                 // 保留原版列表布局、滚动条、礼物格子及数量按钮，整体等比缩小。
                 var usable = GetMenuViewport(_home.UIObject);
                 float scale = Math.Min(.72f, Math.Min(
                     Math.Min(750f, Math.Max(180f, usable.width - 64f)) / gift.width,
-                    Math.Min(500f, Math.Max(100f, usable.height - 132f)) / gift.height));
+                    Math.Min(500f, Math.Max(100f, usable.height - 132f)) / contentHeight));
                 scale = Math.Max(.10f, scale);
                 float width = Math.Max(300f, gift.width * scale + PopupSideInset * 2f + 12f);
-                float height = gift.height * scale + PopupHeaderHeight + PopupBottomInset + 42f;
+                float height = contentHeight * scale + PopupHeaderHeight + PopupBottomInset + 42f;
                 popup = MakePopup("礼物投喂 · " + CurrentSubjectName(), width, height);
                 GComponent body = PopupBody(popup);
                 gift.SetPivot(0f, 0f, false);
                 gift.SetScale(scale, scale);
-                gift.SetXY((body.width - gift.width * scale) * .5f, 2f);
+                gift.SetXY((body.width - gift.width * scale) * .5f, 2f - trimTop * scale);
                 body.AddChild(gift);
                 _nativeGiftPanel = gift;
-                _nativeGiftHint = MakeLabel("请选择礼物", 6f, gift.height * scale + 7f,
+                _nativeGiftHint = MakeLabel("请选择礼物", 6f, contentHeight * scale + 7f,
                     body.width - 12f, 29f, 17);
                 _nativeGiftHint.touchable = false;
                 _nativeGiftHint.align = AlignType.Center;
                 body.AddChild(_nativeGiftHint);
-                gift.list_Gifts.RemoveChildren(0, -1, true);
                 gift.list_Gifts.selectionMode = ListSelectionMode.Single;
-                _nativeGiftItems.Clear();
-                int selectedIndex = -1;
-                foreach (ItemInfoConfigure info in owned) {
-                    UIHero_Button_GiftItem item = UIHero_Button_GiftItem.CreateInstance();
-                    try { RenderNativeGiftItem(item, info.Id, true); }
-                    catch { item.Dispose(); throw; }
-                    gift.list_Gifts.AddChild(item);
-                    _nativeGiftItems.Add(info.Id);
-                    if (_giftSelectedHeroId == _hero.HeroId && _giftSelectedItemId == info.Id)
-                        selectedIndex = _nativeGiftItems.Count - 1;
-                }
-                if (selectedIndex < 0) {
-                    _giftSelectedItemId = 0;
-                    _giftSelectedCount = 1;
-                }
-                gift.list_Gifts.selectedIndex = selectedIndex;
+                RebuildNativeGiftItems(gift, owned);
                 gift.list_Gifts.onClickItem.Add(context => {
                     int index = gift.list_Gifts.selectedIndex;
                     if (index >= 0 && index < _nativeGiftItems.Count)
@@ -126,10 +130,39 @@ namespace StarCompanion.Features {
             }
         }
 
+        private void RebuildNativeGiftItems(UIHero_Com_Gift gift, List<ItemInfoConfigure> owned) {
+            var scroll = gift.list_Gifts.scrollPane;
+            float x = scroll?.posX ?? 0f, y = scroll?.posY ?? 0f;
+            gift.list_Gifts.selectedIndex = -1;
+            gift.list_Gifts.RemoveChildren(0, -1, true);
+            _nativeGiftItems.Clear();
+            int selectedIndex = -1;
+            foreach (ItemInfoConfigure info in owned) {
+                if (GiftStock(info.Id) <= 0) continue;
+                UIHero_Button_GiftItem item = UIHero_Button_GiftItem.CreateInstance();
+                try { RenderNativeGiftItem(item, info.Id, true); }
+                catch { item.Dispose(); throw; }
+                gift.list_Gifts.AddChild(item);
+                _nativeGiftItems.Add(info.Id);
+                if (_giftSelectedHeroId == _hero?.HeroId && _giftSelectedItemId == info.Id)
+                    selectedIndex = _nativeGiftItems.Count - 1;
+            }
+            if (selectedIndex < 0) {
+                _giftSelectedItemId = 0;
+                _giftSelectedCount = 1;
+            }
+            gift.list_Gifts.selectedIndex = selectedIndex;
+            gift.list_Gifts.EnsureBoundsCorrect();
+            if (scroll != null) {
+                scroll.SetPosX(x, false);
+                scroll.SetPosY(y, false);
+            }
+        }
+
         private void RenderNativeGiftItem(UIHero_Button_GiftItem item, int itemId, bool showCount) {
             if (!(item.com_Item is UICom_LitItem lit))
                 throw new InvalidOperationException("礼物格子缺少原版 UICom_LitItem");
-            int owned = GameLogicManager.inst.bag.GetItemCount(itemId);
+            int owned = GiftStock(itemId);
             CommonUIManager.RendererLitItem(lit, itemId, owned, showCount, usable: false, enableClick: false);
             // 让外部 GiftItem 接管点击，不触发原版物品详情或重复事件。
             lit.touchable = false;
@@ -155,15 +188,17 @@ namespace StarCompanion.Features {
                 gift.list_Gifts.selectedIndex = selected ? index : -1;
             gift.selectGift.selectedIndex = selected ? 1 : 0;
             gift.LV5.selectedIndex = hero.LV >= 5 ? 1 : 0;
+            gift.com_SelectedGift.visible = selected;
+            gift.com_SelectedGift.touchable = false;
             int count = selected ? Math.Max(1, Math.Min(max, _giftSelectedCount)) : 0;
             if (selected) _giftSelectedCount = count;
             gift.txt_itemSelectNum.text = selected ? count.ToString() : "0";
-            EnableGiftButton(gift.btn_giveGift, selected && !_sendingGift);
-            EnableGiftButton(gift.btn_addNum, selected && !_sendingGift && count < max);
-            EnableGiftButton(gift.btn_Max, selected && !_sendingGift && count < max);
-            EnableGiftButton(gift.btn_delNum, selected && !_sendingGift && count > 1);
-            EnableGiftButton(gift.btn_Min, selected && !_sendingGift && count > 1);
-            gift.list_Gifts.touchable = !_sendingGift;
+            EnableGiftButton(gift.btn_giveGift, selected && !GiftRequestBusy);
+            EnableGiftButton(gift.btn_addNum, selected && !GiftRequestBusy && count < max);
+            EnableGiftButton(gift.btn_Max, selected && !GiftRequestBusy && count < max);
+            EnableGiftButton(gift.btn_delNum, selected && !GiftRequestBusy && count > 1);
+            EnableGiftButton(gift.btn_Min, selected && !GiftRequestBusy && count > 1);
+            gift.list_Gifts.touchable = !GiftRequestBusy;
             long gain = 0L;
             if (selected) {
                 RenderNativeGiftItem(gift.com_SelectedGift, _giftSelectedItemId, false);

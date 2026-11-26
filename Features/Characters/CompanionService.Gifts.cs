@@ -12,6 +12,74 @@ using CesiumLoader.SDK.Logging;
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
         private bool _sendingGift;
+        private BagSignal? _giftBagSignal;
+        private bool _giftInventoryDirty;
+        private int _giftObservedLevel = -1, _giftObservedExp = -1;
+        private int _giftPendingStockId, _giftPendingStockCount;
+        private float _giftPendingStockUntil;
+        private bool GiftRequestBusy => _sendingGift || _giftPendingStockId != 0;
+
+        // RPC 完成与背包推送是独立消息。只在本地 UI 暂时显示预计剩余量，绝不修改原版背包。
+        private int GiftStock(int id) {
+            int actual = GameLogicManager.inst.bag.GetItemCount(id);
+            return id == _giftPendingStockId ? Math.Min(actual, _giftPendingStockCount) : actual;
+        }
+
+        private void ObserveGiftInventory() {
+            BagSignal? signal = GameLogicManager.inst.bag.signal;
+            if (ReferenceEquals(signal, _giftBagSignal)) return;
+            StopObservingGiftInventory();
+            _giftBagSignal = signal;
+            if (signal == null) return;
+            signal.bagMapChanged.AddListener(OnGiftBagChanged);
+            signal.onItemCountChanged.AddListener(OnGiftItemCountChanged);
+        }
+
+        private void StopObservingGiftInventory() {
+            if (_giftBagSignal == null) return;
+            _giftBagSignal.bagMapChanged.RemoveListener(OnGiftBagChanged);
+            _giftBagSignal.onItemCountChanged.RemoveListener(OnGiftItemCountChanged);
+            _giftBagSignal = null;
+        }
+
+        private void OnGiftBagChanged() => _giftInventoryDirty = true;
+
+        private void OnGiftItemCountChanged(int id, int count) {
+            // BagLogic 已更新对应库存，延迟到 Tick 统一刷新，避免销毁正在派发事件的控件。
+            if (id == _giftPendingStockId) _giftPendingStockId = 0;
+            _giftInventoryDirty = true;
+        }
+
+        private void ReconcileGiftStock() {
+            if (_giftPendingStockId == 0) return;
+            if (GameLogicManager.inst.bag.GetItemCount(_giftPendingStockId) <= _giftPendingStockCount ||
+                Realtime() >= _giftPendingStockUntil) {
+                _giftPendingStockId = 0;
+                _giftInventoryDirty = true;
+            }
+        }
+
+        private void RefreshGiftInventoryIfNeeded() {
+            if (_submenuKind != "gift" || _submenu == null || _submenu.isDisposed || _hero == null) return;
+            ObserveGiftInventory();
+            ReconcileGiftStock();
+            // 好感数据也可能晚于库存推送；即使背包不再变化，也刷新原版经验条。
+            var hero = GameLogicManager.inst.heroCard.GetCardData(_hero.HeroId) ?? _hero;
+            bool experienceChanged = hero.LV != _giftObservedLevel || hero.Exp != _giftObservedExp;
+            _giftObservedLevel = hero.LV;
+            _giftObservedExp = hero.Exp;
+            if (!_giftInventoryDirty) {
+                if (experienceChanged) UpdateGiftConfirmation();
+                return;
+            }
+            _giftInventoryDirty = false;
+            if (_nativeGiftPanel != null && !_nativeGiftPanel.isDisposed) {
+                RebuildNativeGiftItems(_nativeGiftPanel, CollectOwnedGifts());
+                UpdateNativeGiftConfirmation();
+            } else if (_giftMenuAnchor != null && !_giftMenuAnchor.isDisposed) {
+                ShowGiftMenu(_giftMenuAnchor, true);
+            }
+        }
         private int _giftSelectedItemId;
         private int _giftSelectedCount = 1;
         private int _giftSelectedHeroId;
@@ -33,11 +101,32 @@ namespace StarCompanion.Features {
             if (!refresh && _submenuKind == "gift" && _submenu?.parent != null) return;
             // 满级或未解锁时入口已经灰化，不再触发每次鼠标经过的系统提示。
             if (_hero == null || (!refresh && !CanGiveGift(_hero))) return;
-            GameLogicManager game = GameLogicManager.inst;
             if (_giftSelectedHeroId != _hero.HeroId) {
                 _giftSelectedItemId = 0;
                 _giftSelectedCount = 1;
             }
+            ReconcileGiftStock();
+            var owned = CollectOwnedGifts();
+            if (TryShowNativeGiftMenu(anchor, owned, refresh)) {
+                if (_submenuKind == "gift") ObserveGiftInventory();
+                return;
+            }
+            var choices = new List<MenuChoice>();
+            foreach (ItemInfoConfigure item in owned) {
+                int id = item.Id;
+                int count = GiftStock(id);
+                bool favorite = _favoriteGifts.Contains(id);
+                choices.Add(Choice((favorite ? "♥ " : "") +
+                    item.NameID.GetLocal(UIStringType.Item) + " ×" + count,
+                    item.ShowIcon, () => SelectGiftForConfirmation(id), id: id,
+                    selected: _giftSelectedItemId == id));
+            }
+            ShowCardMenu(anchor, "选择礼物，确认数量后投喂", "gift", choices);
+            if (_submenuKind == "gift") ObserveGiftInventory();
+        }
+
+        private List<ItemInfoConfigure> CollectOwnedGifts() {
+            var game = GameLogicManager.inst;
             var preferred = CharacterHandle.GetCharacterHeroFavorGiftConfigure(_hero!.HeroId);
             _favoriteGifts.Clear();
             if (preferred != null) {
@@ -48,7 +137,7 @@ namespace StarCompanion.Features {
             var owned = new List<ItemInfoConfigure>();
             if (ids != null) {
                 foreach (int id in ids) {
-                    if (game.bag.GetItemCount(id) < 1) continue;
+                    if (GiftStock(id) < 1) continue;
                     ItemInfoConfigure? info = id.GetItemInfoConfigure();
                     if (info != null) owned.Add(info);
                 }
@@ -59,18 +148,7 @@ namespace StarCompanion.Features {
                 int quality = a.QualityType.CompareTo(b.QualityType);
                 return quality == 0 ? a.Id.CompareTo(b.Id) : quality;
             });
-            if (TryShowNativeGiftMenu(anchor, owned, refresh)) return;
-            var choices = new List<MenuChoice>();
-            foreach (ItemInfoConfigure item in owned) {
-                int id = item.Id;
-                int count = game.bag.GetItemCount(id);
-                bool favorite = _favoriteGifts.Contains(id);
-                choices.Add(Choice((favorite ? "♥ " : "") +
-                    item.NameID.GetLocal(UIStringType.Item) + " ×" + count,
-                    item.ShowIcon, () => SelectGiftForConfirmation(id), id: id,
-                    selected: _giftSelectedItemId == id));
-            }
-            ShowCardMenu(anchor, "选择礼物，确认数量后投喂", "gift", choices);
+            return owned;
         }
 
         // 礼物列表的点击只选择，不会发起网络请求。
@@ -111,7 +189,7 @@ namespace StarCompanion.Features {
         }
 
         private void SelectGiftForConfirmation(int itemId) {
-            if (_sendingGift || !CanGiveGift(_hero) || GameLogicManager.inst.bag.GetItemCount(itemId) <= 0 ||
+            if (GiftRequestBusy || !CanGiveGift(_hero) || GiftStock(itemId) <= 0 ||
                 (itemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && _hero!.LV >= 5)) return;
             _giftSelectedItemId = itemId;
             _giftSelectedCount = 1;
@@ -126,7 +204,7 @@ namespace StarCompanion.Features {
                 var game = GameLogicManager.inst;
                 HeroCardData? hero = game.heroCard.GetCardData(_hero.HeroId);
                 if (!CanGiveGift(hero)) return 0;
-                int owned = game.bag.GetItemCount(_giftSelectedItemId);
+                int owned = GiftStock(_giftSelectedItemId);
                 if (_giftSelectedItemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && hero!.LV >= 5)
                     return 0;
                 FavorGiftConfigure? info = _giftSelectedItemId.GetFavorGiftConfigure();
@@ -144,7 +222,7 @@ namespace StarCompanion.Features {
         }
 
         private void ChangeGiftCount(int amount, bool absolute = false) {
-            if (_sendingGift || _giftSelectedItemId == 0) return;
+            if (GiftRequestBusy || _giftSelectedItemId == 0) return;
             int max = GetGiftMaxCount();
             if (max <= 0) return;
             _giftSelectedCount = Math.Max(1, Math.Min(max,
@@ -167,8 +245,8 @@ namespace StarCompanion.Features {
             if (max <= 0) valid = false;
             _giftCountText.text = valid ? Math.Min(max, _giftSelectedCount).ToString() : "—";
             if (_giftCommitButton != null && !_giftCommitButton.isDisposed) {
-                _giftCommitButton.touchable = valid && !_sendingGift;
-                _giftCommitButton.grayed = !valid || _sendingGift;
+                _giftCommitButton.touchable = valid && !GiftRequestBusy;
+                _giftCommitButton.grayed = !valid || GiftRequestBusy;
             }
             if (!valid) {
                 _giftNameText.text = "请选择礼物（不会立即消耗）";
@@ -189,7 +267,7 @@ namespace StarCompanion.Features {
             _giftNameText.text = (item == null ? "礼物 " + id :
                 item.NameID.GetLocal(UIStringType.Item)) + " · " +
                 (favorite ? "♥ 角色偏好" : "普通礼物");
-            _giftOwnText.text = "库存 " + GameLogicManager.inst.bag.GetItemCount(id) +
+            _giftOwnText.text = "库存 " + GiftStock(id) +
                 " · 单个好感 +" + per + " · 上限 " + max;
             _giftExpText.text = "好感 Lv." + _hero.LV + "  " + _hero.Exp +
                 "/" + level.NeedExp + "    预计 +" +
@@ -197,7 +275,7 @@ namespace StarCompanion.Features {
         }
 
         private void ConfirmGiftSelection() {
-            if (_sendingGift || _hero == null || !_hero.IsHas ||
+            if (GiftRequestBusy || _hero == null || !_hero.IsHas ||
                 _giftSelectedHeroId != _hero.HeroId || !CanGiveGift(_hero)) return;
             int max = GetGiftMaxCount();
             if (max <= 0 || _giftSelectedItemId == 0) return;
@@ -223,7 +301,7 @@ namespace StarCompanion.Features {
         }
 
         private void SendGift(int itemId, int count) {
-            if (_sendingGift || !CanGiveGift(_hero) || _hero == null ||
+            if (GiftRequestBusy || !CanGiveGift(_hero) || _hero == null ||
                 _hero.HeroId != _giftSelectedHeroId || itemId != _giftSelectedItemId) return;
             int heroId = _hero.HeroId;
             try {
@@ -235,6 +313,7 @@ namespace StarCompanion.Features {
                     UpdateGiftConfirmation();
                     return;
                 }
+                int stockBefore = game.bag.GetItemCount(itemId);
                 _sendingGift = true;
                 UpdateGiftConfirmation();
                 RPCAsyncResult result = game.heroCard.RequestRoleCardUpLvC2S(heroId, itemId, count);
@@ -242,16 +321,21 @@ namespace StarCompanion.Features {
                     _sendingGift = false;
                     if (response.errId != 0) {
                         Tip("赠礼失败，错误码：" + response.errId);
-                        UpdateGiftConfirmation();
+                        _giftInventoryDirty = true;
                         return;
                     }
+                    int remaining = Math.Max(0, stockBefore - count);
+                    if (game.bag.GetItemCount(itemId) > remaining) {
+                        _giftPendingStockId = itemId;
+                        _giftPendingStockCount = remaining;
+                        _giftPendingStockUntil = Realtime() + 10f;
+                    }
+                    _giftInventoryDirty = true;
                     if (_hero != null && _hero.HeroId == heroId) {
                         RequestAnimation("Eat", 1.8f);
                         _giftSelectedCount = 1;
-                        if (_submenuKind == "gift" && _menu != null &&
-                            !_menu.isDisposed && _giftMenuAnchor != null &&
-                            !_giftMenuAnchor.isDisposed)
-                            ShowGiftMenu(_giftMenuAnchor, true);
+                        if (GiftStock(itemId) <= 0 && _giftSelectedItemId == itemId)
+                            _giftSelectedItemId = 0;
                     }
                     Tip("已向角色赠送 " + count + " 个礼物。");
                 });
@@ -264,6 +348,10 @@ namespace StarCompanion.Features {
         }
 
         private void CloseGiftConfirmation() {
+            StopObservingGiftInventory();
+            _giftInventoryDirty = false;
+            _giftObservedLevel = -1;
+            _giftObservedExp = -1;
             _nativeGiftPanel = null;
             _nativeGiftItems.Clear();
             _nativeGiftHint = null;
