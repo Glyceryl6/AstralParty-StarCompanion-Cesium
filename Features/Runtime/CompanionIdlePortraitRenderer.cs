@@ -308,6 +308,9 @@ namespace StarCompanion.Features {
             reason = "";
             Texture2D? bitmap = null;
             try {
+                // 只在显示纹理中生成多级缩小图；磁盘保存原始高清 RGBA，不保存重复 mip 数据。
+                NTexture? filtered = TryCreateFilteredImage(pixels);
+                if (filtered != null) return filtered;
                 bitmap = NewBitmap(pixels.Width, pixels.Height);
                 int count = pixels.Width * pixels.Height;
                 byte[] rgba = pixels.Rgba;
@@ -338,6 +341,65 @@ namespace StarCompanion.Features {
                 return image;
             } catch (Exception ex) { reason = ex.Message; return null; }
             finally { if (bitmap != null) DestroyTexture(bitmap); }
+        }
+
+        private static bool _filteredImageUnavailable;
+
+        private static NTexture? TryCreateFilteredImage(MonsterPortraitCache.Pixels pixels) {
+            if (_filteredImageUnavailable) return null;
+            Texture2D? bitmap = null;
+            try {
+                bitmap = RawNewMipBitmap(pixels.Width, pixels.Height);
+                RawLoadBytes(bitmap, BuildPortraitMipChain(pixels));
+                RawApplyMipChain(bitmap);
+                RawClamp(bitmap);
+                RawTrilinear(bitmap);
+                var image = new NTexture(bitmap) { destroyMethod = DestroyMethod.None };
+                bitmap = null;
+                return image;
+            } catch (Exception) {
+                // HybridCLR 可能裁剪 mip 构造或 Apply 重载，退回 v0.1.30 已验证的上传路径。
+                _filteredImageUnavailable = true;
+                return null;
+            } finally { if (bitmap != null) DestroyTexture(bitmap); }
+        }
+
+        // RGBA32 的 mip 数据按大到小连续排列。奇数尺寸按完整覆盖区域分组，
+        // RGB 按 Alpha 加权、Alpha 独立求均值，避免透明黑色把缩小后的轮廓染黑。
+        internal static byte[] BuildPortraitMipChain(MonsterPortraitCache.Pixels pixels) {
+            int w = pixels.Width, h = pixels.Height, total = 0;
+            for (int mw = w, mh = h; ; mw = Math.Max(1, mw / 2), mh = Math.Max(1, mh / 2)) {
+                total += mw * mh * 4;
+                if (mw == 1 && mh == 1) break;
+            }
+            var chain = new byte[total];
+            Array.Copy(pixels.Rgba, 0, chain, 0, w * h * 4);
+            int source = 0, dest = w * h * 4;
+            while (w > 1 || h > 1) {
+                int nw = Math.Max(1, w / 2), nh = Math.Max(1, h / 2);
+                for (int y = 0; y < nh; y++) {
+                    int y0 = y * h / nh, y1 = (y + 1) * h / nh;
+                    for (int x = 0; x < nw; x++) {
+                        int x0 = x * w / nw, x1 = (x + 1) * w / nw;
+                        int a = 0, r = 0, g = 0, b = 0, count = (x1 - x0) * (y1 - y0);
+                        for (int sy = y0; sy < y1; sy++)
+                            for (int sx = x0; sx < x1; sx++) {
+                                int k = source + (sy * w + sx) * 4, alpha = chain[k + 3];
+                                a += alpha; r += chain[k] * alpha;
+                                g += chain[k + 1] * alpha; b += chain[k + 2] * alpha;
+                            }
+                        int d = dest + (y * nw + x) * 4;
+                        if (a > 0) {
+                            chain[d] = (byte)((r + a / 2) / a);
+                            chain[d + 1] = (byte)((g + a / 2) / a);
+                            chain[d + 2] = (byte)((b + a / 2) / a);
+                            chain[d + 3] = (byte)((a + count / 2) / count);
+                        }
+                    }
+                }
+                source = dest; dest += nw * nh * 4; w = nw; h = nh;
+            }
+            return chain;
         }
 
         internal static bool AttachFrozenPose(FrozenPose pose, GLoader slot, out GGraph? graph) {
@@ -518,6 +580,9 @@ namespace StarCompanion.Features {
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawApply(Texture2D t) => t.Apply();
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawClamp(Texture2D t) => t.wrapMode = TextureWrapMode.Clamp;
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawBilinear(Texture2D t) => t.filterMode = FilterMode.Bilinear;
+        [MethodImpl(MethodImplOptions.NoInlining)] private static Texture2D RawNewMipBitmap(int width, int height) => new Texture2D(width, height, TextureFormat.RGBA32, true, false);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawApplyMipChain(Texture2D t) => t.Apply(false, true);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawTrilinear(Texture2D t) => t.filterMode = FilterMode.Trilinear;
         [MethodImpl(MethodImplOptions.NoInlining)] private static bool RawCreated(RenderTexture texture) => texture.IsCreated();
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawDestroy(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
     }

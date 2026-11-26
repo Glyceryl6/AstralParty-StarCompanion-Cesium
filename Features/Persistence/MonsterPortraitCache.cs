@@ -11,10 +11,10 @@ namespace StarCompanion.Features {
     /// <summary>只保存已经合成并验证过的完整怪物像素，不保存图集、模型或游戏资源句柄。</summary>
     internal static class MonsterPortraitCache {
         // 独立于 Mod 版本：只有截图/缓存格式改变时才递增，避免无关更新使所有图片失效。
-        internal const string Format = "v4";
-        internal const int MaxSize = 256;
+        internal const string Format = "v5";
+        internal const int MaxSize = 512;
         private const int HeaderSize = 16;
-        private const uint Magic = 0x34504353; // SCP4
+        private const uint Magic = 0x35504353; // SCP5
 
         internal sealed class Pixels {
             internal readonly int Width, Height;
@@ -85,7 +85,7 @@ namespace StarCompanion.Features {
         }
 
         // Unity 的像素行从左下角开始。仅去掉完全透明外边缘，保留半透明阴影和抗锯齿像素。
-        // 内容外留约 3%（最少 2 px）透明边距；FairyGUI 已有卡片内边距，不再强制补为正方形。
+        // 内容外留约 2%（最少 2 px）透明边距；FairyGUI 已有卡片内边距，不再强制补为正方形。
         internal static Pixels? Crop(Pixels source, out int left, out int bottom) {
             left = bottom = 0;
             int width = source.Width, height = source.Height;

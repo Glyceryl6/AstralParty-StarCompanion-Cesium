@@ -88,30 +88,23 @@ namespace StarCompanion.Features {
                         // 让 URP 在完整的正常渲染帧中处理摄像机，而不是在 Update 中调用
                         // Camera.Render。黑/白背景两次渲染同时验证画面确实写进了 RT，
                         // 以及在某些 Shader/URP 路径没有保留 Alpha 时恢复覆盖率。
-                        RawCameraBackground(camera, Color.black);
-                        RawCameraEnabled(camera, true);
-                        await UniTask.NextFrame();
-                        await UniTask.NextFrame();
+                        var first = await ReadPairAsync(camera, target, width, height,
+                            linearProject, srgbTarget, stillVisible);
                         if (!stillVisible()) return result;
-                        RawCameraEnabled(camera, false);
-                        if (!TryReadFrame(target, width, height, out var black, out string blackError) || black == null) {
-                            result.Reason += prefix + "黑底读回 " + blackError + "；";
-                            continue;
+                        if (first.Pixels == null) { result.Reason += prefix + first.Reason + "；"; continue; }
+                        var cropped = MonsterPortraitCache.Crop(first.Pixels, out int left, out int bottom);
+                        if (cropped == null) { result.Reason += prefix + "有效姿态裁剪失败；"; continue; }
+                        // 包围盒中可能有大量透明空间。裁剪只能去掉留白，不能恢复已丢失的采样细节。
+                        // 有效图过小时，从实际像素范围重新取景并渲染；保留已成功的首张作为安全回退。
+                        if (Math.Max(cropped.Width, cropped.Height) < PortraitSize * .80f &&
+                            !TouchesCaptureEdge(first.Pixels)) {
+                            var refined = await RecaptureTightAsync(camera, cameraTransform, target,
+                                center, right, up, forward, distance, cw, ch, width, height,
+                                cropped, left, bottom, linearProject, srgbTarget, stillVisible);
+                            if (!stillVisible()) return result;
+                            if (refined != null) cropped = refined;
                         }
-                        RawCameraBackground(camera, Color.white);
-                        RawCameraEnabled(camera, true);
-                        await UniTask.NextFrame();
-                        await UniTask.NextFrame();
-                        if (!stillVisible()) return result;
-                        RawCameraEnabled(camera, false);
-                        if (!TryReadFrame(target, width, height, out var white, out string whiteError) || white == null) {
-                            result.Reason += prefix + "白底读回 " + whiteError + "；";
-                            continue;
-                        }
-                        var composed = RecoverAlpha(black, white, linearProject, srgbTarget, out string alphaError);
-                        if (composed == null) { result.Reason += prefix + alphaError + "；"; continue; }
-                        result.Pixels = MonsterPortraitCache.Crop(composed, out _, out _);
-                        if (result.Pixels == null) { result.Reason += prefix + "有效姿态裁剪失败；"; continue; }
+                        result.Pixels = cropped;
                         _preferredPortraitRenderer = renderer;
                         result.Image = CreateImage(result.Pixels, out string uploadError);
                         result.Reason = result.Image == null ? prefix + "已取得静态像素，上传失败：" + uploadError : "";
@@ -140,6 +133,91 @@ namespace StarCompanion.Features {
                 if (target != null) DestroyTexture(target);
                 if (layerSaved) { try { pose.Wrapper.layer = previousLayer; } catch (Exception) { } }
             }
+        }
+
+        private sealed class PairResult {
+            internal MonsterPortraitCache.Pixels? Pixels;
+            internal string Reason = "";
+        }
+
+        private static async UniTask<PairResult> ReadPairAsync(Camera camera, RenderTexture target,
+            int width, int height, bool linearProject, bool srgbTarget, Func<bool> stillVisible) {
+            var result = new PairResult();
+            RawCameraBackground(camera, Color.black);
+            RawCameraEnabled(camera, true);
+            await UniTask.NextFrame();
+            await UniTask.NextFrame();
+            if (!stillVisible()) return result;
+            RawCameraEnabled(camera, false);
+            if (!TryReadFrame(target, width, height, out var black, out string blackError) || black == null) {
+                result.Reason = "黑底读回 " + blackError; return result;
+            }
+            RawCameraBackground(camera, Color.white);
+            RawCameraEnabled(camera, true);
+            await UniTask.NextFrame();
+            await UniTask.NextFrame();
+            if (!stillVisible()) return result;
+            RawCameraEnabled(camera, false);
+            if (!TryReadFrame(target, width, height, out var white, out string whiteError) || white == null) {
+                result.Reason = "白底读回 " + whiteError; return result;
+            }
+            result.Pixels = RecoverAlpha(black, white, linearProject, srgbTarget, out string reason);
+            result.Reason = reason;
+            return result;
+        }
+
+        // 原始像素自左下角排列：用与首次投影一致的世界轴、比例和中心换算。
+        // 第二次仍然完整渲染冻结模型，不缩放、插值或重新拼接旧图片。
+        private static async UniTask<MonsterPortraitCache.Pixels?> RecaptureTightAsync(Camera camera,
+            Transform cameraTransform, RenderTexture original, Vector3 center, Vector3 right, Vector3 up,
+            Vector3 forward, float distance, float cw, float ch, int width, int height,
+            MonsterPortraitCache.Pixels crop, int left, int bottom, bool linearProject,
+            bool srgbTarget, Func<bool> stillVisible) {
+            RenderTexture? tighter = null;
+            try {
+                if (!stillVisible()) return null;
+                float contentW = cw * crop.Width / width;
+                float contentH = ch * crop.Height / height;
+                CaptureDimensions(new Rect(0, 0, contentW, contentH),
+                    out int w, out int h, out float fitW, out float fitH);
+                float worldWidth = fitW * right.magnitude, worldHeight = fitH * up.magnitude;
+                if (!(worldWidth > 0 && worldHeight > 0)) return null;
+                Vector3 newCenter = center + right * (cw * ((left + crop.Width * .5f) / width - .5f)) +
+                    up * (ch * ((bottom + crop.Height * .5f) / height - .5f));
+                tighter = CaptureCamera.CreateRenderTexture(w, h, true);
+                bool newSrgb = srgbTarget;
+                try { newSrgb = RawSrgb(tighter); } catch (Exception) { }
+                RawSetCameraTarget(camera, tighter);
+                RawCameraSize(camera, worldHeight * .5f);
+                RawCameraAspect(camera, worldWidth / worldHeight);
+                RawWorldPosition(cameraTransform, newCenter - forward.normalized * distance);
+                var second = await ReadPairAsync(camera, tighter, w, h, linearProject, newSrgb, stillVisible);
+                if (!stillVisible() || second.Pixels == null || TouchesCaptureEdge(second.Pixels)) return null;
+                var improved = MonsterPortraitCache.Crop(second.Pixels, out _, out _);
+                if (improved == null || Math.Max(improved.Width, improved.Height) <
+                    Math.Max(crop.Width, crop.Height) * 1.10f) return null;
+                // 明显改变长宽比往往意味着部件丢失/裁切；不覆盖首张已验证完整的姿态。
+                float shapeRatio = (float)improved.Width * crop.Height / (improved.Height * crop.Width);
+                return shapeRatio >= .80f && shapeRatio <= 1.25f ? improved : null;
+            } catch (Exception) { return null; }
+            finally {
+                try { RawCameraEnabled(camera, false); } catch (Exception) { }
+                try { RawSetCameraTarget(camera, original); } catch (Exception) { }
+                try { RawCameraSize(camera, ch * up.magnitude * .5f); } catch (Exception) { }
+                try { RawCameraAspect(camera, cw * right.magnitude / (ch * up.magnitude)); } catch (Exception) { }
+                try { RawWorldPosition(cameraTransform, center - forward.normalized * distance); } catch (Exception) { }
+                if (tighter != null) DestroyTexture(tighter);
+            }
+        }
+
+        private static bool TouchesCaptureEdge(MonsterPortraitCache.Pixels image) {
+            int w = image.Width, h = image.Height;
+            byte[] rgba = image.Rgba;
+            for (int x = 0; x < w; x++)
+                if (rgba[x * 4 + 3] > 8 || rgba[((h - 1) * w + x) * 4 + 3] > 8) return true;
+            for (int y = 0; y < h; y++)
+                if (rgba[y * w * 4 + 3] > 8 || rgba[(y * w + w - 1) * 4 + 3] > 8) return true;
+            return false;
         }
 
         private static bool TryReadFrame(RenderTexture target, int width, int height,
@@ -213,10 +291,16 @@ namespace StarCompanion.Features {
             return new MonsterPortraitCache.Pixels(w, h, rgba);
         }
 
-        private static float Channel(byte value, bool decode) {
-            float x = value / 255f;
-            return !decode ? x : x <= .04045f ? x / 12.92f : (float)Math.Pow((x + .055f) / 1.055f, 2.4);
+        private static readonly float[] LinearChannels = BuildLinearChannels();
+        private static float[] BuildLinearChannels() {
+            var values = new float[256];
+            for (int i = 0; i < values.Length; i++) {
+                float x = i / 255f;
+                values[i] = x <= .04045f ? x / 12.92f : (float)Math.Pow((x + .055f) / 1.055f, 2.4);
+            }
+            return values;
         }
+        private static float Channel(byte value, bool decode) => decode ? LinearChannels[value] : value / 255f;
         private static float DisplayChannel(float x, bool encode) {
             x = Math.Max(0f, Math.Min(1f, x));
             return !encode ? x : x <= .0031308f ? x * 12.92f : 1.055f * (float)Math.Pow(x, 1.0 / 2.4) - .055f;
