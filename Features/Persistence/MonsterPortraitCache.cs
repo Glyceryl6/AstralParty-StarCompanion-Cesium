@@ -11,7 +11,7 @@ namespace StarCompanion.Features {
     /// <summary>只保存已经合成并验证过的完整怪物像素，不保存图集、模型或游戏资源句柄。</summary>
     internal static class MonsterPortraitCache {
         // 独立于 Mod 版本：只有截图/缓存格式改变时才递增，避免无关更新使所有图片失效。
-        private const string Format = "v2";
+        internal const string Format = "v2";
         internal const int MaxSize = 256;
         private const int HeaderSize = 16;
         private const uint Magic = 0x32504353; // SCP2
@@ -34,12 +34,22 @@ namespace StarCompanion.Features {
                 "|" + skin.GetCharacterLabel() + "|" + scale.ToString("R", CultureInfo.InvariantCulture);
         }
 
-        private static string? PathFor(string key) {
-            // 资源版本尚未就绪时仅允许本次会话回退，不能把不明版本写入持久缓存。
+        // 优先复用已经成功读取 companions.xml 的目录。图片和桌宠配置完全独立。
+        internal static string CacheDirectory(string? rosterPath) {
+            string? root = string.IsNullOrEmpty(rosterPath) ? null : Path.GetDirectoryName(rosterPath);
+            if (string.IsNullOrEmpty(root)) root = Path.Combine(RawPersistentPath(), "StarCompanion");
+            return Path.Combine(Path.Combine(root, "MonsterPortraitCache"), Format);
+        }
+
+        private static string PathFor(string key, string? rosterPath) {
             if (string.IsNullOrEmpty(GameSettings.APP_VERSION) || string.IsNullOrEmpty(GameSettings.RES_VERSION))
-                return null;
-            return Path.Combine(RawPersistentPath(), "StarCompanion", "MonsterPortraitCache", Format,
-                HashKey(key).ToString("x16", CultureInfo.InvariantCulture) + ".rgba");
+                throw new InvalidOperationException("游戏资源版本尚未就绪");
+            // 不依赖 Path.Combine(params string[]) 或 ulong 格式化重载，减少 AOT 兼容风险。
+            const string hex = "0123456789abcdef";
+            ulong hash = HashKey(key);
+            var name = new char[16];
+            for (int i = 15; i >= 0; i--) { name[i] = hex[(int)(hash & 15UL)]; hash >>= 4; }
+            return Path.Combine(CacheDirectory(rosterPath), new string(name) + ".rgba");
         }
 
         private static ulong HashKey(string value) {
@@ -103,39 +113,44 @@ namespace StarCompanion.Features {
             return new Pixels(croppedWidth, croppedHeight, cropped);
         }
 
-        internal static Pixels? Read(string key) {
+        internal static Pixels? Read(string key, string? rosterPath, out string reason) {
+            reason = "";
             try {
-                string? path = PathFor(key);
-                if (path == null || !File.Exists(path)) return null;
-                long length = new FileInfo(path).Length;
-                if (length < HeaderSize || length > HeaderSize + MaxSize * MaxSize * 4) return null;
+                string path = PathFor(key, rosterPath);
+                if (!File.Exists(path)) return null;
                 byte[] bytes = File.ReadAllBytes(path);
-                if (bytes.Length < HeaderSize || Get(bytes, 0) != Magic) return null;
+                if (bytes.Length < HeaderSize || bytes.Length > HeaderSize + MaxSize * MaxSize * 4 ||
+                    Get(bytes, 0) != Magic) { reason = "缓存头或长度无效"; return null; }
                 int width = (int)Get(bytes, 4), height = (int)Get(bytes, 8);
-                if (!ValidDimensions(width, height)) return null;
+                if (!ValidDimensions(width, height)) { reason = "缓存尺寸无效"; return null; }
                 int size = width * height * 4;
-                if (bytes.Length != HeaderSize + size || Get(bytes, 12) != Checksum(bytes, HeaderSize, size))
-                    return null;
+                if (bytes.Length != HeaderSize + size || Get(bytes, 12) != Checksum(bytes, HeaderSize, size)) {
+                    reason = "缓存校验失败"; return null;
+                }
                 var rgba = new byte[size];
                 Array.Copy(bytes, HeaderSize, rgba, 0, size);
-                return HasVisiblePixels(rgba) ? new Pixels(width, height, rgba) : null;
-            } catch (Exception) { return null; } // 缓存损坏/无权限均视为未命中，不刷日志。
+                if (!HasVisiblePixels(rgba)) { reason = "缓存没有有效像素"; return null; }
+                return new Pixels(width, height, rgba);
+            } catch (Exception ex) { reason = "缓存读取失败：" + ex.Message; return null; }
         }
 
-        internal static bool Write(string key, Pixels pixels) {
+        internal static bool Write(string key, string? rosterPath, Pixels pixels, out string reason) {
+            reason = "";
             try {
-                string? path = PathFor(key);
-                if (path == null || !ValidDimensions(pixels.Width, pixels.Height) ||
-                    pixels.Rgba.Length != pixels.Width * pixels.Height * 4 || !HasVisiblePixels(pixels.Rgba)) return false;
+                string path = PathFor(key, rosterPath);
+                if (!ValidDimensions(pixels.Width, pixels.Height) ||
+                    pixels.Rgba.Length != pixels.Width * pixels.Height * 4 || !HasVisiblePixels(pixels.Rgba)) {
+                    reason = "图片数据无效"; return false;
+                }
                 var bytes = new byte[HeaderSize + pixels.Rgba.Length];
                 Put(bytes, 0, Magic); Put(bytes, 4, (uint)pixels.Width); Put(bytes, 8, (uint)pixels.Height);
                 Put(bytes, 12, Checksum(pixels.Rgba, 0, pixels.Rgba.Length));
                 Array.Copy(pixels.Rgba, 0, bytes, HeaderSize, pixels.Rgba.Length);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                // 仅用游戏已使用的文件读写接口。若写入中断，下一次长度/校验检查会丢弃半成品。
+                Directory.CreateDirectory(CacheDirectory(rosterPath));
+                // 每个怪物独立保存；中断写入的文件会被长度与校验值拒绝。
                 File.WriteAllBytes(path, bytes);
                 return true;
-            } catch (Exception) { return false; }
+            } catch (Exception ex) { reason = "缓存写入失败：" + ex.Message; return false; }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

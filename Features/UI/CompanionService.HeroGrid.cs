@@ -137,6 +137,7 @@ namespace StarCompanion.Features {
             }
             UpdateHeroGridScroll(_heroGridScroll);
             OpenSubMenu(anchor, panel, monsters ? "monster" : "hero");
+            if (monsters) PrimeMonsterPortraitCache();
         }
 
         private void ChangeHeroSort(int mode, bool toggleOrder = false) {
