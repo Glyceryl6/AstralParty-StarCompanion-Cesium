@@ -35,6 +35,13 @@
     <Compile Remove="Domain/**/*.cs" />
     <Compile Remove="UI/**/*.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <None Remove="Localization\lang\*.lang" />
+    <EmbeddedResource Include="Localization\lang\*.lang">
+      <LogicalName>StarCompanion.Localization.%(Filename)%(Extension)</LogicalName>
+      <WithCulture>false</WithCulture>
+    </EmbeddedResource>
+  </ItemGroup>
   <ItemGroup><None Update="StarCompanion.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup>
     <Compile Remove="Features\Companion\CompanionService.BattleMotion.cs" />

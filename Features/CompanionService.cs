@@ -99,6 +99,7 @@ namespace StarCompanion.Features {
                 config.SetDefault("companion.voiceEnabled", true, ConfigDoc.All("桌宠播放动作时是否播放角色原生语音"));
                 config.SetDefault("companion.linkageVoiceEnabled", true, ConfigDoc.All("是否允许联动角色语音"));
                 config.SetDefault("companion.playLinkageOnHomeEnter", false, ConfigDoc.All("多桌宠返回首页是否播放联动语音，默认关闭以保持安静"));
+                config.SetDefault("companion.exportMissingActionTranslations", false, ConfigDoc.All("开发用：打开动作列表时导出尚未本地化的实际动作键名（不作为运行时语言文件）"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
                 config.SetDefault("companion.heroSortAscending", false, ConfigDoc.All("角色列表是否升序（默认降序）"));
                 config.SetDefault("companion.monsterPortraitMode", 0, ConfigDoc.All("怪物列表显示模式：0 高清截图及磁盘缓存（0.1.31）；1 冻结待机首帧、按需加载（0.1.32）。关闭并重新打开怪物列表生效"));

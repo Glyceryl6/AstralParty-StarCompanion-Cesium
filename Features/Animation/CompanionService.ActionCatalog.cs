@@ -9,12 +9,14 @@ namespace StarCompanion.Features {
         private sealed class CompanionAction {
             internal string Clip = "";
             internal string Name = "";
+            internal string TranslationKey = "";
+            internal bool TranslationMissing;
             internal float Duration;
         }
 
         // v0.1.16 的中文动作名只用于显示，播放仍使用真实 Clip 名称。
         // Fight* 是对局使用的另一组动作，与同名的普通动作区分显示。
-        private static string ActionTitle(string clipName) {
+        private static string LegacyActionTitle(string clipName) {
             if (clipName.StartsWith("Fight", StringComparison.OrdinalIgnoreCase)) {
                 string suffix = clipName.Substring(5).TrimStart('_', '-');
                 if (suffix.Length == 0) return "战斗动作（Fight）";
@@ -95,8 +97,12 @@ namespace StarCompanion.Features {
                     Math.Max(0.3f, CompanionUnityCalls.ClipLength(value)) : defaultDuration;
                 // 名称恢复为易读的动作名，但不同片段保留区别；
                 // UI 的中文名不参与资源查找，真正播放使用原始 Clip。
-                list.Add(new CompanionAction { Clip = name,
-                    Name = ActionTitle(name), Duration = duration });
+                string title = ActionLocalization.Resolve(name, _hero?.HeroId ?? 0,
+                    _monster?.Id ?? 0, _skin?.ItemID ?? 0, out string key, out bool missing);
+                if (missing && title == name && Core.GameSettings.languageType == LanguageType.SimplifiedChinese)
+                    title = LegacyActionTitle(name);
+                list.Add(new CompanionAction { Clip = name, Name = title,
+                    TranslationKey = key, TranslationMissing = missing, Duration = duration });
             }
 
             // 仅展示控制器、独立动画片段或当前皮肤战斗资源确实提供的动作。
@@ -123,6 +129,13 @@ namespace StarCompanion.Features {
                 if (name == "Speed" || name == "Moving" || name == "IsGrounded" ||
                     name.IndexOf("Vomit", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 Add(name);
+            }
+            // 可选导出只记录实际访问的动作，不扫描或提前加载全部角色资源。
+            if (_config?.GetBool("companion.exportMissingActionTranslations", false) == true) {
+                var missing = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (CompanionAction action in list)
+                    if (action.TranslationMissing) missing[action.TranslationKey] = action.Clip;
+                ActionLocalization.ExportMissing((_rootCompanion ?? this)._rosterStore?.FilePath, missing);
             }
             return list;
         }

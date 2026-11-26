@@ -299,7 +299,8 @@ namespace StarCompanion.Features {
                     CompanionAction action = actions[i];
                     GComponent button = AddButton(list, action.Name, 0f, 0f,
                         columnWidth, rowHeight - 6f, 20);
-                    button.tooltips = action.Clip;
+                    button.tooltips = _config?.GetBool("companion.exportMissingActionTranslations", false) == true
+                        ? action.Clip + "\n" + action.TranslationKey : action.Clip;
                     button.onClick.Add(() => RequestAnimation(action.Clip, action.Duration));
                 }
                 _actionContent = list;
@@ -321,7 +322,8 @@ namespace StarCompanion.Features {
                     GComponent button = AddButton(content, action.Name,
                         (i % columns) * (columnWidth + 9f), (i / columns) * rowHeight,
                         columnWidth, rowHeight - 6f, 20);
-                    button.tooltips = action.Clip;
+                    button.tooltips = _config?.GetBool("companion.exportMissingActionTranslations", false) == true
+                        ? action.Clip + "\n" + action.TranslationKey : action.Clip;
                     button.onClick.Add(() => RequestAnimation(action.Clip, action.Duration));
                 }
                 _actionContent = content;
