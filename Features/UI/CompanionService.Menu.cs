@@ -262,6 +262,7 @@ namespace StarCompanion.Features {
         private void ShowActionMenu(GObject anchor) {
             if (_submenuKind == "action" && _submenu?.parent != null) return;
             CloseSubMenu();
+            ExportActionSoundCatalog();
             List<CompanionAction> actions = AvailableActions();
             // 动作超过两列时使用三列按钮，避免 30+ 个动作纵向排成很长的两列。
             const int columns = 3;

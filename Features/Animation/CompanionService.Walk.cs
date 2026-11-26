@@ -130,6 +130,7 @@ namespace StarCompanion.Features {
         }
 
         private void FinishWalkPreview() {
+            ClearMappedActionSound();
             _walkActive = false;
             _walkStopAt = 0f;
             _walkReleaseAt = Realtime() + 0.24f;

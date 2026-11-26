@@ -105,9 +105,9 @@ namespace StarCompanion.Features {
 
         private void SyncAnimationSoundFilter() {
             bool shouldHook = (!CanPlayIndividualVoice() || Realtime() <= _muteUnmatchedSfxUntil ||
-                _cheerNativeVoiceIds.Count > 0) &&
+                _cheerNativeVoiceIds.Count > 0 || _mappedNativeSoundIds.Count > 0) &&
                 _previewAnimator != null &&
-                (_ownAnimationSfxIds.Count > 0 || _cheerNativeVoiceIds.Count > 0) && _home != null;
+                (_ownAnimationSfxIds.Count > 0 || _cheerNativeVoiceIds.Count > 0 || _mappedNativeSoundIds.Count > 0) && _home != null;
             if (shouldHook == _soundHooked) return;
             try {
                 if (shouldHook) {
@@ -128,6 +128,10 @@ namespace StarCompanion.Features {
                 e.Cancel = true;
                 return;
             }
+            if (_home != null && _mappedSoundArmed && _mappedNativeSoundIds.Contains(e.EventConfigId)) {
+                e.Cancel = true;
+                return;
+            }
             bool unmatchedAction = Realtime() <= _muteUnmatchedSfxUntil;
             if ((CanPlayIndividualVoice() && !unmatchedAction) || _previewAnimator == null ||
                 _home == null || (!unmatchedAction && Realtime() > _muteAnimationSfxUntil)) return;
@@ -136,6 +140,9 @@ namespace StarCompanion.Features {
 
         private void ClearAnimationSoundFilter() {
             _ownAnimationSfxIds.Clear();
+            _mappedNativeSoundIds.Clear();
+            _mappedActionEvent = _mappedActionBank = 0;
+            _mappedSoundArmed = false;
             _cheerNativeVoiceIds.Clear();
             _cheerVoiceEvent = 0;
             _muteAnimationSfxUntil = 0f;

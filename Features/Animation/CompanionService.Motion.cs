@@ -50,6 +50,7 @@ namespace StarCompanion.Features {
             _animationDirty = true;
             _desiredClip = "Idle";
             _automaticEntranceAction = false;
+            ClearMappedActionSound();
             _runningClip = "";
             _resumeIdleAt = 0f;
             _requestedActionDuration = 0f;
@@ -66,6 +67,7 @@ namespace StarCompanion.Features {
             if (_skin == null) return;
             // 不同动画资源可能将死亡命名为 Die、Dead 或 Death，统一按游戏
             // CharacterAnimator.Die 的状态驱动，避免选中别名却播放其它动作。
+            string originalClip = clip;
             if (clip == "Dead" || clip == "Death") clip = "Die";
             _automaticEntranceAction = automaticEntrance && clip == "Show";
             if (!automaticEntrance) ForgetLinkageSpeakerOnManualAction();
@@ -82,6 +84,7 @@ namespace StarCompanion.Features {
             _resumeIdleAt = 0f;
             if (_walkActive) FinishWalkPreview();
             else if (_walkPreviewLoading) ReleaseWalkPreview();
+            ResolveMappedActionSound(originalClip, clip);
             // 旧版能加载的独立 Walk 仍保留，控制器尚未就绪时也可直接播放。
             if (clip == "Walk" && _previewAnimator == null && StartWalkPreview(seconds)) {
                 _desiredClip = "Idle";
@@ -115,7 +118,12 @@ namespace StarCompanion.Features {
             if (!_animationDirty) return;
             _animationDirty = false;
             if (_desiredClip == "Idle") {
+                // 仅用户显式请求 Idle 才有映射；正常回待机不触发声音。
+                int mapped = _mappedActionEvent, bank = _mappedActionBank;
+                bool walk = _walkActive || _walkPreviewLoading;
+                if (walk) return;
                 RestoreControllerPose();
+                if (mapped > 0) PlayMappedSound(mapped, bank);
                 return;
             }
             // 资源可能在请求后异步加载；触发真实动作前重新延长静音窗口。
@@ -123,14 +131,15 @@ namespace StarCompanion.Features {
             ResetActionProgress();
             _actionStartHash = _previewAnimator?.animator != null ?
                 CompanionUnityCalls.CurrentState(_previewAnimator.animator) : 0;
-            if (_desiredClip == "Cheer") PrepareCheerVoice();
+            if (_desiredClip == "Cheer" && _mappedActionEvent == 0) PrepareCheerVoice();
+            ArmMappedActionSound(_desiredClip);
             if (!TryPlayControllerAction(_desiredClip)) {
                 if (_desiredClip == "Walk" && StartWalkPreview(_requestedActionDuration)) {
                     _desiredClip = "Idle";
                     return;
                 }
                 // 入场台词与角色动画资源独立：缺少 Show 动画时仍可播放合法入场语音。
-                if (_desiredClip == "Show") RequestActionVoice("Show");
+                if (_desiredClip == "Show" && _mappedActionEvent == 0) RequestActionVoice("Show");
                 Tip("当前角色暂不支持“" + _desiredClip + "”动作。");
                 RestoreControllerPose();
                 _desiredClip = "Idle";
@@ -149,6 +158,7 @@ namespace StarCompanion.Features {
         private void RestoreControllerPose() {
             ResetActionProgress();
             ClearCheerVoice();
+            ClearMappedActionSound();
             CharacterAnimator? character = _previewAnimator;
             if (character?.animator == null) return;
             Animator animator = character.animator;

@@ -36,7 +36,12 @@ namespace StarCompanion.Features {
         }
 
         private void UpdateActionCompletion(float now) {
-            if (_resumeIdleAt <= 0f) return;
+            if (_resumeIdleAt <= 0f) {
+                // 显式选择待机也允许播放映射音效，但不冻结待机。
+                if (!_walkActive && !_walkPreviewLoading && _desiredClip == "Idle" && _actionVoice != null)
+                    IsActionVoicePending(now);
+                return;
+            }
             bool voicePending = IsActionVoicePending(now);
             ArmAnimationSfxMute(.35f);
             // 必须逐帧观察动作，即使语音还没播完也要及时保存最后姿态。
