@@ -32,8 +32,12 @@ namespace StarCompanion.Features {
         private void ShowGiftMenu(GObject anchor, bool refresh = false) {
             if (!refresh && _submenuKind == "gift" && _submenu?.parent != null) return;
             // 满级或未解锁时入口已经灰化，不再触发每次鼠标经过的系统提示。
-            if (!CanGiveGift(_hero)) return;
+            if (_hero == null || (!refresh && !CanGiveGift(_hero))) return;
             GameLogicManager game = GameLogicManager.inst;
+            if (_giftSelectedHeroId != _hero.HeroId) {
+                _giftSelectedItemId = 0;
+                _giftSelectedCount = 1;
+            }
             var preferred = CharacterHandle.GetCharacterHeroFavorGiftConfigure(_hero!.HeroId);
             _favoriteGifts.Clear();
             if (preferred != null) {
@@ -55,6 +59,7 @@ namespace StarCompanion.Features {
                 int quality = a.QualityType.CompareTo(b.QualityType);
                 return quality == 0 ? a.Id.CompareTo(b.Id) : quality;
             });
+            if (TryShowNativeGiftMenu(anchor, owned, refresh)) return;
             var choices = new List<MenuChoice>();
             foreach (ItemInfoConfigure item in owned) {
                 int id = item.Id;
@@ -106,7 +111,8 @@ namespace StarCompanion.Features {
         }
 
         private void SelectGiftForConfirmation(int itemId) {
-            if (_sendingGift || !CanGiveGift(_hero)) return;
+            if (_sendingGift || !CanGiveGift(_hero) || GameLogicManager.inst.bag.GetItemCount(itemId) <= 0 ||
+                (itemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && _hero!.LV >= 5)) return;
             _giftSelectedItemId = itemId;
             _giftSelectedCount = 1;
             _giftSelectedHeroId = _hero!.HeroId;
@@ -115,20 +121,23 @@ namespace StarCompanion.Features {
         }
 
         private int GetGiftMaxCount() {
-            if (_hero == null || _giftSelectedItemId == 0 || !CanGiveGift(_hero)) return 0;
+            if (_hero == null || _giftSelectedItemId == 0 || _giftSelectedHeroId != _hero.HeroId) return 0;
             try {
                 var game = GameLogicManager.inst;
+                HeroCardData? hero = game.heroCard.GetCardData(_hero.HeroId);
+                if (!CanGiveGift(hero)) return 0;
                 int owned = game.bag.GetItemCount(_giftSelectedItemId);
-                if (_giftSelectedItemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && _hero.LV >= 5)
+                if (_giftSelectedItemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && hero!.LV >= 5)
                     return 0;
                 FavorGiftConfigure? info = _giftSelectedItemId.GetFavorGiftConfigure();
                 if (info == null) return 0;
                 long perGift = _favoriteGifts.Contains(_giftSelectedItemId) ?
                     info.LikeFavor : info.NormalFavor;
                 if (perGift <= 0L) return 0;
-                FavorLevelConfigure? level = _hero.LV.GetFavorLevelConfigure();
+                FavorLevelConfigure? level = hero!.LV.GetFavorLevelConfigure();
                 if (level == null) return 0;
-                long needed = Math.Max(1L, (long)level.NeedExp - _hero.Exp);
+                long needed = Math.Max(0L, (long)level.NeedExp - hero.Exp);
+                if (needed == 0L) return 0;
                 long maxByExp = (needed + perGift - 1L) / perGift;
                 return (int)Math.Min(owned, Math.Max(1L, maxByExp));
             } catch (Exception) { return 0; }
@@ -144,6 +153,10 @@ namespace StarCompanion.Features {
         }
 
         private void UpdateGiftConfirmation() {
+            if (_nativeGiftPanel != null && !_nativeGiftPanel.isDisposed) {
+                UpdateNativeGiftConfirmation();
+                return;
+            }
             if (_giftCountText == null || _giftCountText.isDisposed ||
                 _giftNameText == null || _giftNameText.isDisposed ||
                 _giftExpText == null || _giftExpText.isDisposed ||
@@ -194,9 +207,16 @@ namespace StarCompanion.Features {
                 // 特殊礼物保留原版的额外弹窗确认。
                 ItemInfoConfigure? info = id.GetItemInfoConfigure();
                 string name = info == null ? "特殊礼物" : info.NameID.GetLocal(UIStringType.Item);
+                int heroId = _hero.HeroId;
+                GComponent? selectionWindow = _submenu;
                 UIManager.inst.messageBox.ShowOKCancel(
                     string.Format(1055.GetLocal(UIStringType.Message), name),
-                    () => SendGift(id, count)).Forget();
+                    () => {
+                        if (_hero?.HeroId == heroId && _giftSelectedHeroId == heroId &&
+                            _giftSelectedItemId == id && _submenuKind == "gift" &&
+                            ReferenceEquals(selectionWindow, _submenu) && selectionWindow != null && !selectionWindow.isDisposed)
+                            SendGift(id, count);
+                    }).Forget();
                 return;
             }
             SendGift(id, count);
@@ -204,7 +224,7 @@ namespace StarCompanion.Features {
 
         private void SendGift(int itemId, int count) {
             if (_sendingGift || !CanGiveGift(_hero) || _hero == null ||
-                _hero.HeroId != _giftSelectedHeroId) return;
+                _hero.HeroId != _giftSelectedHeroId || itemId != _giftSelectedItemId) return;
             int heroId = _hero.HeroId;
             try {
                 var game = GameLogicManager.inst;
@@ -244,6 +264,9 @@ namespace StarCompanion.Features {
         }
 
         private void CloseGiftConfirmation() {
+            _nativeGiftPanel = null;
+            _nativeGiftItems.Clear();
+            _nativeGiftHint = null;
             _giftNameText = null;
             _giftCountText = null;
             _giftExpText = null;

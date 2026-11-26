@@ -76,6 +76,12 @@ namespace StarCompanion.Features {
                     typeof(UIHero_Com_SkinImage));
                 UIObjectFactory.SetPackageItemExtension(UIHero_Button_SkinItem.URL,
                     typeof(UIHero_Button_SkinItem));
+                UIObjectFactory.SetPackageItemExtension(UIHero_Com_Gift.URL,
+                    typeof(UIHero_Com_Gift));
+                UIObjectFactory.SetPackageItemExtension(UIHero_Com_Progress.URL,
+                    typeof(UIHero_Com_Progress));
+                UIObjectFactory.SetPackageItemExtension(UICom_LitItem.URL,
+                    typeof(UICom_LitItem));
                 UIObjectFactory.SetPackageItemExtension(UIHero_Button_GiftItem.URL,
                     typeof(UIHero_Button_GiftItem));
                 UIObjectFactory.SetPackageItemExtension(UICom_PopUpWindow_Bottom.URL,
