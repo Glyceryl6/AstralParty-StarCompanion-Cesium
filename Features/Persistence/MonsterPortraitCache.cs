@@ -11,10 +11,10 @@ namespace StarCompanion.Features {
     /// <summary>只保存已经合成并验证过的完整怪物像素，不保存图集、模型或游戏资源句柄。</summary>
     internal static class MonsterPortraitCache {
         // 独立于 Mod 版本：只有截图/缓存格式改变时才递增，避免无关更新使所有图片失效。
-        internal const string Format = "v3";
+        internal const string Format = "v4";
         internal const int MaxSize = 256;
         private const int HeaderSize = 16;
-        private const uint Magic = 0x33504353; // SCP3
+        private const uint Magic = 0x34504353; // SCP4
 
         internal sealed class Pixels {
             internal readonly int Width, Height;

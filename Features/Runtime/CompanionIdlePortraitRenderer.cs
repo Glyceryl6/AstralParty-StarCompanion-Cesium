@@ -10,7 +10,7 @@ using UnityEngine.Playables;
 
 namespace StarCompanion.Features {
     /// <summary>使用游戏原生预览对象和完整动画姿态；不从图集中提取身体碎片。</summary>
-    internal static class CompanionIdlePortraitRenderer {
+    internal static partial class CompanionIdlePortraitRenderer {
         private const int PortraitSize = MonsterPortraitCache.MaxSize;
 
         // 快照无法验证时，保留完全相同的冻结姿态，交由原生 GoWrapper 在卡片中绘制。
@@ -240,170 +240,25 @@ namespace StarCompanion.Features {
             catch (Exception) { return Array.Empty<AnimationClip>(); }
         }
 
-        internal static NTexture? Capture(FrozenPose pose, out MonsterPortraitCache.Pixels? pixels,
-            out string reason, bool allowNative = true) {
-            NTexture? image = CaptureDirect(pose, out pixels, out reason);
-            if (image != null || pixels != null || !allowNative || pose.Wrapper.parent != null) return image;
-            // 游戏自身 DisplayObject.GetScreenShot 使用原生 ReadPixels/Apply，作为 Mod 直接读回失败时的备用路径。
-            string directError = reason;
-            image = CaptureViaFairyGui(pose, out pixels, out string nativeError);
-            reason = image != null ? nativeError : directError + "；原版截图：" + nativeError;
-            return image;
-        }
-
         private static void CaptureDimensions(Rect rect, out int width, out int height,
             out float contentWidth, out float contentHeight) {
             float longest = Math.Max(.001f, Math.Max(rect.width, rect.height));
-            width = Math.Max(1, Math.Min(PortraitSize, (int)Math.Ceiling(PortraitSize * rect.width / longest)));
-            height = Math.Max(1, Math.Min(PortraitSize, (int)Math.Ceiling(PortraitSize * rect.height / longest)));
-            float unitsPerPixel = longest * 1.06f / PortraitSize;
+            width = Math.Max(16, Math.Min(PortraitSize, (int)Math.Ceiling(PortraitSize * rect.width / longest)));
+            height = Math.Max(16, Math.Min(PortraitSize, (int)Math.Ceiling(PortraitSize * rect.height / longest)));
+            float unitsPerPixel = longest * 1.12f / PortraitSize;
             contentWidth = width * unitsPerPixel;
             contentHeight = height * unitsPerPixel;
         }
 
-        private static NTexture? CaptureDirect(FrozenPose pose, out MonsterPortraitCache.Pixels? pixels, out string reason) {
-            pixels = null;
-            reason = "";
-            RenderTexture? target = null, oldTarget = null;
-            Camera? captureCamera = null;
-            RenderTexture? previousCameraTarget = null;
-            bool saved = false, layerSaved = false;
-            int previousLayer = CaptureCamera.hiddenLayer;
-            try {
-                if (!pose.Measure()) { reason = "完整姿态没有可见范围：" + pose.LastFailure; return null; }
-                Rect rect = pose.Bounds;
-                CaptureDimensions(rect, out int width, out int height, out float contentWidth, out float contentHeight);
-                // 先以真实姿态长宽比生成矩形截图，再按 Alpha 裁剪。不是固定 256×256 方图。
-                target = CaptureCamera.CreateRenderTexture(width, height, true);
-                oldTarget = RawActive(); saved = true;
-                try {
-                    CaptureCamera.CheckMain();
-                    captureCamera = RawCaptureCamera();
-                    if (captureCamera != null) previousCameraTarget = RawCameraTarget(captureCamera);
-                } catch (Exception) { captureCamera = null; }
-                previousLayer = pose.Wrapper.layer; layerSaved = true;
-                pose.Wrapper.layer = CaptureCamera.layer;
-                var offset = new Vector2(contentWidth * .5f - rect.center.x, contentHeight * .5f - rect.center.y);
-                CaptureCamera.Capture(pose.Wrapper, target, contentHeight, offset);
-                if (!TryReadPixels(target, width, height, out var full, out reason) || full == null) return null;
-                pixels = MonsterPortraitCache.Crop(full, out int left, out int bottom);
-                if (pixels == null) { reason = "裁剪后的待机姿态无有效像素"; return null; }
-                NTexture? result = CreateImage(pixels, out string uploadError);
-                if (result != null) return result;
-                // 静态纹理上传失败时仍显示已验证的 GPU 截图，并保存裁剪后的 CPU 像素。
-                var region = new Rect(left, height - bottom - pixels.Height, pixels.Width, pixels.Height);
-                result = new NTexture(target, region) { destroyMethod = DestroyMethod.None };
-                target = null;
-                reason = "静态纹理上传失败，使用裁剪后的 GPU 图片：" + uploadError;
-                return result;
-            } catch (Exception ex) { reason = "原生截图失败：" + ex.Message; return null; }
-            finally {
-                if (layerSaved) { try { pose.Wrapper.layer = previousLayer; } catch (Exception) { } }
-                if (captureCamera != null) { try { RawSetCameraTarget(captureCamera, previousCameraTarget); } catch (Exception) { } }
-                if (saved) { try { RawSetActive(oldTarget); } catch (Exception) { } }
-                if (target != null) DestroyTexture(target);
-            }
-        }
-
-        private static NTexture? CaptureViaFairyGui(FrozenPose pose, out MonsterPortraitCache.Pixels? pixels,
-            out string reason) {
-            pixels = null; reason = "";
-            Container? frame = null;
-            Texture2D? bitmap = null;
-            RenderTexture? oldTarget = null, oldCameraTarget = null;
-            Camera? camera = null;
-            bool saved = false, moved = false;
-            try {
-                if (!pose.Measure()) { reason = pose.LastFailure; return null; }
-                Rect rect = pose.Bounds;
-                CaptureDimensions(rect, out int width, out int height, out float contentWidth, out float contentHeight);
-                // 原版 GetScreenShot 自身会保存和恢复 RenderTexture.active；Mod 侧读不到
-                // 该属性时仍允许尝试原版入口，不能再次被同一个 ECall 阻断。
-                try { oldTarget = RawActive(); saved = true; } catch (Exception) { }
-                // 脱离临时容器时 FairyGUI 会停用包装器，先确保冻结控制器状态可以保留。
-                // 若该接口不可用，跳过需要重新挂载的备用路径，保住原先可显示的姿态。
-                RawKeepAnimatorState(pose.Animator);
-                try {
-                    CaptureCamera.CheckMain(); camera = RawCaptureCamera();
-                    if (camera != null) oldCameraTarget = RawCameraTarget(camera);
-                } catch (Exception) { camera = null; }
-                // 独立临时容器，不改动卡片/首页的可见控件。先移到屏幕外再激活。
-                frame = new Container("StarCompanion_PortraitCapture");
-                frame.layer = CaptureCamera.hiddenLayer;
-                frame.SetPosition(2048f, 2048f, 0f);
-                frame.SetSize(contentWidth, contentHeight);
-                RawSetActive(frame.gameObject, true);
-                frame.AddChild(pose.Wrapper);
-                moved = true;
-                pose.Wrapper.SetPosition(contentWidth * .5f - rect.center.x,
-                    contentHeight * .5f - rect.center.y, 0f);
-                // Container.SetChildrenLayer 只改包装器自身层，显式同步怪物全部部件。
-                pose.Wrapper.layer = CaptureCamera.layer;
-                RawSetActive(pose.Wrapper.gameObject, true);
-                bitmap = frame.GetScreenShot(null, height / contentHeight);
-                if (bitmap == null) { reason = "原版截图未返回纹理"; return null; }
-                int w = RawWidth(bitmap), h = RawHeight(bitmap);
-                if (w < 1 || h < 1 || w > PortraitSize || h > PortraitSize) {
-                    reason = "原版截图尺寸无效：" + w + "x" + h; return null;
-                }
-                if (!TryExtractPixels(bitmap, w, h, out var full, out reason) || full == null) return null;
-                pixels = MonsterPortraitCache.Crop(full, out int left, out int bottom);
-                if (pixels == null) { reason = "原版截图裁剪失败"; return null; }
-                NTexture? result = CreateImage(pixels, out string uploadError);
-                if (result != null) return result;
-                // 原版截图已得到可用 Texture2D，即使重新上传失败也可用 UV 裁剪来显示。
-                result = new NTexture(bitmap, new Rect(left, h - bottom - pixels.Height,
-                    pixels.Width, pixels.Height)) { destroyMethod = DestroyMethod.None };
-                bitmap = null;
-                reason = "静态纹理上传失败，使用原版裁剪纹理：" + uploadError;
-                return result;
-            } catch (Exception ex) { reason = ex.Message; return null; }
-            finally {
-                if (frame != null) {
-                    // 不让临时容器销毁仍要作为备用显示的完整怪物。
-                    try {
-                        if (pose.Wrapper.parent == frame) {
-                            moved = true;
-                            frame.RemoveChild(pose.Wrapper, false);
-                        }
-                    } catch (Exception) { }
-                    try { if (pose.Wrapper.parent != frame) frame.Dispose(); } catch (Exception) { }
-                }
-                if (moved) {
-                    try {
-                        pose.Wrapper.layer = CaptureCamera.hiddenLayer;
-                        pose.Wrapper.SetPosition(2048f, 2048f, 0f);
-                        RawSetActive(pose.Wrapper.gameObject, true);
-                    } catch (Exception) { }
-                }
-                if (camera != null) { try { RawSetCameraTarget(camera, oldCameraTarget); } catch (Exception) { } }
-                if (saved) { try { RawSetActive(oldTarget); } catch (Exception) { } }
-                if (bitmap != null) DestroyTexture(bitmap);
-            }
-        }
-
-        private static bool TryReadPixels(RenderTexture target, int width, int height,
-            out MonsterPortraitCache.Pixels? pixels, out string reason) {
-            pixels = null;
-            Texture2D? bitmap = null;
-            try {
-                RawSetActive(target);
-                bitmap = NewBitmap(width, height);
-                RawRead(bitmap, width, height);
-                return TryExtractPixels(bitmap, width, height, out pixels, out reason);
-            } catch (Exception ex) { reason = "GPU 读回不可用：" + ex.Message; return false; }
-            finally { if (bitmap != null) DestroyTexture(bitmap); }
-        }
-
         private static bool TryExtractPixels(Texture2D bitmap, int width, int height,
-            out MonsterPortraitCache.Pixels? pixels, out string reason) {
+            out MonsterPortraitCache.Pixels? pixels, out string reason, bool requireVisible = true) {
             pixels = null;
             int count = width * height;
             string rawError = "", colorError = "", color32Error = "";
             // 优先非泛型 RGBA32 数据接口，避免生成大量 Color 对象；裁剪后直接保存同一数组。
             try {
                 byte[] bytes = RawBytes(bitmap);
-                if (bytes != null && bytes.Length == count * 4 && MonsterPortraitCache.HasVisiblePixels(bytes)) {
+                if (bytes != null && bytes.Length == count * 4 && (!requireVisible || MonsterPortraitCache.HasVisiblePixels(bytes))) {
                     pixels = new MonsterPortraitCache.Pixels(width, height, bytes); reason = ""; return true;
                 }
                 rawError = "无有效 RGBA 像素";
@@ -418,7 +273,7 @@ namespace StarCompanion.Features {
                     rgba[k] = ToByte(colors[i].r); rgba[k + 1] = ToByte(colors[i].g);
                     rgba[k + 2] = ToByte(colors[i].b); rgba[k + 3] = ToByte(colors[i].a);
                 }
-                if (MonsterPortraitCache.HasVisiblePixels(rgba)) {
+                if (!requireVisible || MonsterPortraitCache.HasVisiblePixels(rgba)) {
                     pixels = new MonsterPortraitCache.Pixels(width, height, rgba); reason = ""; return true;
                 }
                 colorError = "截图完全透明或有效像素过少";
@@ -431,7 +286,7 @@ namespace StarCompanion.Features {
                     rgba[k] = colors[i].r; rgba[k + 1] = colors[i].g;
                     rgba[k + 2] = colors[i].b; rgba[k + 3] = colors[i].a;
                 }
-                if (MonsterPortraitCache.HasVisiblePixels(rgba)) {
+                if (!requireVisible || MonsterPortraitCache.HasVisiblePixels(rgba)) {
                     pixels = new MonsterPortraitCache.Pixels(width, height, rgba); reason = ""; return true;
                 }
                 color32Error = "截图完全透明或有效像素过少";
@@ -618,8 +473,6 @@ namespace StarCompanion.Features {
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawSetActive(GameObject obj, bool value) => obj.SetActive(value);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawKeepAnimatorState(Animator a) => a.keepAnimatorControllerStateOnDisable = true;
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawAlwaysAnimate(Animator a) => a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-        [MethodImpl(MethodImplOptions.NoInlining)] private static Camera? RawCaptureCamera() => GameObject.Find(CaptureCamera.Name)?.GetComponent<CaptureCamera>()?.cachedCamera;
-        [MethodImpl(MethodImplOptions.NoInlining)] private static RenderTexture? RawCameraTarget(Camera camera) => camera.targetTexture;
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawSetCameraTarget(Camera camera, RenderTexture? target) => camera.targetTexture = target;
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawPlay(Animator a, int hash, float t) => a.Play(hash, 0, t);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawUpdate(Animator a) => a.Update(0f);
@@ -641,8 +494,6 @@ namespace StarCompanion.Features {
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawRead(Texture2D t, int width, int height) => t.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
         [MethodImpl(MethodImplOptions.NoInlining)] private static byte[] RawBytes(Texture2D t) => t.GetRawTextureData();
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawLoadBytes(Texture2D t, byte[] bytes) => t.LoadRawTextureData(bytes);
-        [MethodImpl(MethodImplOptions.NoInlining)] private static int RawWidth(Texture t) => t.width;
-        [MethodImpl(MethodImplOptions.NoInlining)] private static int RawHeight(Texture t) => t.height;
         [MethodImpl(MethodImplOptions.NoInlining)] private static Bounds RawLocalBounds(Renderer r) => r.localBounds;
         [MethodImpl(MethodImplOptions.NoInlining)] private static Transform RawTransform(Component c) => c.transform;
         [MethodImpl(MethodImplOptions.NoInlining)] private static Vector3 RawTransformPoint(Transform t, Vector3 p) => t.TransformPoint(p);

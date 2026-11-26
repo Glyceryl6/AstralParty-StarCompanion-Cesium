@@ -324,7 +324,12 @@ namespace StarCompanion.Features {
                 if (!prepared) throw new InvalidOperationException("未得到完整待机姿态；角色资源[" +
                     roleError + "]；独立 Idle[" + idleError + "]");
 
-                NTexture? image = CompanionIdlePortraitRenderer.Capture(pose, out MonsterPortraitCache.Pixels? pixels, out string captureError);
+                // 使用独立 URP 相机按正常帧渲染，避免共用默认 CaptureCamera 的全透明结果。
+                var capture = await CompanionIdlePortraitRenderer.CaptureAsync(pose,
+                    () => PortraitRequestActive(generation, req));
+                NTexture? image = capture.Image;
+                MonsterPortraitCache.Pixels? pixels = capture.Pixels;
+                string captureError = capture.Reason;
                 if (!PortraitRequestActive(generation, req)) {
                     if (image != null) CompanionIdlePortraitRenderer.Release(image);
                     return;
@@ -345,34 +350,10 @@ namespace StarCompanion.Features {
                     return;
                 }
 
-                // 保持已经实测能够正常显示的完整冻结姿态路径。如果离屏渲染失败，
-                // 挂到真实卡片后让 FairyGUI 更新一次材质/渲染顺序，再尝试取得静态图。
+                // 静态图无法生成或上传时保留已验证可显示的完整冻结姿态。
+                // 不再对已挂入列表（可能被裁剪）的对象重复使用同一个截图相机。
                 if (!CompanionIdlePortraitRenderer.AttachFrozenPose(pose, req.Loader, out attachedGraph))
                     throw new InvalidOperationException("冻结姿态显示失败；" + captureError);
-                if (pixels == null) {
-                    await UniTask.NextFrame();
-                    if (!PortraitRequestActive(generation, req)) return;
-                    NTexture? retry = CompanionIdlePortraitRenderer.Capture(pose,
-                        out MonsterPortraitCache.Pixels? retryPixels, out string retryError, false);
-                    if (retryPixels != null) pixels = retryPixels;
-                    captureError = retryPixels != null ? retryError : captureError + "；挂载后截图：" + retryError;
-                    if (retry != null) {
-                        try {
-                            req.Loader.texture = retry;
-                            req.Loader.visible = true;
-                            req.Image = retry;
-                        } catch (Exception ex) {
-                            try { req.Loader.texture = null; req.Loader.visible = false; } catch (Exception) { }
-                            CompanionIdlePortraitRenderer.Release(retry);
-                            captureError = "卡片静态图设置失败：" + ex.Message;
-                        }
-                        if (req.Image != null) {
-                            SaveMonsterPortraitPixels(req, pixels, captureError);
-                            req.CacheSource = "generated";
-                            return; // finally 负责释放已不再需要的冻结模型和 Addressables 句柄。
-                        }
-                    }
-                }
                 req.Pose = pose;
                 req.FrozenGraph = attachedGraph;
                 SaveMonsterPortraitPixels(req, pixels, captureError);
