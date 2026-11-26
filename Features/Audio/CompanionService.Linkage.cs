@@ -29,6 +29,7 @@ namespace StarCompanion.Features {
         private void TryPlayHomeLinkageVoice() {
             if (_slotIndex != 0 || _home == null || !_shown || _host == null ||
                 !UIManager.hasInstance || UIManager.inst.currentPanel != _home ||
+                !ReferenceEquals(_loginEntranceHome, _home) ||
                 _companionCount < 2 || _homeLinkageEvaluated ||
                 _otherCompanions.Count != _companionCount - 1) return;
 
@@ -90,7 +91,7 @@ namespace StarCompanion.Features {
             CompanionService root = _rootCompanion ?? this;
             root.CancelHomeLinkageVoice();
             // 更改角色或桌宠数量不是「进入首页」，不应重新自动播放入场语音。
-            // 下一次真正离开并返回 HomePanel 时再重新评估联动。
+            // 下一次重新登录后的首次首页才重新评估联动。
             root._homeLinkageEvaluated = true;
             root.ResetVoiceForSelection();
             foreach (CompanionService pet in root._otherCompanions)

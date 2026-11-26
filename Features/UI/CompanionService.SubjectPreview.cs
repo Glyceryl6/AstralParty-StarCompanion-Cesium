@@ -75,7 +75,6 @@ namespace StarCompanion.Features {
             SaveSelection();
             _subjectPreview = null;
             RequestSubjectMenuRefresh();
-            RequestAnimation("Show", 1.6f);
         }
 
         private void CancelSubjectPreview(bool restoreVisual = true) {

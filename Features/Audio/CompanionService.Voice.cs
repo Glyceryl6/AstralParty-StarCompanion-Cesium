@@ -42,7 +42,6 @@ namespace StarCompanion.Features {
         private int _voiceLoadingBank;
         private int _voicePendingEvent;
         private bool _voicePendingAutomaticEntrance;
-        private bool _newPetVoicePending;
         private uint _voicePlayingId;
         // 每次播放独立保存回调数据，停止旧动作后的迟到回调不会影响新动作。
         private sealed class ActionVoicePlayback {
@@ -78,7 +77,6 @@ namespace StarCompanion.Features {
                     _voiceLoadingBank = 0;
                     _voicePendingEvent = 0;
                     _voicePendingAutomaticEntrance = false;
-                    _newPetVoicePending = false;
                 }
                 _actionVoice = null;
                 return false;
@@ -185,7 +183,6 @@ namespace StarCompanion.Features {
             StopOwnVoice();
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
-            _newPetVoicePending = false;
             _voiceLoadingBank = 0;
             int bank = _voiceLoadedBank;
             _voiceLoadedBank = 0;
@@ -203,7 +200,6 @@ namespace StarCompanion.Features {
             _voiceLoadingBank = 0;
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
-            _newPetVoicePending = false;
             uint id = _voicePlayingId;
             _voicePlayingId = 0;
             if (id == 0u) return;
@@ -216,14 +212,10 @@ namespace StarCompanion.Features {
 
         private void RequestActionVoice(string clip) {
             // 自动入场在多桌宠模式下绝不播放普通语音，也不打断已排好的联动台词。
-            bool newPetEntrance = clip == "Show" && _automaticEntranceAction && _permitNewEntranceVoice;
-            if (clip == "Show" && _automaticEntranceAction && IsMultipleCompanionsVisible() &&
-                !newPetEntrance) return;
-            if (newPetEntrance) _permitNewEntranceVoice = false;
+            if (clip == "Show" && _automaticEntranceAction && IsMultipleCompanionsVisible()) return;
             StopOwnVoice();
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
-            _newPetVoicePending = newPetEntrance;
             // 怪物也可能在其 StandingPainting.Voice 中配置 Wwise 台词。
             // 有明确事件时按与角色相同的规则加载，没有事件则保持安静。
             if (!CanPlayIndividualVoice() || _skin == null || clip == "Idle") return;
@@ -330,7 +322,6 @@ namespace StarCompanion.Features {
                     _voicePendingEvent = 0;
                     _actionVoice = null;
                     _voicePendingAutomaticEntrance = false;
-                    _newPetVoicePending = false;
                     WarnVoiceOnce("加载角色语音失败：" + ex.Message);
                 }
             } finally {
@@ -347,11 +338,10 @@ namespace StarCompanion.Features {
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
             if (eventId == 0 || !CanPlayIndividualVoice() || _home == null ||
-                (autoEntrance && IsMultipleCompanionsVisible() && !_newPetVoicePending)) {
+                (autoEntrance && IsMultipleCompanionsVisible())) {
                 _actionVoice = null;
                 return;
             }
-            _newPetVoicePending = false;
             try {
                 // 多桌宠不能共用 Stage 的同一个 Wwise GameObject：按角色实例播放，
                 // 避免同一对象的声音实例限制使后进入首页的角色没有台词。

@@ -12,8 +12,6 @@ namespace StarCompanion.Features {
         private CompanionRosterStore? _rosterStore;
         private CompanionRosterStore.Profile? _profile;
         private int _companionCount = 1;
-        private int _pendingNewSlotEntrance = -1;
-        private bool _permitNewEntranceVoice;
         private bool _rebuildAdditionalCompanions;
 
         private CompanionService(ModBase owner, int slotIndex, CompanionService root) {
@@ -49,10 +47,6 @@ namespace StarCompanion.Features {
             while (_otherCompanions.Count < target - 1 && created++ < 4) {
                 int index = _otherCompanions.Count + 1;
                 var added = new CompanionService(_owner, index, this);
-                if (_pendingNewSlotEntrance == index) {
-                    added._permitNewEntranceVoice = true;
-                    _pendingNewSlotEntrance = -1;
-                }
                 _otherCompanions.Add(added);
             }
             foreach (CompanionService companion in _otherCompanions)
@@ -68,10 +62,8 @@ namespace StarCompanion.Features {
             root.OnHomeRosterChanged();
             if (delta > 0) {
                 store.Profiles.Add(new CompanionRosterStore.Profile());
-                root._pendingNewSlotEntrance = root._home != null ? store.Profiles.Count - 1 : -1;
             } else {
                 store.Profiles.RemoveAt(store.Profiles.Count - 1);
-                root._pendingNewSlotEntrance = -1;
             }
             root._companionCount = store.Profiles.Count;
             store.Save();
@@ -88,7 +80,6 @@ namespace StarCompanion.Features {
             root.OnHomeRosterChanged();
             store.Profiles.RemoveAt(index);
             root._companionCount = store.Profiles.Count;
-            root._pendingNewSlotEntrance = -1;
             store.Save();
             // 其他桌宠的 Profile.Id 和内容保持不变，不再逐项复制配置键。
             root._rebuildAdditionalCompanions = true;

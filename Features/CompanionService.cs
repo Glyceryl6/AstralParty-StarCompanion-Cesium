@@ -27,6 +27,42 @@ namespace StarCompanion.Features {
         private int _savedHeroId;
         private int _savedSkinId;
         private bool _shown = true;
+        // 首页首次进入以登录会话为单位，而不是以挂载次数、场景或桌宠实例为单位。
+        private bool _loginHomeSeen;
+        private HomePanel? _loginEntranceHome;
+        private readonly HashSet<string> _loginEntranceProfiles = new HashSet<string>(StringComparer.Ordinal);
+
+        private void ObserveLoginEntrance() {
+            if (_slotIndex != 0 || !UIManager.hasInstance) return;
+            var panel = UIManager.inst.currentPanel;
+            if (panel is LoginPanel) {
+                _loginHomeSeen = false;
+                _loginEntranceHome = null;
+                _loginEntranceProfiles.Clear();
+                _homeLinkageEvaluated = false;
+                return;
+            }
+            if (_loginEntranceHome != null && !ReferenceEquals(_loginEntranceHome, panel)) {
+                _loginEntranceHome = null;
+                _loginEntranceProfiles.Clear();
+            }
+            // SDK 有时在登录成功后才初始化：此时首次看到首页也算首次进入。
+            if (_loginHomeSeen || !(panel is HomePanel home) || home.UIObject == null ||
+                home.UIObject.isDisposed || _rosterStore == null) return;
+            _loginHomeSeen = true;
+            _homeLinkageEvaluated = false;
+            _loginEntranceHome = home;
+            if (_shown) foreach (var profile in _rosterStore.Profiles) _loginEntranceProfiles.Add(profile.Id);
+        }
+
+        private void TryPlayLoginEntrance() {
+            CompanionService root = _rootCompanion ?? this;
+            if (_skin == null || _profile == null || _home == null ||
+                !ReferenceEquals(root._loginEntranceHome, _home) ||
+                !root._loginEntranceProfiles.Remove(_profile.Id)) return;
+            RequestAnimation("Show", 1.6f, automaticEntrance: true);
+        }
+
 
         internal CompanionService(ModBase owner) { _owner = owner; }
 
@@ -55,6 +91,7 @@ namespace StarCompanion.Features {
                 }
                 _nextTick = now + 0.15f;
                 InitConfig();
+                ObserveLoginEntrance();
                 if (!UIManager.hasInstance || !(_shown && UIManager.inst.currentPanel is HomePanel home) ||
                     home.UIObject == null || home.UIObject.isDisposed) {
                     Detach();
@@ -98,7 +135,7 @@ namespace StarCompanion.Features {
                 // 不再在 SDK 中为每个桌宠注册固定编号的配置项。
                 config.SetDefault("companion.voiceEnabled", true, ConfigDoc.All("桌宠播放动作时是否播放角色原生语音"));
                 config.SetDefault("companion.linkageVoiceEnabled", true, ConfigDoc.All("是否允许联动角色语音"));
-                config.SetDefault("companion.playLinkageOnHomeEnter", false, ConfigDoc.All("多桌宠返回首页是否播放联动语音，默认关闭以保持安静"));
+                config.SetDefault("companion.playLinkageOnHomeEnter", false, ConfigDoc.All("多桌宠登录后首次进入首页是否播放联动语音，默认关闭以保持安静"));
                 config.SetDefault("companion.exportMissingActionTranslations", false, ConfigDoc.All("开发用：打开动作列表时导出尚未本地化的实际动作键名（不作为运行时语言文件）"));
                 config.SetDefault("companion.exportActionSoundCatalog", false, ConfigDoc.All("开发用：打开动作列表时导出游戏音效和 Bank 配表 ID"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
@@ -295,7 +332,6 @@ namespace StarCompanion.Features {
             _pendingNativeMenuOpen = false;
             if (_slotIndex == 0) {
                 CancelHomeLinkageVoice();
-                _homeLinkageEvaluated = false;
             }
             DetachAdditionalCompanions();
             CancelSubjectPreview(false);

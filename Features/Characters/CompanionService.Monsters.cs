@@ -102,8 +102,8 @@ namespace StarCompanion.Features {
             RefreshRootMenuTitle();
             RenderSelectedHero();
             if (fromUser && !preview) RequestSubjectMenuRefresh();
-            // 预览只呈现完整待机动画，避免连续点击重复播放入场语音。
-            if (!preview) RequestAnimation("Show", 1.6f, automaticEntrance: !fromUser);
+            // 仅登录后的首次首页恢复才自动播放入场；换角和预览保持待机。
+            if (!preview && !fromUser) TryPlayLoginEntrance();
         }
 
         private void ShowMonsterMenu(FairyGUI.GObject anchor) {
