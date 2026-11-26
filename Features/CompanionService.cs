@@ -49,7 +49,7 @@ namespace StarCompanion.Features {
             }
             try {
                 if (now < _nextTick) {
-                    // 缩略图仍然串行生成，但无需每张额外等待 150ms 的界面刷新间隔。
+                    // 怪物预览仍然串行创建，但无需每张额外等待 150ms 的界面刷新间隔。
                     PumpMonsterPortraitQueue();
                     return;
                 }
@@ -333,7 +333,6 @@ namespace StarCompanion.Features {
             if (_slotIndex == 0) {
                 foreach (CompanionService pet in _otherCompanions) pet.Dispose();
                 _otherCompanions.Clear();
-                ClearMonsterPortraitSession();
             }
         }
 

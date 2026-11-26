@@ -143,7 +143,7 @@ namespace StarCompanion.Features {
             AddSubjectPreviewFooter(body);
             UpdateHeroGridScroll(_heroGridScroll);
             OpenSubMenu(anchor, panel, monsters ? "monster" : "hero");
-            if (monsters) PrimeMonsterPortraitCache();
+            if (monsters) PumpMonsterPortraitQueue();
         }
 
         private void ChangeHeroSort(int mode, bool toggleOrder = false) {
@@ -183,7 +183,7 @@ namespace StarCompanion.Features {
             int visibleFirst = Math.Max(0, (int)Math.Floor(_heroGridScroll / HeroGridRowHeight));
             int visibleLast = Math.Max(visibleFirst,
                 (int)Math.Ceiling((_heroGridScroll + height) / HeroGridRowHeight) - 1);
-            // 普通角色仍使用原来的可见范围懒加载；怪物则按实际可视行优先生成。
+            // 普通角色仍使用原来的可见范围懒加载；怪物也仅在可视行附近创建冻结动画实例。
             int first = Math.Max(0, visibleFirst - 1);
             int last = visibleLast + 2;
             foreach (HeroPortraitSlot slot in _heroGridPortraits) {
