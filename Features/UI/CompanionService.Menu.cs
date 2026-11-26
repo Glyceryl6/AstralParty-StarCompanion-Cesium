@@ -267,17 +267,17 @@ namespace StarCompanion.Features {
             const int columns = 3;
             const float rowHeight = 56f;
             int rows = (actions.Count + columns - 1) / columns;
-            float width = Math.Min(780f, Math.Max(540f, GetMenuViewport(_home!.UIObject).width - 30f));
+            float width = Math.Min(860f, Math.Max(580f, GetMenuViewport(_home!.UIObject).width - 30f));
             float height = Math.Min(GetMenuViewport(_home.UIObject).height - 12f,
                 PopupHeaderHeight + PopupBottomInset +
-                Math.Max(3, Math.Min(8, rows)) * rowHeight + 104f);
+                Math.Max(3, Math.Min(8, rows)) * rowHeight + 40f);
             var panel = MakePopup("可用动作（" + actions.Count + "）", width, height);
             GComponent body = PopupBody(panel);
             const float actionListTop = 15f;
-            const float actionFooterSpace = 69f;
+            const float actionFooterSpace = 10f;
             float viewHeight = Math.Max(90f, body.height - actionListTop - actionFooterSpace);
             float viewWidth = Math.Max(160f, body.width - 12f);
-            float columnWidth = (viewWidth - (columns - 1) * 10f - 12f) / columns;
+            float columnWidth = (viewWidth - (columns - 1) * 10f - 28f) / columns;
             GList? list = CreateNativeChoiceList(false);
             if (list != null) {
                 list.name = "StarCompanion_ActionNativeList";
@@ -290,6 +290,11 @@ namespace StarCompanion.Features {
                 list.SetXY(3f, actionListTop);
                 list.SetSize(viewWidth, viewHeight);
                 body.AddChild(list);
+                // ScrollPane.viewWidth 已扣除非浮动滚动条；浮动滚动条还需要额外预留。
+                float actualView = Math.Min(viewWidth, list.scrollPane.viewWidth);
+                float barWidth = list.scrollPane.vtScrollBar?.width ?? 0f;
+                float reserved = Math.Max(0f, barWidth - (viewWidth - actualView)) + 14f;
+                columnWidth = Math.Max(1f, (actualView - (columns - 1) * 10f - reserved) / columns);
                 for (int i = 0; i < actions.Count; i++) {
                     CompanionAction action = actions[i];
                     GComponent button = AddButton(list, action.Name, 0f, 0f,
@@ -334,9 +339,6 @@ namespace StarCompanion.Features {
             }
             _actionScroll = 0f;
             _actionMaxScroll = Math.Max(0f, rows * rowHeight - viewHeight);
-            var close = AddButton(body, "关闭动作列表", 5f, body.height - 50f,
-                body.width - 10f, 42f, 18);
-            close.onClick.Add(CloseSubMenu);
             OpenSubMenu(anchor, panel, "action");
         }
 

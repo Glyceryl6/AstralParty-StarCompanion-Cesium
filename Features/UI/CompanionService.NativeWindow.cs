@@ -10,6 +10,8 @@ namespace StarCompanion.Features {
         private const float PopupHeaderHeight = 64f;
         private const float PopupSideInset = 18f;
         private const float PopupBottomInset = 16f;
+        // FairyGUI 逻辑坐标：4 单位约等于 96 DPI、100% 缩放下的 1 mm。
+        private const float PopupCloseOffset = 4f;
 
         // 原版背景仅保留一份；所有菜单内容必须添加到其内部的 PopupBody，
         // 不能像旧版一样按“包含标题栏的整窗坐标”布局在原版背景上方。
@@ -98,11 +100,12 @@ namespace StarCompanion.Features {
                 float visualWidth = close.width * factor;
                 float visualHeight = close.height * factor;
                 close.SetXY(Math.Max(visualWidth * 0.5f + 2f,
-                    popup.width - 27f - visualWidth * 0.5f), 17f + visualHeight * 0.5f);
+                    popup.width - 27f - visualWidth * 0.5f + PopupCloseOffset),
+                    17f + visualHeight * 0.5f - PopupCloseOffset);
             } else {
                 close = new CompanionMenuButton("×", 48f, 48f, 31);
                 close.SetPivot(0.5f, 0.5f, true);
-                close.SetXY(Math.Max(26f, popup.width - 51f), 41f);
+                close.SetXY(Math.Max(26f, popup.width - 51f + PopupCloseOffset), 41f - PopupCloseOffset);
             }
             close.name = "StarCompanion_PopupClose";
             close.visible = true;
