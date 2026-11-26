@@ -15,8 +15,24 @@ namespace StarCompanion.Features {
         private string CurrentSubjectName() => _monster != null ? MonsterName(_monster) :
             (_hero != null ? HeroDisplayName(_hero) : "桌宠");
 
-        private static string MonsterName(MonsterInfoConfigure monster) =>
-            CompanionMonsterNames.Resolve(monster);
+        private static string MonsterResourceLabel(MonsterInfoConfigure monster) {
+            try {
+                SkinStandingPaintingConfigureItem? skin = MonsterSkin(monster);
+                return skin == null ? "" : MonsterPortraitCache.ResourceLabel(skin);
+            } catch (Exception) { return ""; }
+        }
+
+        private static string MonsterName(MonsterInfoConfigure monster, bool shared) {
+            string name = CompanionMonsterNames.Resolve(monster);
+            return shared ? name + " (" + monster.Id + ")" : name;
+        }
+
+        private string MonsterName(MonsterInfoConfigure monster) {
+            string label = MonsterResourceLabel(monster);
+            bool shared = label.Length > 0 && AvailableMonsters().Exists(other => other.Id != monster.Id &&
+                string.Equals(MonsterResourceLabel(other), label, StringComparison.Ordinal));
+            return MonsterName(monster, shared);
+        }
 
         private List<MonsterInfoConfigure> AvailableMonsters() {
             var monsters = new List<MonsterInfoConfigure>();
@@ -109,13 +125,23 @@ namespace StarCompanion.Features {
         private void ShowMonsterMenu(FairyGUI.GObject anchor) {
             if (_submenuKind == "monster" && _submenu?.parent != null) return;
             var choices = new List<MenuChoice>();
-            foreach (MonsterInfoConfigure monster in AvailableMonsters()) {
+            List<MonsterInfoConfigure> monsters = AvailableMonsters();
+            var labels = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (MonsterInfoConfigure monster in monsters) {
+                string label = MonsterResourceLabel(monster);
+                if (label.Length == 0) continue;
+                labels.TryGetValue(label, out int count);
+                labels[label] = count + 1;
+            }
+            foreach (MonsterInfoConfigure monster in monsters) {
                 MonsterInfoConfigure selected = monster;
                 SkinStandingPaintingConfigureItem? skin = MonsterSkin(monster);
                 if (skin == null) continue;
                 // Bust 是战斗受击界面裁剪图，不能冒充完整的怪物缩略图。
                 // 图片区域将在角色资源就绪后从待机 AnimationClip 采样一帧。
-                MenuChoice choice = Choice(MonsterName(monster), null,
+                string label = MonsterResourceLabel(monster);
+                bool shared = labels.TryGetValue(label, out int count) && count > 1;
+                MenuChoice choice = Choice(MonsterName(monster, shared), null,
                     () => PreviewMonsterChoice(selected),
                     monster.Id, IsMonster && monster.Id == _savedMonsterId);
                 choice.MonsterSkin = skin;

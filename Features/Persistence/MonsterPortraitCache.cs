@@ -24,14 +24,26 @@ namespace StarCompanion.Features {
             }
         }
 
-        internal static string Key(int monsterId, SkinStandingPaintingConfigureItem skin) {
-            // 资源版本、和谐模式、资源键及配置尺寸均参与缓存键，避免跨游戏更新错用旧图。
+        // ID 不属于图片内容。同一资源与相同有效缩放共享一份图片；仍按资源版本隔离。
+        internal static string ResourceLabel(SkinStandingPaintingConfigureItem skin) {
+            string label = skin.GetCharacterLabel();
+            if (string.IsNullOrWhiteSpace(label)) throw new InvalidOperationException("怪物资源名称为空");
+            return label;
+        }
+
+        internal static string Key(SkinStandingPaintingConfigureItem skin) => BuildKey("resource", skin);
+
+        // v0.1.31～0.1.34 的 v5 文件字节格式没有变化，首次读取时可迁移原 ID 键。
+        internal static string LegacyKey(int monsterId, SkinStandingPaintingConfigureItem skin) =>
+            BuildKey(monsterId.ToString(CultureInfo.InvariantCulture), skin);
+
+        private static string BuildKey(string identity, SkinStandingPaintingConfigureItem skin) {
             string app = GameSettings.APP_VERSION ?? "";
             string res = GameSettings.RES_VERSION ?? "";
             float scale = skin.SkinScale.Count > 0 ? skin.SkinScale[0] : 1f;
             return Format + "|" + app + "|" + res + "|" + GameSettings.HarmonyType + "|" +
-                AddressableLabel.GetPlatformLabel() + "|" + monsterId.ToString(CultureInfo.InvariantCulture) +
-                "|" + skin.GetCharacterLabel() + "|" + scale.ToString("R", CultureInfo.InvariantCulture);
+                AddressableLabel.GetPlatformLabel() + "|" + identity + "|" + ResourceLabel(skin) +
+                "|" + scale.ToString("R", CultureInfo.InvariantCulture);
         }
 
         // 优先复用已经成功读取 companions.xml 的目录。图片和桌宠配置完全独立。
