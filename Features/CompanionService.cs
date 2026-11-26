@@ -295,6 +295,7 @@ namespace StarCompanion.Features {
             DetachAdditionalCompanions();
             InvalidateAnimation();
             CloseMenu();
+            ClearMonsterPortraitSession();
             GGraph? graph = _animation;
             _animation = null;
             if (graph != null && !graph.isDisposed) {

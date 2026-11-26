@@ -22,6 +22,9 @@ namespace StarCompanion.Features {
             internal int Attempts;
             internal float RetryAt;
             internal string LastError = "";
+            internal string CacheKey = "";
+            internal bool CacheChecked;
+            internal bool Persisted;
             internal NTexture? Image;
             internal CompanionIdlePortraitRenderer.FrozenPose? Pose;
             internal GGraph? FrozenGraph;
@@ -34,6 +37,10 @@ namespace StarCompanion.Features {
         private readonly List<MonsterPortraitRequest> _monsterPortraitRequests =
             new List<MonsterPortraitRequest>();
         private const int MonsterPortraitMaxAttempts = 2;
+        private const int MonsterPortraitCacheHitsPerTick = 4;
+        // 只有不能持久化或重新上传的静态图/冻结姿态才留会话副本，最多保留 32 项。
+        private const int MonsterPortraitSessionLimit = 32;
+        private readonly List<MonsterPortraitRequest> _monsterPortraitSession = new List<MonsterPortraitRequest>();
         private int _monsterPortraitFirstRow;
         private int _monsterPortraitLastRow;
         private bool _monsterPortraitBusy;
@@ -59,39 +66,98 @@ namespace StarCompanion.Features {
         }
 
         private void PumpMonsterPortraitQueue() {
-            if (_monsterPortraitBusy || _monsterPortraitComplete || _monsterPortraitRequests.Count == 0 ||
+            if (_monsterPortraitComplete || _monsterPortraitRequests.Count == 0 ||
                 _submenuKind != "monster" || _submenu == null || _submenu.isDisposed ||
                 _submenu.parent == null || !_shown || _home == null || !UIManager.hasInstance ||
                 UIManager.inst.currentPanel != _home) return;
 
-            // 每次开始一个新任务时再按当前视口排序。滚动不会取消正在进行的任务，
-            // 已加载项目不会释放，未滚动到的项目也会在可见项目之后逐个预加载。
-            float now = Realtime();
-            MonsterPortraitRequest? next = null;
-            int bestDistance = int.MaxValue;
-            bool pending = false;
-            foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
-                if (!PortraitRequestActive(_monsterPortraitGeneration, req) || req.Ready ||
-                    req.Attempts >= MonsterPortraitMaxAttempts) continue;
-                pending = true;
-                if (now < req.RetryAt) continue;
-                int distance = MonsterPortraitDistance(req);
-                if (next == null || distance < bestDistance ||
-                    (distance == bestDistance && req.Attempts < next.Attempts)) {
-                    next = req;
-                    bestDistance = distance;
+            // 缓存命中每帧最多四张；没有缓存才进入原来的串行姿态生成流程。
+            // 优先处理同一可视范围，滚动不影响已完成的图片。
+            for (int batch = 0; batch < MonsterPortraitCacheHitsPerTick; batch++) {
+                float now = Realtime();
+                MonsterPortraitRequest? next = null;
+                int bestDistance = int.MaxValue;
+                bool pending = false;
+                foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
+                    if (!PortraitRequestActive(_monsterPortraitGeneration, req) || req.Ready ||
+                        req.Attempts >= MonsterPortraitMaxAttempts) continue;
+                    pending = true;
+                    if (now < req.RetryAt || (_monsterPortraitBusy && req.CacheChecked)) continue;
+                    int distance = MonsterPortraitDistance(req);
+                    if (next == null || distance < bestDistance ||
+                        (distance == bestDistance && req.Attempts < next.Attempts)) {
+                        next = req;
+                        bestDistance = distance;
+                    }
                 }
-            }
-            if (next == null) {
-                // 有等待重试的条目时保持可调度；全部完成后不再逐帧扫描列表。
-                if (!pending) {
-                    _monsterPortraitComplete = true;
-                    ReportMonsterPortraitFailures();
+                if (next == null) {
+                    if (!pending && !_monsterPortraitBusy) {
+                        _monsterPortraitComplete = true;
+                        ReportMonsterPortraitFailures();
+                    }
+                    return;
                 }
+                if (!next.CacheChecked) {
+                    next.CacheChecked = true;
+                    try { next.CacheKey = MonsterPortraitCache.Key(next.MonsterId, next.Skin); }
+                    catch (Exception) { next.CacheKey = ""; }
+                    // 即使本地文件/纹理 API 在 JIT 时失败，也不能阻断原先的生成路径。
+                    try { if (TryLoadCachedMonsterPortrait(next)) continue; }
+                    catch (Exception) { }
+                    if (next.Ready) continue;
+                }
+                // 已有生成任务时，仍可以读取其他缓存；未命中的请求留待之后串行生成。
+                if (_monsterPortraitBusy) continue;
+                _monsterPortraitBusy = true;
+                LoadMonsterIdlePortraitAsync(_monsterPortraitGeneration, next).Forget();
                 return;
             }
-            _monsterPortraitBusy = true;
-            LoadMonsterIdlePortraitAsync(_monsterPortraitGeneration, next).Forget();
+        }
+
+        private bool TryLoadCachedMonsterPortrait(MonsterPortraitRequest req) {
+            if (string.IsNullOrEmpty(req.CacheKey)) return false;
+            // 同一首页内优先复用未能落盘的静态图或冻结姿态，避免重复生成。
+            for (int i = _monsterPortraitSession.Count - 1; i >= 0; i--) {
+                MonsterPortraitRequest old = _monsterPortraitSession[i];
+                if (old.CacheKey != req.CacheKey) continue;
+                _monsterPortraitSession.RemoveAt(i);
+                try {
+                    if (old.Image != null && CompanionIdlePortraitRenderer.IsUsable(old.Image)) {
+                        req.Loader.texture = old.Image;
+                        req.Image = old.Image;
+                        req.Persisted = old.Persisted;
+                        old.Image = null;
+                        return true;
+                    }
+                    if (old.Pose != null && old.FrozenGraph != null &&
+                        CompanionIdlePortraitRenderer.ReattachFrozenPose(old.Pose, old.FrozenGraph, req.Loader)) {
+                        req.Pose = old.Pose; req.FrozenGraph = old.FrozenGraph;
+                        req.Prefab = old.Prefab; req.Role = old.Role; req.Idle = old.Idle;
+                        req.HasPrefab = old.HasPrefab; req.HasRole = old.HasRole; req.HasIdle = old.HasIdle;
+                        old.Pose = null; old.FrozenGraph = null;
+                        old.HasPrefab = old.HasRole = old.HasIdle = false;
+                        return true;
+                    }
+                } catch (Exception) {
+                    try { req.Loader.texture = null; req.Loader.visible = true; } catch (Exception) { }
+                }
+                finally { ReleaseMonsterPortrait(old); }
+                break;
+            }
+            MonsterPortraitCache.Pixels? pixels = MonsterPortraitCache.Read(req.CacheKey);
+            if (pixels == null) return false;
+            NTexture? image = CompanionIdlePortraitRenderer.CreateImage(pixels);
+            if (image == null) return false;
+            try {
+                req.Loader.texture = image;
+                req.Image = image;
+                req.Persisted = true;
+                return true;
+            } catch (Exception) {
+                try { req.Loader.texture = null; } catch (Exception) { }
+                CompanionIdlePortraitRenderer.Release(image);
+                return false;
+            }
         }
 
         private async UniTask<bool> TryPortraitClips(int generation, MonsterPortraitRequest req,
@@ -206,7 +272,7 @@ namespace StarCompanion.Features {
                 if (!prepared) throw new InvalidOperationException("未得到完整待机姿态；角色资源[" +
                     roleError + "]；独立 Idle[" + idleError + "]");
 
-                NTexture? image = CompanionIdlePortraitRenderer.Capture(pose, out string captureError);
+                NTexture? image = CompanionIdlePortraitRenderer.Capture(pose, out MonsterPortraitCache.Pixels? pixels, out string captureError);
                 if (!PortraitRequestActive(generation, req)) {
                     if (image != null) CompanionIdlePortraitRenderer.Release(image);
                     return;
@@ -215,7 +281,17 @@ namespace StarCompanion.Features {
                     try {
                         req.Loader.texture = image;
                         req.Image = image;
-                    } catch (Exception) { CompanionIdlePortraitRenderer.Release(image); throw; }
+                    } catch (Exception) {
+                        req.Image = null;
+                        try { req.Loader.texture = null; } catch (Exception) { }
+                        CompanionIdlePortraitRenderer.Release(image);
+                        throw;
+                    }
+                    // 缓存写入是可选优化：即使 I/O 或 AOT 接口在调用前失败，也保留正常显示。
+                    try {
+                        req.Persisted = pixels != null && !string.IsNullOrEmpty(req.CacheKey) &&
+                            MonsterPortraitCache.Write(req.CacheKey, pixels) && image.nativeTexture is Texture2D;
+                    } catch (Exception) { req.Persisted = false; }
                     return;
                 }
 
@@ -247,12 +323,12 @@ namespace StarCompanion.Features {
         }
 
         private static void ReleaseMonsterPortrait(MonsterPortraitRequest req) {
-            if (!req.Loader.isDisposed) {
+            if (req.Loader != null && !req.Loader.isDisposed) {
                 try { req.Loader.texture = null; req.Loader.visible = true; } catch (Exception) { }
             }
             if (req.Image != null) CompanionIdlePortraitRenderer.Release(req.Image);
             req.Image = null;
-            if (req.Pose != null) req.Pose.Dispose(req.FrozenGraph);
+            if (req.Pose != null) { try { req.Pose.Dispose(req.FrozenGraph); } catch (Exception) { } }
             req.Pose = null;
             req.FrozenGraph = null;
             if (req.HasIdle) { try { Addressables.Release(req.Idle); } catch (Exception) { } }
@@ -279,13 +355,42 @@ namespace StarCompanion.Features {
                 string.Join(" | ", examples) + (failed > examples.Count ? "；其余失败条目省略" : ""));
         }
 
+        private bool ParkMonsterPortrait(MonsterPortraitRequest req) {
+            if (!req.Ready || req.Persisted || string.IsNullOrEmpty(req.CacheKey) ||
+                req.Loader == null || req.Loader.isDisposed) return false;
+            try {
+                if (req.Image != null) {
+                    req.Loader.texture = null;
+                } else if (req.Pose == null || req.FrozenGraph == null ||
+                    !CompanionIdlePortraitRenderer.ParkFrozenPose(req.Pose, req.FrozenGraph)) return false;
+                req.Loader = null!; // 缓存不得保留已关闭的卡片或窗口引用。
+                for (int i = _monsterPortraitSession.Count - 1; i >= 0; i--) {
+                    if (_monsterPortraitSession[i].CacheKey != req.CacheKey) continue;
+                    ReleaseMonsterPortrait(_monsterPortraitSession[i]);
+                    _monsterPortraitSession.RemoveAt(i);
+                }
+                _monsterPortraitSession.Add(req);
+                while (_monsterPortraitSession.Count > MonsterPortraitSessionLimit) {
+                    ReleaseMonsterPortrait(_monsterPortraitSession[0]);
+                    _monsterPortraitSession.RemoveAt(0);
+                }
+                return true;
+            } catch (Exception) { return false; }
+        }
+
+        private void ClearMonsterPortraitSession() {
+            foreach (MonsterPortraitRequest req in _monsterPortraitSession) ReleaseMonsterPortrait(req);
+            _monsterPortraitSession.Clear();
+        }
+
         private void ReleaseMonsterPortraits() {
             ReportMonsterPortraitFailures();
             _monsterPortraitGeneration++;
             _monsterPortraitComplete = false;
             _monsterPortraitFailureReported = false;
             _monsterPortraitFirstRow = _monsterPortraitLastRow = 0;
-            foreach (MonsterPortraitRequest req in _monsterPortraitRequests) ReleaseMonsterPortrait(req);
+            foreach (MonsterPortraitRequest req in _monsterPortraitRequests)
+                if (!ParkMonsterPortrait(req)) ReleaseMonsterPortrait(req);
             _monsterPortraitRequests.Clear();
         }
     }

@@ -11,7 +11,7 @@ using UnityEngine.Playables;
 namespace StarCompanion.Features {
     /// <summary>使用游戏原生预览对象和完整动画姿态；不从图集中提取身体碎片。</summary>
     internal static class CompanionIdlePortraitRenderer {
-        private const int PortraitSize = 256;
+        private const int PortraitSize = MonsterPortraitCache.MaxSize;
         private const float Padding = 1.12f;
 
         // 快照无法验证时，保留完全相同的冻结姿态，交由原生 GoWrapper 在卡片中绘制。
@@ -241,7 +241,8 @@ namespace StarCompanion.Features {
             catch (Exception) { return Array.Empty<AnimationClip>(); }
         }
 
-        internal static NTexture? Capture(FrozenPose pose, out string reason) {
+        internal static NTexture? Capture(FrozenPose pose, out MonsterPortraitCache.Pixels? pixels, out string reason) {
+            pixels = null;
             reason = "";
             RenderTexture? target = null;
             RenderTexture? oldTarget = null;
@@ -265,10 +266,13 @@ namespace StarCompanion.Features {
                 pose.Wrapper.layer = CaptureCamera.layer;
                 var offset = new Vector2(size * .5f - rect.center.x, size * .5f - rect.center.y);
                 CaptureCamera.Capture(pose.Wrapper, target, size, offset);
-                // 可读回时检查透明图；GPU 纹理本身直接给 FairyGUI，不再二次生成贴图。
-                // 读回接口不可用时，改走冻结 GoWrapper，避免把不可验证的空纹理缓存下来。
-                if (!TryValidate(target, out reason)) return null;
-                var result = new NTexture(target) { destroyMethod = DestroyMethod.None };
+                // 旧版已经读回像素来验证截图；复用同一次读回，不再重复渲染或读回。
+                if (!TryReadPixels(target, out pixels, out reason) || pixels == null) return null;
+                NTexture? result = null;
+                try { result = CreateImage(pixels); } catch (Exception) { }
+                if (result != null) return result;
+                // 上传接口不可用时继续使用已验证的原始 GPU 纹理，不让缓存影响显示。
+                result = new NTexture(target) { destroyMethod = DestroyMethod.None };
                 target = null;
                 return result;
             } catch (Exception ex) { reason = "原生截图失败：" + ex.Message; return null; }
@@ -280,24 +284,77 @@ namespace StarCompanion.Features {
             }
         }
 
-        private static bool TryValidate(RenderTexture target, out string reason) {
+        private static bool TryReadPixels(RenderTexture target, out MonsterPortraitCache.Pixels? pixels,
+            out string reason) {
+            pixels = null;
             Texture2D? bitmap = null;
             try {
                 RawSetActive(target);
-                bitmap = RawNewBitmap();
+                bitmap = RawNewBitmap(PortraitSize, PortraitSize);
                 RawRead(bitmap);
-                int count = 0;
+                int count = PortraitSize * PortraitSize;
+                var rgba = new byte[count * 4];
                 try {
-                    foreach (Color32 pixel in RawPixels(bitmap))
-                        if (pixel.a > 8 && ++count >= 16) { reason = ""; return true; }
+                    Color32[] colors = RawPixels(bitmap);
+                    if (colors == null || colors.Length != count) throw new InvalidOperationException("像素数不符");
+                    for (int i = 0; i < count; i++) {
+                        int k = i * 4;
+                        rgba[k] = colors[i].r; rgba[k + 1] = colors[i].g;
+                        rgba[k + 2] = colors[i].b; rgba[k + 3] = colors[i].a;
+                    }
                 } catch (Exception) {
-                    count = 0;
-                    foreach (Color pixel in RawColors(bitmap))
-                        if (pixel.a > 8f / 255f && ++count >= 16) { reason = ""; return true; }
+                    // GetPixels/SetPixels 在原版 ErasureMasker 中已有使用，作为兼容路径。
+                    Color[] colors = RawColors(bitmap);
+                    if (colors == null || colors.Length != count) throw new InvalidOperationException("像素数不符");
+                    for (int i = 0; i < count; i++) {
+                        int k = i * 4;
+                        rgba[k] = ToByte(colors[i].r); rgba[k + 1] = ToByte(colors[i].g);
+                        rgba[k + 2] = ToByte(colors[i].b); rgba[k + 3] = ToByte(colors[i].a);
+                    }
                 }
-                reason = "截图完全透明或有效像素过少";
-                return false;
+                if (!MonsterPortraitCache.HasVisiblePixels(rgba)) {
+                    reason = "截图完全透明或有效像素过少";
+                    return false;
+                }
+                pixels = new MonsterPortraitCache.Pixels(PortraitSize, PortraitSize, rgba);
+                reason = "";
+                return true;
             } catch (Exception ex) { reason = "GPU 读回验证不可用：" + ex.Message; return false; }
+            finally { if (bitmap != null) DestroyTexture(bitmap); }
+        }
+
+        private static byte ToByte(float value) => (byte)(Math.Max(0f, Math.Min(1f, value)) * 255f + .5f);
+
+        // 缓存命中只上传最终静态纹理，完全绕过 Addressables、Animator、CaptureCamera。
+        internal static NTexture? CreateImage(MonsterPortraitCache.Pixels pixels) {
+            Texture2D? bitmap = null;
+            try {
+                bitmap = RawNewBitmap(pixels.Width, pixels.Height);
+                int count = pixels.Width * pixels.Height;
+                byte[] rgba = pixels.Rgba;
+                try {
+                    var colors = new Color32[count];
+                    for (int i = 0; i < count; i++) {
+                        int k = i * 4;
+                        colors[i] = new Color32(rgba[k], rgba[k + 1], rgba[k + 2], rgba[k + 3]);
+                    }
+                    RawSetPixels(bitmap, colors);
+                } catch (Exception) {
+                    var colors = new Color[count];
+                    for (int i = 0; i < count; i++) {
+                        int k = i * 4;
+                        colors[i] = new Color(rgba[k] / 255f, rgba[k + 1] / 255f,
+                            rgba[k + 2] / 255f, rgba[k + 3] / 255f);
+                    }
+                    RawSetColors(bitmap, colors);
+                }
+                RawApply(bitmap);
+                try { RawClamp(bitmap); } catch (Exception) { }
+                try { RawBilinear(bitmap); } catch (Exception) { }
+                var image = new NTexture(bitmap) { destroyMethod = DestroyMethod.None };
+                bitmap = null;
+                return image;
+            } catch (Exception) { return null; }
             finally { if (bitmap != null) DestroyTexture(bitmap); }
         }
 
@@ -305,22 +362,49 @@ namespace StarCompanion.Features {
             graph = null;
             if (slot.isDisposed || slot.parent == null || !pose.Measure()) return false;
             try {
-                GComponent card = slot.parent;
                 var view = new GGraph { name = "StarCompanion_FrozenMonsterPortrait", touchable = false };
                 graph = view;
                 view.SetNativeObject(pose.Wrapper);
-                card.AddChildAt(view, card.GetChildIndex(slot) + 1);
-                // 显式切回卡片所在 UI 层，避免此前设置 Hidden VUI 后父层无法覆盖。
-                pose.Wrapper.layer = slot.displayObject.layer;
-                Rect rect = pose.Bounds;
-                float scale = Math.Min(slot.width / Math.Max(.001f, rect.width),
-                    slot.height / Math.Max(.001f, rect.height)) / Padding;
-                view.displayObject.scale = Vector2.one * scale;
-                view.SetXY(slot.x + slot.width * .5f - rect.center.x * scale,
-                    slot.y + slot.height * .5f - rect.center.y * scale);
-                slot.visible = false;
-                return true;
+                return PlaceFrozenPose(pose, view, slot, false);
             } catch (Exception) { return false; }
+        }
+
+        private static bool PlaceFrozenPose(FrozenPose pose, GGraph view, GLoader slot, bool remeasure) {
+            GComponent card = slot.parent;
+            card.AddChildAt(view, card.GetChildIndex(slot) + 1);
+            // 显式切回卡片所在 UI 层，避免此前设置 Hidden VUI 后父层无法覆盖。
+            pose.Wrapper.layer = slot.displayObject.layer;
+            if (remeasure && !pose.Measure()) return false;
+            Rect rect = pose.Bounds;
+            float scale = Math.Min(slot.width / Math.Max(.001f, rect.width),
+                slot.height / Math.Max(.001f, rect.height)) / Padding;
+            view.displayObject.scale = Vector2.one * scale;
+            view.SetXY(slot.x + slot.width * .5f - rect.center.x * scale,
+                slot.y + slot.height * .5f - rect.center.y * scale);
+            slot.visible = false;
+            return true;
+        }
+
+        internal static bool ParkFrozenPose(FrozenPose pose, GGraph view) {
+            if (view.isDisposed || view.parent == null) return false;
+            try {
+                // FairyGUI 脱离父节点会停用 GameObject。只有原生 Animator 支持保存状态时
+                // 才允许会话复用冻结实例；否则保持旧版释放路径，避免恢复成未采样姿态。
+                RawKeepAnimatorState(pose.Animator);
+                pose.Wrapper.layer = CaptureCamera.hiddenLayer;
+                view.RemoveFromParent();
+                return view.parent == null;
+            } catch (Exception) { return false; }
+        }
+
+        internal static bool ReattachFrozenPose(FrozenPose pose, GGraph view, GLoader slot) {
+            if (view.isDisposed || view.parent != null || slot.isDisposed || slot.parent == null) return false;
+            try {
+                if (PlaceFrozenPose(pose, view, slot, true)) return true;
+            } catch (Exception) { }
+            // 调用方释放无效的旧实例及其资源，再按正常待机流程重新生成。
+            try { slot.visible = true; } catch (Exception) { }
+            return false;
         }
 
         private static bool TryPoseRect(GameObject instance, Transform relative, out Rect rect, out string reason) {
@@ -364,14 +448,26 @@ namespace StarCompanion.Features {
             }
         }
 
-        internal static void Release(NTexture image) {
+        internal static bool IsUsable(NTexture image) {
+            if (image.disposed) return false;
             Texture? texture = image.nativeTexture;
+            if (texture == null) return false;
+            if (texture is RenderTexture rt) {
+                try { return RawCreated(rt); } catch (Exception) { }
+            }
+            return true;
+        }
+
+        internal static void Release(NTexture image) {
+            Texture? texture = null;
+            try { texture = image.nativeTexture; } catch (Exception) { }
             try { image.Dispose(); } catch (Exception) { }
             if (texture != null) DestroyTexture(texture);
         }
         private static void DestroyTexture(Texture texture) { try { RawDestroy(texture); } catch (Exception) { } }
 
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawSetActive(GameObject obj, bool value) => obj.SetActive(value);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawKeepAnimatorState(Animator a) => a.keepAnimatorControllerStateOnDisable = true;
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawAlwaysAnimate(Animator a) => a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         [MethodImpl(MethodImplOptions.NoInlining)] private static Camera? RawCaptureCamera() => GameObject.Find(CaptureCamera.Name)?.GetComponent<CaptureCamera>()?.cachedCamera;
         [MethodImpl(MethodImplOptions.NoInlining)] private static RenderTexture? RawCameraTarget(Camera camera) => camera.targetTexture;
@@ -391,10 +487,16 @@ namespace StarCompanion.Features {
         [MethodImpl(MethodImplOptions.NoInlining)] private static Vector3 RawInverse(Transform t, Vector3 p) => t.InverseTransformPoint(p);
         [MethodImpl(MethodImplOptions.NoInlining)] private static RenderTexture RawActive() => RenderTexture.active;
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawSetActive(RenderTexture? rt) => RenderTexture.active = rt;
-        [MethodImpl(MethodImplOptions.NoInlining)] private static Texture2D RawNewBitmap() => new Texture2D(PortraitSize, PortraitSize, TextureFormat.RGBA32, false);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static Texture2D RawNewBitmap(int width, int height) => new Texture2D(width, height, TextureFormat.RGBA32, false);
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawRead(Texture2D t) => t.ReadPixels(new Rect(0, 0, PortraitSize, PortraitSize), 0, 0);
         [MethodImpl(MethodImplOptions.NoInlining)] private static Color32[] RawPixels(Texture2D t) => t.GetPixels32();
         [MethodImpl(MethodImplOptions.NoInlining)] private static Color[] RawColors(Texture2D t) => t.GetPixels();
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawSetPixels(Texture2D t, Color32[] pixels) => t.SetPixels32(pixels);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawSetColors(Texture2D t, Color[] pixels) => t.SetPixels(pixels);
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawApply(Texture2D t) => t.Apply();
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawClamp(Texture2D t) => t.wrapMode = TextureWrapMode.Clamp;
+        [MethodImpl(MethodImplOptions.NoInlining)] private static void RawBilinear(Texture2D t) => t.filterMode = FilterMode.Bilinear;
+        [MethodImpl(MethodImplOptions.NoInlining)] private static bool RawCreated(RenderTexture texture) => texture.IsCreated();
         [MethodImpl(MethodImplOptions.NoInlining)] private static void RawDestroy(UnityEngine.Object obj) => UnityEngine.Object.Destroy(obj);
     }
 }
