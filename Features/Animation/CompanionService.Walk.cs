@@ -102,6 +102,7 @@ namespace StarCompanion.Features {
             } catch (Exception ex) {
                 if (generation == _walkGeneration) {
                     ReleaseWalkPreview();
+                    ClearMappedActionSound();
                     SdkLog.Warn("StarCompanion", "独立走路动作不可用：" + ex.Message);
                     Tip("当前角色的走路动画不可用。");
                     if (_fallbackImage != null && !_fallbackImage.isDisposed && _previewAnimator == null)

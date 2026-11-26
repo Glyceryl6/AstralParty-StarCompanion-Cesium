@@ -181,6 +181,7 @@ namespace StarCompanion.Features {
         private void ResetVoiceForSelection() {
             _voiceGeneration++;
             StopOwnVoice();
+            ClearMappedActionSound();
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
             _voiceLoadingBank = 0;

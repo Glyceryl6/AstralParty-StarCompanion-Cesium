@@ -115,7 +115,7 @@ namespace StarCompanion.Features {
                     foreach (string key in keys) {
                         if (!map.TryGetValue(key, out object rule)) continue;
                         if (TryReadSoundRule(rule, out int eventId, out int bankId)) {
-                            // 遵循原游戏和谐模式；被屏蔽的映射不改播另一条音频。
+                            // 遵循原游戏和谐模式；禁止该映射事件，保留原来的合法播放逻辑。
                             if (!GameSettings.angelMode || !StaticConfigure.Audio.EventDict[eventId].IsBlock) {
                                 _mappedActionEvent = eventId; _mappedActionBank = bankId;
                             }

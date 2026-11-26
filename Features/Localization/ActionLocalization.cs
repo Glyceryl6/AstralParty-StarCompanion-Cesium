@@ -132,17 +132,19 @@ namespace StarCompanion.Features {
                     foreach (var pair in existing) entries[pair.Key] = pair.Value;
                 }
                 // 迁移旧导出文件中已经填写的条目，不覆盖已有 JSON 翻译。
+                bool changed = !File.Exists(path);
                 string legacy = Path.Combine(dir, "missing_" + Locale() + ".lang");
                 if (File.Exists(legacy)) {
-                    foreach (string line in File.ReadAllLines(legacy, Encoding.UTF8)) {
+                    foreach (string line in File.ReadAllText(legacy, Encoding.UTF8).Split('\n')) {
                         int split = line.IndexOf('=');
                         if (split <= 0 || line.TrimStart().StartsWith("#", StringComparison.Ordinal)) continue;
                         string k = line.Substring(0, split).Trim();
-                        if (k.StartsWith(Prefix, StringComparison.Ordinal) && !entries.ContainsKey(k))
-                            entries[k] = line.Substring(split + 1);
+                        if (k.StartsWith(Prefix, StringComparison.Ordinal) && !entries.ContainsKey(k)) {
+                            entries[k] = line.Substring(split + 1).TrimEnd('\r');
+                            changed = true;
+                        }
                     }
                 }
-                bool changed = !File.Exists(path);
                 var sorted = new List<string>(missing.Keys);
                 sorted.Sort(StringComparer.Ordinal);
                 foreach (string k in sorted) {

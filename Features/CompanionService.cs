@@ -50,8 +50,8 @@ namespace StarCompanion.Features {
             if (_loginHomeSeen || !(panel is HomePanel home) || home.UIObject == null ||
                 home.UIObject.isDisposed || _rosterStore == null) return;
             _loginHomeSeen = true;
-            _homeLinkageEvaluated = false;
-            _loginEntranceHome = home;
+            _homeLinkageEvaluated = !_shown;
+            _loginEntranceHome = _shown ? home : null;
             if (_shown) foreach (var profile in _rosterStore.Profiles) _loginEntranceProfiles.Add(profile.Id);
         }
 
@@ -84,6 +84,7 @@ namespace StarCompanion.Features {
                 } catch (Exception ex) { WarnActionProgress("动作进度检查失败：" + ex.Message); }
             }
             try {
+                if (_config != null) ObserveLoginEntrance();
                 if (now < _nextTick) {
                     // 怪物预览仍然串行创建，但无需每张额外等待 150ms 的界面刷新间隔。
                     PumpMonsterPortraitQueue();
