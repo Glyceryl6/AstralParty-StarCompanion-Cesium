@@ -270,7 +270,7 @@ namespace StarCompanion.Features {
                 case "Walk-Back": return config.MoveVoice;
                 case "Attack": return config.AtkVoice;
                 case "Talent": return config.SkillVoice;
-                case "Cheer": return config.WinVoice;
+                case "Cheer": return _cheerVoiceEvent > 0 ? _cheerVoiceEvent : config.WinVoice;
                 // 原版 HeroVoiceType 没有死亡/闪避专用 Voice 项；
                 // 不能以 KillVoice、DefVoice 或通用 EventVoice 冒充。
                 case "Die": case "Dead": case "Dodge": return 0;

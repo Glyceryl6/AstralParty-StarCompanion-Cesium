@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Core.Unit;
 using FairyGUI;
@@ -122,6 +123,21 @@ namespace StarCompanion.Features {
         internal static CharacterAnimationAudio[] AnimationSounds(Animator animator) {
             try { return RawAnimationSounds(animator) ?? Array.Empty<CharacterAnimationAudio>(); }
             catch (Exception) { return Array.Empty<CharacterAnimationAudio>(); }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static StateMachineBehaviour[] RawStateAnimationSounds(Animator animator, int hash) =>
+            animator.GetBehaviours(hash, 0);
+
+        internal static CharacterAnimationAudio[] StateAnimationSounds(Animator animator, int hash) {
+            if (hash == 0) return Array.Empty<CharacterAnimationAudio>();
+            try {
+                var result = new List<CharacterAnimationAudio>();
+                foreach (var behaviour in RawStateAnimationSounds(animator, hash) ?? Array.Empty<StateMachineBehaviour>()) {
+                    if (behaviour is CharacterAnimationAudio audio) result.Add(audio);
+                }
+                return result.ToArray();
+            } catch (Exception) { return Array.Empty<CharacterAnimationAudio>(); }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

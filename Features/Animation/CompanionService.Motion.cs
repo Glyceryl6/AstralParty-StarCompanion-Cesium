@@ -72,6 +72,7 @@ namespace StarCompanion.Features {
             // 游戏角色的 Die Animator 状态可以自带 CharacterAnimationAudio 音效。
             // 不要因为没有“死亡专属语音”就屏蔽原生动作音效。
             // 用户关闭桌宠语音时仍由 ArmAnimationSfxMute 按配置静音。
+            ClearCheerVoice();
             ClearUnmatchedAnimationSfxMute();
             ArmAnimationSfxMute(seconds);
             // 切动作时中止上一个角色台词；只有动作真正启动才匹配并播放语音。
@@ -122,6 +123,7 @@ namespace StarCompanion.Features {
             ResetActionProgress();
             _actionStartHash = _previewAnimator?.animator != null ?
                 CompanionUnityCalls.CurrentState(_previewAnimator.animator) : 0;
+            if (_desiredClip == "Cheer") PrepareCheerVoice();
             if (!TryPlayControllerAction(_desiredClip)) {
                 if (_desiredClip == "Walk" && StartWalkPreview(_requestedActionDuration)) {
                     _desiredClip = "Idle";
@@ -146,6 +148,7 @@ namespace StarCompanion.Features {
 
         private void RestoreControllerPose() {
             ResetActionProgress();
+            ClearCheerVoice();
             CharacterAnimator? character = _previewAnimator;
             if (character?.animator == null) return;
             Animator animator = character.animator;
