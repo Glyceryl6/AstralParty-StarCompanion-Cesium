@@ -50,6 +50,7 @@ namespace StarCompanion.Features {
         private bool _monsterPortraitComplete;
         private bool _monsterPortraitFailureReported;
         private bool _monsterPortraitCacheReported;
+        private bool _monsterPortraitParkFailureReported;
         private int _monsterPortraitGeneration;
 
         // 可视范围只决定加载顺序，不决定请求是否有效或已生成图片的寿命。
@@ -197,8 +198,8 @@ namespace StarCompanion.Features {
                     if (!string.IsNullOrEmpty(error)) req.CacheIssue = error;
                     return;
                 }
-                image = CompanionIdlePortraitRenderer.CreateImage(pixels);
-                if (image == null) { req.CacheIssue = "磁盘图片纹理恢复失败"; return; }
+                image = CompanionIdlePortraitRenderer.CreateImage(pixels, out string uploadError);
+                if (image == null) { req.CacheIssue = "磁盘图片纹理恢复失败：" + uploadError; return; }
                 req.Loader.texture = image;
                 req.Image = image;
                 image = null;
@@ -344,10 +345,34 @@ namespace StarCompanion.Features {
                     return;
                 }
 
-                // 如果原生相机或 GPU 读回不可用，不再留空，而是把已冻结的完整待机
-                // 动画实例放进相同图片区域。它保持一帧，不播放动作、不截取身体碎片。
+                // 保持已经实测能够正常显示的完整冻结姿态路径。如果离屏渲染失败，
+                // 挂到真实卡片后让 FairyGUI 更新一次材质/渲染顺序，再尝试取得静态图。
                 if (!CompanionIdlePortraitRenderer.AttachFrozenPose(pose, req.Loader, out attachedGraph))
                     throw new InvalidOperationException("冻结姿态显示失败；" + captureError);
+                if (pixels == null) {
+                    await UniTask.NextFrame();
+                    if (!PortraitRequestActive(generation, req)) return;
+                    NTexture? retry = CompanionIdlePortraitRenderer.Capture(pose,
+                        out MonsterPortraitCache.Pixels? retryPixels, out string retryError, false);
+                    if (retryPixels != null) pixels = retryPixels;
+                    captureError = retryPixels != null ? retryError : captureError + "；挂载后截图：" + retryError;
+                    if (retry != null) {
+                        try {
+                            req.Loader.texture = retry;
+                            req.Loader.visible = true;
+                            req.Image = retry;
+                        } catch (Exception ex) {
+                            try { req.Loader.texture = null; req.Loader.visible = false; } catch (Exception) { }
+                            CompanionIdlePortraitRenderer.Release(retry);
+                            captureError = "卡片静态图设置失败：" + ex.Message;
+                        }
+                        if (req.Image != null) {
+                            SaveMonsterPortraitPixels(req, pixels, captureError);
+                            req.CacheSource = "generated";
+                            return; // finally 负责释放已不再需要的冻结模型和 Addressables 句柄。
+                        }
+                    }
+                }
                 req.Pose = pose;
                 req.FrozenGraph = attachedGraph;
                 SaveMonsterPortraitPixels(req, pixels, captureError);
@@ -382,7 +407,7 @@ namespace StarCompanion.Features {
             if (!req.DiskEligible) return;
             try {
                 req.Persisted = MonsterPortraitCache.Write(req.CacheKey, MonsterPortraitRosterPath, pixels, out string error);
-                req.CacheIssue = req.Persisted ? "" : error;
+                req.CacheIssue = req.Persisted ? captureError : error;
             } catch (Exception ex) { req.CacheIssue = "缓存写入异常：" + ex.Message; }
         }
 
@@ -433,7 +458,7 @@ namespace StarCompanion.Features {
                 else if (req.CacheSource == "generated") generated++;
                 if (req.Persisted) persisted++;
                 if (req.Pose != null) frozen++;
-                if (!req.Persisted && examples.Count < 3)
+                if ((!req.Persisted || !string.IsNullOrEmpty(req.CacheIssue)) && examples.Count < 3)
                     examples.Add("怪物 " + req.MonsterId + "：" + req.CacheIssue);
             }
             if (disk + generated == 0) return;
@@ -444,7 +469,8 @@ namespace StarCompanion.Features {
             string message = "怪物缩略图缓存：显示 " + ready + "/" + _monsterPortraitRequests.Count +
                 "，内存 " + memory + "，磁盘读取 " + disk + "，本次生成 " + generated +
                 "，已落盘 " + persisted + "，冻结模型 " + frozen + "；目录=" + directory;
-            if (persisted < ready) SdkLog.Warn("StarCompanion", message + "；未落盘示例：" + string.Join(" | ", examples));
+            if (persisted < ready || examples.Count > 0)
+                SdkLog.Warn("StarCompanion", message + "；兼容回退示例：" + string.Join(" | ", examples));
             else SdkLog.Info("StarCompanion", message);
         }
 
@@ -470,6 +496,7 @@ namespace StarCompanion.Features {
         private void ClearMonsterPortraitSession() {
             foreach (MonsterPortraitRequest req in _monsterPortraitSession) ReleaseMonsterPortrait(req);
             _monsterPortraitSession.Clear();
+            _monsterPortraitParkFailureReported = false;
         }
 
         private void ReleaseMonsterPortraits() {
@@ -480,8 +507,17 @@ namespace StarCompanion.Features {
             _monsterPortraitFailureReported = false;
             _monsterPortraitCacheReported = false;
             _monsterPortraitFirstRow = _monsterPortraitLastRow = 0;
-            foreach (MonsterPortraitRequest req in _monsterPortraitRequests)
-                if (!ParkMonsterPortrait(req)) ReleaseMonsterPortrait(req);
+            int parkFailed = 0;
+            foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
+                if (ParkMonsterPortrait(req)) continue;
+                if (req.Ready && !req.Persisted) parkFailed++;
+                ReleaseMonsterPortrait(req);
+            }
+            if (parkFailed > 0 && !_monsterPortraitParkFailureReported) {
+                _monsterPortraitParkFailureReported = true;
+                SdkLog.Warn("StarCompanion", "怪物会话缓存：" + parkFailed +
+                    " 项无法安全保留冻结状态，且没有磁盘图片；下次需要重新生成。");
+            }
             _monsterPortraitRequests.Clear();
         }
     }

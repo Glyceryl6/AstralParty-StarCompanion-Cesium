@@ -11,10 +11,10 @@ namespace StarCompanion.Features {
     /// <summary>只保存已经合成并验证过的完整怪物像素，不保存图集、模型或游戏资源句柄。</summary>
     internal static class MonsterPortraitCache {
         // 独立于 Mod 版本：只有截图/缓存格式改变时才递增，避免无关更新使所有图片失效。
-        internal const string Format = "v2";
+        internal const string Format = "v3";
         internal const int MaxSize = 256;
         private const int HeaderSize = 16;
-        private const uint Magic = 0x32504353; // SCP2
+        private const uint Magic = 0x33504353; // SCP3
 
         internal sealed class Pixels {
             internal readonly int Width, Height;
@@ -95,12 +95,12 @@ namespace StarCompanion.Features {
             byte[] rgba = source.Rgba;
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
-                    if (rgba[(y * width + x) * 4 + 3] == 0) continue;
+                    if (rgba[(y * width + x) * 4 + 3] <= 8) continue;
                     x0 = Math.Min(x0, x); y0 = Math.Min(y0, y);
                     x1 = Math.Max(x1, x); y1 = Math.Max(y1, y);
                 }
             }
-            int padding = Math.Max(2, (int)Math.Ceiling(Math.Max(x1 - x0 + 1, y1 - y0 + 1) * .03));
+            int padding = Math.Max(2, (int)Math.Ceiling(Math.Max(x1 - x0 + 1, y1 - y0 + 1) * .02));
             x0 = Math.Max(0, x0 - padding); y0 = Math.Max(0, y0 - padding);
             x1 = Math.Min(width - 1, x1 + padding); y1 = Math.Min(height - 1, y1 + padding);
             left = x0; bottom = y0;
