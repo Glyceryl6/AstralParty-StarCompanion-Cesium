@@ -52,6 +52,7 @@ namespace StarCompanion.Features {
                 CancelSubjectPreview(false);
                 return;
             }
+            if (monsters) BeginMonsterPortraitMode();
             GComponent page = _home.UIObject;
             Rect usable = GetMenuViewport(page);
             float width = Math.Min(958f, Math.Max(390f, usable.width - 18f));
@@ -143,7 +144,10 @@ namespace StarCompanion.Features {
             AddSubjectPreviewFooter(body);
             UpdateHeroGridScroll(_heroGridScroll);
             OpenSubMenu(anchor, panel, monsters ? "monster" : "hero");
-            if (monsters) PumpMonsterPortraitQueue();
+            if (monsters) {
+                PrimeMonsterPortraitCache();
+                PumpMonsterPortraitQueue();
+            }
         }
 
         private void ChangeHeroSort(int mode, bool toggleOrder = false) {

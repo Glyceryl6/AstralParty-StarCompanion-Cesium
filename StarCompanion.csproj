@@ -14,6 +14,8 @@
     <Reference Include="UniTask"><HintPath>refs\UniTask.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.Timeline"><HintPath>refs\Unity.Timeline.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>refs\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.RenderPipelines.Universal.Runtime"><HintPath>refs\Unity.RenderPipelines.Universal.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.RenderPipelines.Core.Runtime"><HintPath>refs\Unity.RenderPipelines.Core.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.DirectorModule"><HintPath>refs\UnityEngine.DirectorModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AnimationModule"><HintPath>refs\UnityEngine.AnimationModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.AssetBundleModule"><HintPath>refs\UnityEngine.AssetBundleModule.dll</HintPath><Private>false</Private></Reference>
@@ -29,9 +31,6 @@
   </ItemGroup>
   <!-- 增量包从旧目录迁移到 Features；避免复制覆盖升级时重复编译旧源码。 -->
   <ItemGroup>
-    <!-- 旧截图源码保留在磁盘，增量覆盖升级时不再编译或使用。 -->
-    <Compile Remove="Features/Runtime/CompanionIdlePortraitRenderer.Capture.cs" />
-    <Compile Remove="Features/Persistence/MonsterPortraitCache.cs" />
     <Compile Remove="Features/Companion/**/*.cs" />
     <Compile Remove="Domain/**/*.cs" />
     <Compile Remove="UI/**/*.cs" />

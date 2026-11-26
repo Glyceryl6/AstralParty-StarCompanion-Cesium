@@ -100,6 +100,7 @@ namespace StarCompanion.Features {
                 config.SetDefault("companion.playLinkageOnHomeEnter", false, ConfigDoc.All("多桌宠返回首页是否播放联动语音，默认关闭以保持安静"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
                 config.SetDefault("companion.heroSortAscending", false, ConfigDoc.All("角色列表是否升序（默认降序）"));
+                config.SetDefault("companion.monsterPortraitMode", 0, ConfigDoc.All("怪物列表显示模式：0 高清截图及磁盘缓存（0.1.31）；1 冻结待机首帧、按需加载（0.1.32）。关闭并重新打开怪物列表生效"));
                 config.SaveIfDirty();
                 _shown = config.GetBool("companion.visible", true);
                 if (_slotIndex == 0) {
@@ -333,6 +334,7 @@ namespace StarCompanion.Features {
             if (_slotIndex == 0) {
                 foreach (CompanionService pet in _otherCompanions) pet.Dispose();
                 _otherCompanions.Clear();
+                ClearMonsterPortraitSession();
             }
         }
 
