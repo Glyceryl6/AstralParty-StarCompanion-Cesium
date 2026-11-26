@@ -268,11 +268,16 @@ namespace StarCompanion.Features {
                 CaptureCamera.Capture(pose.Wrapper, target, size, offset);
                 // 旧版已经读回像素来验证截图；复用同一次读回，不再重复渲染或读回。
                 if (!TryReadPixels(target, out pixels, out reason) || pixels == null) return null;
+                MonsterPortraitCache.Pixels? cropped = MonsterPortraitCache.Crop(pixels, out int left, out int bottom);
+                if (cropped == null) { reason = "裁剪后的待机姿态无有效像素"; return null; }
+                pixels = cropped;
                 NTexture? result = null;
                 try { result = CreateImage(pixels); } catch (Exception) { }
                 if (result != null) return result;
-                // 上传接口不可用时继续使用已验证的原始 GPU 纹理，不让缓存影响显示。
-                result = new NTexture(target) { destroyMethod = DestroyMethod.None };
+                // 上传接口不可用时仍用已验证的原始 GPU 纹理。NTexture 的 region 以左上角为原点，
+                // 所以将 Unity 左下角的裁剪范围换算为 FairyGUI 坐标；不会额外渲染/缩放图像。
+                var region = new Rect(left, PortraitSize - bottom - pixels.Height, pixels.Width, pixels.Height);
+                result = new NTexture(target, region) { destroyMethod = DestroyMethod.None };
                 target = null;
                 return result;
             } catch (Exception ex) { reason = "原生截图失败：" + ex.Message; return null; }

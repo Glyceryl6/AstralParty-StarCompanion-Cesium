@@ -11,10 +11,10 @@ namespace StarCompanion.Features {
     /// <summary>只保存已经合成并验证过的完整怪物像素，不保存图集、模型或游戏资源句柄。</summary>
     internal static class MonsterPortraitCache {
         // 独立于 Mod 版本：只有截图/缓存格式改变时才递增，避免无关更新使所有图片失效。
-        private const string Format = "v1";
+        private const string Format = "v2";
         internal const int MaxSize = 256;
         private const int HeaderSize = 16;
-        private const uint Magic = 0x31504353; // SCP1
+        private const uint Magic = 0x32504353; // SCP2
 
         internal sealed class Pixels {
             internal readonly int Width, Height;
@@ -72,6 +72,35 @@ namespace StarCompanion.Features {
             for (int i = 3; i < rgba.Length; i += 4)
                 if (rgba[i] > 8 && ++count >= 16) return true;
             return false;
+        }
+
+        // Unity 的像素行从左下角开始。仅去掉完全透明外边缘，保留半透明阴影和抗锯齿像素。
+        // 内容外留约 3%（最少 2 px）透明边距；FairyGUI 已有卡片内边距，不再强制补为正方形。
+        internal static Pixels? Crop(Pixels source, out int left, out int bottom) {
+            left = bottom = 0;
+            int width = source.Width, height = source.Height;
+            if (!ValidDimensions(width, height) || source.Rgba.Length != width * height * 4 ||
+                !HasVisiblePixels(source.Rgba)) return null;
+            int x0 = width, y0 = height, x1 = -1, y1 = -1;
+            byte[] rgba = source.Rgba;
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    if (rgba[(y * width + x) * 4 + 3] == 0) continue;
+                    x0 = Math.Min(x0, x); y0 = Math.Min(y0, y);
+                    x1 = Math.Max(x1, x); y1 = Math.Max(y1, y);
+                }
+            }
+            int padding = Math.Max(2, (int)Math.Ceiling(Math.Max(x1 - x0 + 1, y1 - y0 + 1) * .03));
+            x0 = Math.Max(0, x0 - padding); y0 = Math.Max(0, y0 - padding);
+            x1 = Math.Min(width - 1, x1 + padding); y1 = Math.Min(height - 1, y1 + padding);
+            left = x0; bottom = y0;
+            int croppedWidth = x1 - x0 + 1, croppedHeight = y1 - y0 + 1;
+            if (croppedWidth == width && croppedHeight == height) return source;
+            var cropped = new byte[croppedWidth * croppedHeight * 4];
+            int stride = croppedWidth * 4;
+            for (int row = 0; row < croppedHeight; row++)
+                Array.Copy(rgba, ((y0 + row) * width + x0) * 4, cropped, row * stride, stride);
+            return new Pixels(croppedWidth, croppedHeight, cropped);
         }
 
         internal static Pixels? Read(string key) {
