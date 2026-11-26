@@ -32,12 +32,13 @@
   <!-- 增量包从旧目录迁移到 Features；避免复制覆盖升级时重复编译旧源码。 -->
   <ItemGroup>
     <Compile Remove="Features/Companion/**/*.cs" />
+    <Compile Remove="Features/Animation/CompanionService.ActionCatalog.cs" />
     <Compile Remove="Domain/**/*.cs" />
     <Compile Remove="UI/**/*.cs" />
   </ItemGroup>
   <ItemGroup>
-    <None Remove="Localization\lang\*.lang" />
-    <EmbeddedResource Include="Localization\lang\*.lang">
+    <None Remove="Localization\lang\*.json" />
+    <EmbeddedResource Include="Localization\lang\*.json">
       <LogicalName>StarCompanion.Localization.%(Filename)%(Extension)</LogicalName>
       <WithCulture>false</WithCulture>
     </EmbeddedResource>

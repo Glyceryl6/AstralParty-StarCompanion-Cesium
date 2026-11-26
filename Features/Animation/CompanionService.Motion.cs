@@ -410,5 +410,22 @@ namespace StarCompanion.Features {
                 _hasPrefabHandle = false;
             }
         }
+
+        private bool TryPlayStandaloneClip(string name) {
+            if (_activeRoleAsset == null || _previewAnimator?.animator == null) return false;
+            AnimationClip? clip = null;
+            foreach (AnimationClip item in CompanionUnityCalls.Clips(_previewAnimator.animator)) {
+                if (item != null && string.Equals(CompanionUnityCalls.Name(item), name,
+                    StringComparison.OrdinalIgnoreCase)) { clip = item; break; }
+            }
+            if (clip == null && _activeRoleAsset.animationClips != null) {
+                foreach (AnimationClip item in _activeRoleAsset.animationClips) {
+                    if (item != null && string.Equals(CompanionUnityCalls.Name(item), name,
+                        StringComparison.OrdinalIgnoreCase)) { clip = item; break; }
+                }
+            }
+            if (clip == null) return false;
+            return PlayCharacterClip(clip, name);
+        }
     }
 }

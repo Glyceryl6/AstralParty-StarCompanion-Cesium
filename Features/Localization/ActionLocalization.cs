@@ -6,6 +6,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
 using CesiumLoader.SDK.Logging;
+using CesiumLoader.SDK.Configuration;
 using Core;
 
 namespace StarCompanion.Features {
@@ -49,7 +50,7 @@ namespace StarCompanion.Features {
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static Stream? OpenResource(string locale) =>
-            typeof(ActionLocalization).Assembly.GetManifestResourceStream(ResourcePrefix + locale + ".lang");
+            typeof(ActionLocalization).Assembly.GetManifestResourceStream(ResourcePrefix + locale + ".json");
 
         private static Dictionary<string, string> GetLanguage(string locale) {
             if (Languages.TryGetValue(locale, out var existing)) return existing;
@@ -58,16 +59,13 @@ namespace StarCompanion.Features {
                 using Stream? stream = OpenResource(locale);
                 if (stream == null) throw new InvalidOperationException("找不到内嵌语言资源 " + locale);
                 using var reader = new StreamReader(stream, Encoding.UTF8);
-                string? line;
-                while ((line = reader.ReadLine()) != null) {
-                    string text = line.Trim();
-                    if (text.Length == 0 || text[0] == '#') continue;
-                    int split = text.IndexOf('=');
-                    if (split <= 0) continue;
-                    string key = text.Substring(0, split).Trim();
-                    string value = text.Substring(split + 1).Trim();
-                    if (key.StartsWith(Prefix, StringComparison.Ordinal) && value.Length > 0)
-                        entries[key] = value;
+                if (!CesiumJson.TryDeserialize(reader.ReadToEnd(), out object parsed) ||
+                    !(parsed is Dictionary<string, object> map))
+                    throw new FormatException("语言资源必须是 JSON 对象");
+                foreach (var pair in map) {
+                    if (pair.Key.StartsWith(Prefix, StringComparison.Ordinal) &&
+                        pair.Value is string translation && !string.IsNullOrWhiteSpace(translation))
+                        entries[pair.Key] = translation;
                 }
             } catch (Exception ex) {
                 if (!_resourceWarning) {
@@ -108,47 +106,50 @@ namespace StarCompanion.Features {
             keys.Add(generic);
             string[] candidates = keys.ToArray();
             string locale = Locale();
-            if (Find(GetLanguage(locale), candidates, out key, out string translated)) {
+            if (locale != "en_us" && Find(GetLanguage(locale), candidates, out key, out string translated)) {
                 missing = false;
                 return translated;
             }
-            if (locale != "en_us" && Find(GetLanguage("en_us"), candidates, out key, out translated)) {
-                // 导出目标语言缺少的同一键，而不是另造一条皮肤键。
-                missing = true;
-                return translated;
-            }
             key = skin ?? character ?? generic;
-            missing = true;
+            missing = locale != "en_us";
             return clip;
         }
 
         // 仅开发者主动开启时导出模板，运行时不读取此文件，也不覆盖维护者已经填好的翻译。
         internal static void ExportMissing(string? rosterPath, Dictionary<string, string> missing) {
-            if (string.IsNullOrEmpty(rosterPath) || missing.Count == 0) return;
+            if (Locale() == "en_us" || string.IsNullOrEmpty(rosterPath) || missing.Count == 0) return;
             try {
                 string? root = Path.GetDirectoryName(rosterPath);
                 if (string.IsNullOrEmpty(root)) return;
                 string dir = Path.Combine(root, "ActionLocalization");
                 Directory.CreateDirectory(dir);
-                string path = Path.Combine(dir, "missing_" + Locale() + ".lang");
-                string old = File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) :
-                    "# Copy reviewed entries into Localization/lang/<locale>.lang and rebuild the DLL.\n";
-                var existing = new HashSet<string>(StringComparer.Ordinal);
-                foreach (string line in old.Split('\n')) {
-                    int split = line.IndexOf('=');
-                    if (split > 0 && !line.TrimStart().StartsWith("#", StringComparison.Ordinal))
-                        existing.Add(line.Substring(0, split).Trim());
+                string path = Path.Combine(dir, "missing_" + Locale() + ".json");
+                var entries = new Dictionary<string, object>(StringComparer.Ordinal);
+                if (File.Exists(path)) {
+                    if (!CesiumJson.TryDeserialize(File.ReadAllText(path, Encoding.UTF8), out object parsed) ||
+                        !(parsed is Dictionary<string, object> existing))
+                        throw new FormatException("待翻译 JSON 损坏，保留原文件");
+                    foreach (var pair in existing) entries[pair.Key] = pair.Value;
                 }
-                var output = new StringBuilder();
-                if (!old.EndsWith("\n", StringComparison.Ordinal)) output.Append('\n');
+                // 迁移旧导出文件中已经填写的条目，不覆盖已有 JSON 翻译。
+                string legacy = Path.Combine(dir, "missing_" + Locale() + ".lang");
+                if (File.Exists(legacy)) {
+                    foreach (string line in File.ReadAllLines(legacy, Encoding.UTF8)) {
+                        int split = line.IndexOf('=');
+                        if (split <= 0 || line.TrimStart().StartsWith("#", StringComparison.Ordinal)) continue;
+                        string k = line.Substring(0, split).Trim();
+                        if (k.StartsWith(Prefix, StringComparison.Ordinal) && !entries.ContainsKey(k))
+                            entries[k] = line.Substring(split + 1);
+                    }
+                }
+                bool changed = !File.Exists(path);
                 var sorted = new List<string>(missing.Keys);
                 sorted.Sort(StringComparer.Ordinal);
-                foreach (string key in sorted) {
-                    if (!existing.Add(key)) continue;
-                    output.Append(key).Append('=').Append(missing[key].Replace('\r', ' ').Replace('\n', ' ')).Append('\n');
+                foreach (string k in sorted) {
+                    if (entries.ContainsKey(k)) continue;
+                    entries[k] = missing[k]; changed = true;
                 }
-                if (output.Length > 0 && output.ToString().Trim().Length > 0)
-                    File.WriteAllText(path, old + output.ToString(), new UTF8Encoding(false));
+                if (changed) File.WriteAllText(path, CesiumJson.SerializePretty(entries), new UTF8Encoding(false));
             } catch (Exception ex) {
                 if (!_exportWarning) {
                     _exportWarning = true;
