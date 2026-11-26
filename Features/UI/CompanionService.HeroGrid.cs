@@ -45,9 +45,13 @@ namespace StarCompanion.Features {
             return results;
         }
 
-        private void ShowHeroGridMenu(GObject anchor, List<MenuChoice> choices, bool monsters = false) {
-            CloseSubMenu();
-            if (_home?.UIObject == null || _home.UIObject.isDisposed) return;
+        private void ShowHeroGridMenu(GObject anchor, List<MenuChoice> choices, bool monsters = false,
+            bool preservePreview = false) {
+            CloseSubMenuCore(preservePreview);
+            if (_home?.UIObject == null || _home.UIObject.isDisposed) {
+                CancelSubjectPreview(false);
+                return;
+            }
             GComponent page = _home.UIObject;
             Rect usable = GetMenuViewport(page);
             float width = Math.Min(958f, Math.Max(390f, usable.width - 18f));
@@ -66,7 +70,8 @@ namespace StarCompanion.Features {
             // 排序区在正文独占一行，避免标题、卡片与原生下拉按钮交叠。
             float top = monsters ? 12f : 91f;
             float listWidth = body.width - 8f;
-            float listHeight = Math.Max(80f, body.height - top - 12f);
+            // 底部独立确认区不参与列表滚动。
+            float listHeight = Math.Max(80f, body.height - top - 62f);
             _heroGridColumns = width >= 860f ? 4 : width >= 650f ? 3 : 2;
             float cardWidth = (listWidth - 20f - (_heroGridColumns - 1) * HeroGridGap)
                 / _heroGridColumns;
@@ -135,6 +140,7 @@ namespace StarCompanion.Features {
                     UpdateHeroGridPortraits();
                 });
             }
+            AddSubjectPreviewFooter(body);
             UpdateHeroGridScroll(_heroGridScroll);
             OpenSubMenu(anchor, panel, monsters ? "monster" : "hero");
             if (monsters) PrimeMonsterPortraitCache();

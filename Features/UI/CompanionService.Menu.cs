@@ -152,6 +152,9 @@ namespace StarCompanion.Features {
                         CloseSubMenu();
                         return;
                     }
+                    // 先取消旧选择页的临时角色，再根据正式角色构造其他子菜单（皮肤、礼物等）。
+                    if (_subjectMenuRefreshPending) return;
+                    if (_subjectPreview != null) CloseSubMenu();
                     open(row);
                 });
             }
@@ -216,12 +219,10 @@ namespace StarCompanion.Features {
             foreach (HeroCardData hero in SortedHeroes()) {
                 HeroCardData selected = hero;
                 choices.Add(Choice(HeroName(hero) + (hero.IsHas ? "" : "（预览）"),
-                    PortraitForHero(hero.standingPainting), () => {
-                        SelectHero(selected, true);
-                        UpdateCardSelection(selected.HeroId);
-                    }, hero.HeroId, hero.HeroId == _savedHeroId));
+                    PortraitForHero(hero.standingPainting), () => PreviewHeroChoice(selected),
+                    hero.HeroId, !IsMonster && _hero?.HeroId == hero.HeroId));
             }
-            ShowHeroGridMenu(anchor, choices);
+            ShowHeroGridMenu(anchor, choices, preservePreview: refresh);
         }
 
         private void ShowSkinMenu(GObject anchor) {
@@ -440,8 +441,16 @@ namespace StarCompanion.Features {
         }
 
         private void UpdateCardSelection(int id) {
-            foreach (KeyValuePair<int, GTextField> pair in _cardCheckmarks)
-                if (!pair.Value.isDisposed) pair.Value.text = pair.Key == id ? "✓" : "";
+            foreach (KeyValuePair<int, GTextField> pair in _cardCheckmarks) {
+                if (pair.Value.isDisposed) continue;
+                bool selected = pair.Key == id;
+                string mark = selected ? "✓" : "";
+                if (pair.Value.text == mark) continue;
+                pair.Value.text = mark;
+                if (pair.Value.parent is GComponent card &&
+                    card.GetChild("StarCompanion_CardFrame") is GGraph frame)
+                    DrawCardFrame(frame, card.width, card.height, selected, false);
+            }
         }
 
         private void ScrollCards(float delta) {
@@ -485,6 +494,8 @@ namespace StarCompanion.Features {
             if (_menu == null || _menu.parent == null || _menu.isDisposed ||
                 _home?.UIObject == null || _home.UIObject.isDisposed) {
                 panel.Dispose();
+                CancelSubjectPreview();
+                _subjectPreviewHint = null;
                 return;
             }
             GComponent page = _home.UIObject;
@@ -499,7 +510,11 @@ namespace StarCompanion.Features {
             PositionSubMenu();
         }
 
-        private void CloseSubMenu() {
+        private void CloseSubMenu() => CloseSubMenuCore(false);
+
+        private void CloseSubMenuCore(bool preserveSubjectPreview) {
+            if (!preserveSubjectPreview) CancelSubjectPreview();
+            _subjectPreviewHint = null;
             ReleaseMonsterPortraits();
             if (_submenuAnchor is CompanionMenuButton category && !category.isDisposed) {
                 category.SetActive(false);
@@ -529,7 +544,7 @@ namespace StarCompanion.Features {
             }
         }
 
-        // 从角色切换到怪物（或反向）之后，下一个 Tick 重新构建分类列表。
+        // 确认角色/怪物选择后，下一个 Tick 重新构建分类列表；临时预览不走这里。
         // 延迟到本次点击事件派发结束后，避免在卡片 onClick 内销毁触发事件的对象。
         private void RequestSubjectMenuRefresh() {
             if (_menu != null && !_menu.isDisposed && _menu.parent != null)

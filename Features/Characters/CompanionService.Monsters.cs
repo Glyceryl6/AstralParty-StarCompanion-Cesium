@@ -87,10 +87,10 @@ namespace StarCompanion.Features {
             return true;
         }
 
-        private void SelectMonster(MonsterInfoConfigure monster, bool fromUser) {
+        private void SelectMonster(MonsterInfoConfigure monster, bool fromUser, bool preview = false) {
             SkinStandingPaintingConfigureItem? skin = MonsterSkin(monster);
             if (skin == null) return;
-            if (fromUser) OnHomeRosterChanged();
+            if (fromUser && !preview) OnHomeRosterChanged();
             ResetVoiceForSelection();
             _hero = null;
             _monster = monster;
@@ -98,11 +98,12 @@ namespace StarCompanion.Features {
             _savedKind = "monster";
             _savedMonsterId = monster.Id;
             _savedSkinId = 0;
-            SaveSelection();
+            if (!preview) SaveSelection();
             RefreshRootMenuTitle();
             RenderSelectedHero();
-            if (fromUser) RequestSubjectMenuRefresh();
-            RequestAnimation("Show", 1.6f, automaticEntrance: !fromUser);
+            if (fromUser && !preview) RequestSubjectMenuRefresh();
+            // 预览只呈现完整待机动画，避免连续点击重复播放入场语音。
+            if (!preview) RequestAnimation("Show", 1.6f, automaticEntrance: !fromUser);
         }
 
         private void ShowMonsterMenu(FairyGUI.GObject anchor) {
@@ -115,7 +116,7 @@ namespace StarCompanion.Features {
                 // Bust 是战斗受击界面裁剪图，不能冒充完整的怪物缩略图。
                 // 图片区域将在角色资源就绪后从待机 AnimationClip 采样一帧。
                 MenuChoice choice = Choice(MonsterName(monster), null,
-                    () => { SelectMonster(selected, true); UpdateCardSelection(selected.Id); },
+                    () => PreviewMonsterChoice(selected),
                     monster.Id, IsMonster && monster.Id == _savedMonsterId);
                 choice.MonsterSkin = skin;
                 choices.Add(choice);

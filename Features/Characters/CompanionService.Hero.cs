@@ -64,8 +64,8 @@ namespace StarCompanion.Features {
             } catch (Exception) { return skin.IsDefault; }
         }
 
-        private void SelectHero(HeroCardData hero, bool fromUser) {
-            if (fromUser) OnHomeRosterChanged();
+        private void SelectHero(HeroCardData hero, bool fromUser, bool preview = false) {
+            if (fromUser && !preview) OnHomeRosterChanged();
             ResetVoiceForSelection();
             _hero = hero;
             _monster = null;
@@ -77,13 +77,14 @@ namespace StarCompanion.Features {
                 ?? (skins.Count > 0 ? skins[0] : hero.standingPainting);
             _skin = selected;
             _savedSkinId = selected?.ItemID ?? 0;
-            SaveSelection();
+            if (!preview) SaveSelection();
             RefreshRootMenuTitle();
             RenderSelectedHero();
-            if (fromUser) RequestSubjectMenuRefresh();
+            if (fromUser && !preview) RequestSubjectMenuRefresh();
             // 进入首页仍播放入场动作；多桌宠的普通入场语音由统一策略静音。
             // 手动切换角色仍遵循当前语音开关。
-            RequestAnimation("Show", 1.6f, automaticEntrance: !fromUser);
+            // 预览只呈现完整待机动画，避免连续点击重复播放入场语音。
+            if (!preview) RequestAnimation("Show", 1.6f, automaticEntrance: !fromUser);
         }
 
         private void SelectSkin(SkinStandingPaintingConfigureItem skin) {

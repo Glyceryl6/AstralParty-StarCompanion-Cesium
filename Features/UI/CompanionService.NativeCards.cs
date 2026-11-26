@@ -82,8 +82,8 @@ namespace StarCompanion.Features {
             card.AddChild(tick);
             _cardCheckmarks[choice.Id] = tick;
             card.tooltips = choice.Label;
-            card.onRollOver.Add(() => DrawCardFrame(frame, width, height, choice.Selected, true));
-            card.onRollOut.Add(() => DrawCardFrame(frame, width, height, choice.Selected, false));
+            card.onRollOver.Add(() => DrawCardFrame(frame, width, height, tick.text == "✓", true));
+            card.onRollOut.Add(() => DrawCardFrame(frame, width, height, tick.text == "✓", false));
             card.onClick.Add(() => {
                 if (_cardScrollDragging && (kind == "skin" || kind == "gift")) return;
                 choice.Action();

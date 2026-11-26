@@ -293,6 +293,7 @@ namespace StarCompanion.Features {
                 _homeLinkageEvaluated = false;
             }
             DetachAdditionalCompanions();
+            CancelSubjectPreview(false);
             InvalidateAnimation();
             CloseMenu();
             // 怪物缩略图已从旧菜单迁移到根服务缓存；切换首页不应清空。
