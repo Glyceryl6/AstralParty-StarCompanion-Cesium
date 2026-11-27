@@ -24,6 +24,11 @@ namespace StarCompanion.Features {
         private DateTime _portraitPreloadCloseBy, _portraitPreloadOpenBy;
         // 与原版 BaseWindow.GeneralFadeIn/Out 的时长一致。
         private const float PortraitFadeSeconds = .3f;
+        private const float PortraitPopupWidth = 900f, PortraitPopupHeight = 470f;
+        private const float PortraitProgressHeight = 68f;
+        private const int PortraitMessageFontSize = 32;
+        private const int PortraitButtonFontSize = 30;
+        private const int PortraitProgressFontSize = 32;
         private IBasePanel? _portraitPreloadProbePanel;
         private DateTime _portraitPreloadProbeAt;
         private bool _portraitPreloadWaitingForOfficialUi;
@@ -274,7 +279,7 @@ namespace StarCompanion.Features {
 
         // 弹窗优先复用原版 Common 的消息框底板，不依赖仅在首页初始化的 Hero 包。
         private void CreatePortraitPreloadView() {
-            const float width = 680f, height = 340f;
+            const float width = PortraitPopupWidth, height = PortraitPopupHeight;
             GComponent page = _portraitPreloadPage ?? throw new InvalidOperationException("资源加载页面不存在");
             // 透明命中层只拦截页面输入，不再添加不透明/半透明矩形底图。官方根窗口仍在其上方。
             var view = new GComponent { name = "StarCompanion_ResourceLoading", opaque = true, touchable = true };
@@ -288,7 +293,7 @@ namespace StarCompanion.Features {
             _portraitPreloadViewWritten = _portraitPreloadViewFailed = -1;
             _portraitPreloadMessage = MakeLabel("星伴桌宠 Mod 需要加载一些资源（" + _portraitPreloadItems.Count +
                 " 个文件）。\n现在加载需要一些时间，完成后即可开始游戏。\n也可以在游戏内打开怪物列表时加载，但可能增加内存占用并造成卡顿。",
-                20f, 8f, body.width - 40f, 140f, 23);
+                28f, 12f, body.width - 56f, 216f, PortraitMessageFontSize);
             _portraitPreloadMessage.singleLine = false;
             _portraitPreloadMessage.align = AlignType.Center;
             _portraitPreloadMessage.verticalAlign = VertAlignType.Middle;
@@ -296,8 +301,10 @@ namespace StarCompanion.Features {
             _portraitPreloadMessage.color = new Color(.24f,.21f,.27f,1f);
             _portraitPreloadMessage.stroke = 0f;
             body.AddChild(_portraitPreloadMessage);
-            float buttonWidth = (body.width - 56f) * .5f;
-            float y = 174f;
+            const float buttonInset = 28f, buttonGap = 28f, buttonHeight = 76f;
+            float buttonWidth = (body.width - buttonInset * 2f - buttonGap) * .5f;
+            float rightButtonX = buttonInset + buttonWidth + buttonGap;
+            float y = 246f;
             // 复用 MessageBoxWindow.OnShown 使用的同一对原生 GButton。
             // 按钮保留在原版 GLabel 内，GearDisplay、按压动画及皮肤不丢失。
             if (shell.GetChild("StarCompanion_NativeFrame") is UICom_PopUpWindow_Bottom frame) {
@@ -305,13 +312,13 @@ namespace StarCompanion.Features {
                 frame.btn_Sure_Only.visible = false;
                 _portraitPreloadLoadNow = frame.btn_Sure;
                 _portraitPreloadLoadLater = frame.btn_Cancel;
-                LayoutPortraitNativeButton(frame.btn_Sure, "现在加载", body.x + 20f, body.y + y, buttonWidth, 58f);
-                LayoutPortraitNativeButton(frame.btn_Cancel, "在游戏内加载", body.x + 36f + buttonWidth, body.y + y, buttonWidth, 58f);
+                LayoutPortraitNativeButton(frame.btn_Sure, "现在加载", body.x + buttonInset, body.y + y, buttonWidth, buttonHeight);
+                LayoutPortraitNativeButton(frame.btn_Cancel, "在游戏内加载", body.x + rightButtonX, body.y + y, buttonWidth, buttonHeight);
                 // 正文只包含文字和进度，不拦截位于其下方的原生按钮。
                 body.touchable = false;
             } else {
-                _portraitPreloadLoadNow = AddButton(body, "现在加载", 20f, y, buttonWidth, 58f, 20);
-                _portraitPreloadLoadLater = AddButton(body, "在游戏内加载", 36f + buttonWidth, y, buttonWidth, 58f, 20);
+                _portraitPreloadLoadNow = AddButton(body, "现在加载", buttonInset, y, buttonWidth, buttonHeight, PortraitButtonFontSize);
+                _portraitPreloadLoadLater = AddButton(body, "在游戏内加载", rightButtonX, y, buttonWidth, buttonHeight, PortraitButtonFontSize);
             }
             _portraitPreloadLoadNow.onClick.Add(() => {
                 try { BeginPortraitPreload(); }
@@ -322,14 +329,14 @@ namespace StarCompanion.Features {
             // 只读 GButton：不可点击、不可拖动，也不使用 grayed（避免粉色填充被灰化）。
             float barWidth = body.width - 64f;
             var progress = new GButton { name = "StarCompanion_ReadOnlyProgress", touchable = false, visible = false };
-            progress.SetSize(barWidth, 54f);
-            progress.SetXY(32f, y + 2f);
+            progress.SetSize(barWidth, PortraitProgressHeight);
+            progress.SetXY(32f, y + (buttonHeight - PortraitProgressHeight) * .5f);
             _portraitPreloadProgress = progress;
             _portraitPreloadTrack = new GGraph { touchable = false };
-            _portraitPreloadTrack.DrawRect(barWidth, 54f, 2, new Color(.87f,.81f,.86f,1f), new Color(.31f,.32f,.35f,1f));
+            _portraitPreloadTrack.DrawRect(barWidth, PortraitProgressHeight, 2, new Color(.87f,.81f,.86f,1f), new Color(.31f,.32f,.35f,1f));
             _portraitPreloadFill = new GGraph { touchable = false, visible = false };
             _portraitPreloadFill.SetXY(2f, 2f);
-            _portraitPreloadText = MakeLabel("0 / " + _portraitPreloadItems.Count + " 个文件", 5f, 0f, barWidth - 10f, 54f, 23);
+            _portraitPreloadText = MakeLabel("0 / " + _portraitPreloadItems.Count + " 个文件", 5f, 0f, barWidth - 10f, PortraitProgressHeight, PortraitProgressFontSize);
             _portraitPreloadText.align = AlignType.Center;
             _portraitPreloadText.verticalAlign = VertAlignType.Middle;
             _portraitPreloadText.stroke = 1.5f;
@@ -353,6 +360,18 @@ namespace StarCompanion.Features {
             button.SetPivot(.5f,.5f,true);
             button.SetScale(scale,scale);
             button.SetXY(x + width * .5f, y + height * .5f);
+            // 保留原版按钮文字的颜色与样式，避免原生模板字体在放大后仍偏小。
+            GTextField? label = button.GetTextField();
+            if (label != null && scale > 0f) {
+                int originalSize = button.titleFontSize;
+                int desiredSize = Math.Max(originalSize, (int)Math.Ceiling(PortraitButtonFontSize / scale));
+                if (desiredSize > originalSize) {
+                    button.titleFontSize = desiredSize;
+                    // 不强行让较长的按钮文字溢出原版文字区域。
+                    if (label.textWidth > label.width || label.textHeight > label.height)
+                        button.titleFontSize = originalSize;
+                }
+            }
         }
 
         private void PlayPortraitPreloadFadeIn(GComponent view) {
@@ -470,7 +489,7 @@ namespace StarCompanion.Features {
             float fraction = _portraitPreloadItems.Count == 0 ? 0f : Math.Min(1f, (float)_portraitPreloadWritten / _portraitPreloadItems.Count);
             _portraitPreloadFill!.visible = fraction > 0f;
             if (fraction > 0f) _portraitPreloadFill.DrawRect(Math.Max(1f, (_portraitPreloadProgress!.width - 4f) * fraction),
-                50f, 0, Color.clear, new Color(.96f,.20f,.56f,1f));
+                PortraitProgressHeight - 4f, 0, Color.clear, new Color(.96f,.20f,.56f,1f));
         }
 
         private void FinishPortraitPreload(string? warning) {

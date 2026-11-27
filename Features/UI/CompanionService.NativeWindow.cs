@@ -8,6 +8,8 @@ namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
         private bool _pendingNativeMenuOpen;
         private const float PopupHeaderHeight = 64f;
+        private const float PortraitPopupHeaderHeight = 84f;
+        private const int PortraitPopupTitleSize = 40;
         private const float PopupSideInset = 18f;
         private const float PopupBottomInset = 16f;
         // FairyGUI 逻辑坐标：4 单位约等于 96 DPI、100% 缩放下的 1 mm。
@@ -20,6 +22,8 @@ namespace StarCompanion.Features {
                 name = "StarCompanion_Popup", opaque = true, touchable = true
             };
             popup.SetSize(width, height);
+            float headerHeight = allowNativeAtLogin ? PortraitPopupHeaderHeight : PopupHeaderHeight;
+            bool hasNativeResourceTitle = false;
             // 原版底板已存在时，不再绘制第二个不透明矩形。
             UICom_PopUpWindow_Bottom? frame = null;
             if ((_nativeUiReady || allowNativeAtLogin) && UIPackage.GetByName("Common") != null) {
@@ -35,11 +39,30 @@ namespace StarCompanion.Features {
                     frame.btn_Sure.visible = false;
                     frame.btn_Sure_Only.visible = false;
                     frame.btn_Cancel.visible = false;
-                    // 原生 GLabel 标题的锚点通常按设计稿整屏定位，
-                    // 这里交给下方同坐标系的居中标题，避免字体大小和位置不同步。
-                    frame.title = "";
                     GTextField? text = frame.GetTextField();
-                    if (text != null) text.visible = false;
+                    if (allowNativeAtLogin && text != null) {
+                        // 和 MessageBoxWindow.OnShown 一样直接设置原版 GLabel.title。
+                        // 保留模板的 font、color、渐变、描边及阴影；只放大字号。
+                        frame.title = title;
+                        text.visible = true;
+                        text.touchable = false;
+                        frame.titleFontSize = Math.Max(PortraitPopupTitleSize, frame.titleFontSize);
+                        // 原版 title 为直接子节点时，按放大后的标题栏重新居中。
+                        // 若标题由嵌套组件提供，则保留其原版布局关系。
+                        if (ReferenceEquals(text.parent, frame)) {
+                            text.autoSize = AutoSizeType.None;
+                            text.SetSize(Math.Max(30f, width - 48f), headerHeight - 12f);
+                            text.SetXY(24f, 6f);
+                            text.align = AlignType.Center;
+                            text.verticalAlign = VertAlignType.Middle;
+                            text.singleLine = true;
+                        }
+                        hasNativeResourceTitle = true;
+                    } else {
+                        // 普通桌宠菜单继续使用原来的标题布局。
+                        frame.title = "";
+                        if (text != null) text.visible = false;
+                    }
                     // 原版关闭按钮稍后提升到顶层，避免被拖动热区盖住。
                     frame.closeButton.visible = false;
                     frame.closeButton.touchable = false;
@@ -48,6 +71,7 @@ namespace StarCompanion.Features {
                     if (frame != null && frame.parent == null && !frame.isDisposed)
                         frame.Dispose();
                     frame = null;
+                    hasNativeResourceTitle = false;
                 }
             }
             if (frame == null) {
@@ -58,29 +82,36 @@ namespace StarCompanion.Features {
                     popup.AddChild(fallback);
                 } else AddPopupFallbackFrame(popup, width, height);
             }
-            // 标题与背景同宽；居中标题不依赖原版窗口中写死的标题字体尺寸。
-            GTextField titleText = MakeLabel(title, 24f, 10f,
-                Math.Max(30f, width - 48f), PopupHeaderHeight - 12f, 29);
-            titleText.name = "StarCompanion_WindowTitle";
-            titleText.autoSize = AutoSizeType.None;
-            titleText.stroke = 1.5f;
-            titleText.strokeColor = Color.black;
-            if (allowNativeAtLogin) {
-                titleText.color = new Color(.25f,.21f,.28f,1f);
-                titleText.stroke = 0f;
+            // 资源弹窗有原生标题时不再叠加另一份文本，也不强制覆盖标题颜色。
+            if (!hasNativeResourceTitle) {
+                GTextField titleText = MakeLabel(title, 24f, allowNativeAtLogin ? 6f : 10f,
+                    Math.Max(30f, width - 48f), headerHeight - 12f,
+                    allowNativeAtLogin ? PortraitPopupTitleSize : 29);
+                titleText.name = "StarCompanion_WindowTitle";
+                titleText.autoSize = AutoSizeType.None;
+                titleText.stroke = 1.5f;
+                titleText.strokeColor = Color.black;
+                if (allowNativeAtLogin) {
+                    // Common 标题不可用时才使用高对比度的深玫红备用标题。
+                    TextFormat format = titleText.textFormat;
+                    format.color = new Color(.48f,.15f,.32f,1f);
+                    format.bold = true;
+                    titleText.textFormat = format;
+                    titleText.stroke = 0f;
+                }
+                titleText.align = AlignType.Center;
+                titleText.verticalAlign = VertAlignType.Middle;
+                titleText.singleLine = true;
+                titleText.touchable = false;
+                popup.AddChild(titleText);
             }
-            titleText.align = AlignType.Center;
-            titleText.verticalAlign = VertAlignType.Middle;
-            titleText.singleLine = true;
-            titleText.touchable = false;
-            popup.AddChild(titleText);
             // 实际内容容器：真正的窗口内边距和剪裁边界，所有交互组件在此坐标系排列。
             var body = new GComponent {
                 name = "StarCompanion_PopupBody", touchable = true, opaque = false
             };
-            body.SetXY(PopupSideInset, PopupHeaderHeight);
+            body.SetXY(PopupSideInset, headerHeight);
             body.SetSize(Math.Max(1f, width - PopupSideInset * 2f),
-                Math.Max(1f, height - PopupHeaderHeight - PopupBottomInset));
+                Math.Max(1f, height - headerHeight - PopupBottomInset));
             body.rootContainer.clipRect = new Rect(0f, 0f, body.width, body.height);
             popup.AddChild(body);
             return popup;
