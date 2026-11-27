@@ -178,7 +178,8 @@ namespace StarCompanion.Features {
         }
 
         private void PumpMonsterPortraitQueue() {
-            if ((_rootCompanion ?? this)._portraitPreloadPanel != null) return;
+            var preloadOwner = _rootCompanion ?? this;
+            if (preloadOwner._portraitPreloadPanel != null || preloadOwner._portraitPreloadBusy) return;
             if (!_monsterUseSnapshot) { PumpFrozenMonsterPortraitQueue(); return; }
             if (_monsterPortraitComplete || _monsterPortraitRequests.Count == 0 ||
                 _submenuKind != "monster" || _submenu == null || _submenu.isDisposed ||

@@ -15,13 +15,13 @@ namespace StarCompanion.Features {
 
         // 原版背景仅保留一份；所有菜单内容必须添加到其内部的 PopupBody，
         // 不能像旧版一样按“包含标题栏的整窗坐标”布局在原版背景上方。
-        private GComponent CreateOriginalPopupShell(string title, float width, float height) {
+        private GComponent CreateOriginalPopupShell(string title, float width, float height, bool allowNativeAtLogin = false) {
             var popup = new GComponent {
                 name = "StarCompanion_Popup", opaque = true, touchable = true
             };
             popup.SetSize(width, height);
             UICom_PopUpWindow_Bottom? frame = null;
-            if (_nativeUiReady && UIPackage.GetByName("Common") != null) {
+            if ((_nativeUiReady || allowNativeAtLogin) && UIPackage.GetByName("Common") != null) {
                 try {
                     frame = UICom_PopUpWindow_Bottom.CreateInstance();
                     frame.name = "StarCompanion_NativeFrame";

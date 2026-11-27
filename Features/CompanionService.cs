@@ -146,7 +146,7 @@ namespace StarCompanion.Features {
                 config.SetDefault("companion.exportActionSoundCatalog", false, ConfigDoc.All("开发用：打开动作列表时导出游戏音效和 Bank 配表 ID"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
                 config.SetDefault("companion.heroSortAscending", false, ConfigDoc.All("角色列表是否升序（默认降序）"));
-                config.SetDefault("companion.preloadMonsterPortraits", true, ConfigDoc.All("静态缩略图模式：登录前自动加载缺失的怪物资源；SDK 延迟初始化时在首页补做"));
+                config.SetDefault("companion.preloadMonsterPortraits", true, ConfigDoc.All("静态缩略图模式：登录前询问是否加载缺失的怪物资源；选择游戏内加载或关闭本项可按需缓存；SDK 延迟初始化时在首页询问"));
                 config.SetDefault("companion.monsterPortraitMode", 0, ConfigDoc.All("怪物列表显示模式：0 高清截图及磁盘缓存（0.1.31）；1 冻结待机首帧、按需加载（0.1.32）。关闭并重新打开怪物列表生效"));
                 config.SaveIfDirty();
                 _shown = config.GetBool("companion.visible", true);
