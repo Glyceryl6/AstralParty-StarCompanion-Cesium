@@ -35,7 +35,7 @@ namespace StarCompanion.Features {
                 // 原版 HeroPanel.OperateChange：1 为礼物页，0 为关系页，2 为突破页。
                 gift.operateSelect.selectedIndex = 1;
                 gift.selectGift.selectedIndex = 0;
-                gift.LV5.selectedIndex = _hero.LV >= 5 ? 1 : 0;
+                gift.LV5.selectedIndex = (LatestHero(_hero)?.LV ?? 0) >= FriendshipDeepeningLevel ? 1 : 0;
                 gift.breakThroughStatus.selectedIndex = 0;
                 gift.btn_GiftTab.visible = false;
                 gift.btn_GiftTab.touchable = false;
@@ -166,7 +166,7 @@ namespace StarCompanion.Features {
             CommonUIManager.RendererLitItem(lit, itemId, owned, showCount, usable: false, enableClick: false);
             // 让外部 GiftItem 接管点击，不触发原版物品详情或重复事件。
             lit.touchable = false;
-            lit.grayed = itemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && (_hero?.LV ?? 0) >= 5;
+            lit.grayed = itemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && (LatestHero(_hero)?.LV ?? 0) >= FriendshipDeepeningLevel;
             item.like.selectedIndex = _favoriteGifts.Contains(itemId) ? 1 : 0;
             item.tooltips = itemId.GetItemInfoConfigure().NameID.GetLocal(UIStringType.Item);
             item.visible = true;
@@ -187,7 +187,12 @@ namespace StarCompanion.Features {
             if (gift.list_Gifts.selectedIndex != (selected ? index : -1))
                 gift.list_Gifts.selectedIndex = selected ? index : -1;
             gift.selectGift.selectedIndex = selected ? 1 : 0;
-            gift.LV5.selectedIndex = hero.LV >= 5 ? 1 : 0;
+            gift.LV5.selectedIndex = hero.LV >= FriendshipDeepeningLevel ? 1 : 0;
+            gift.breakThroughStatus.selectedIndex = hero.LV >= FriendshipDeepeningLevel && hero.isBreakThrough ? 1 : 0;
+            // 控制器可能重新显示契约按钮；桌宠仍只提供投喂，不接管缔约功能。
+            gift.btn_OperateBreak.visible = gift.btn_showBreakThrough.visible = gift.btn_breakThrough.visible = false;
+            gift.btn_Switch.visible = gift.btn_GiftTab.visible = false;
+            gift.list_Relation.visible = gift.list_BreakThrough.visible = gift.list_BreakThroughReward.visible = false;
             gift.com_SelectedGift.visible = selected;
             gift.com_SelectedGift.touchable = false;
             int count = selected ? Math.Max(1, Math.Min(max, _giftSelectedCount)) : 0;
@@ -206,16 +211,16 @@ namespace StarCompanion.Features {
                 if (info != null) gain = (long)(_favoriteGifts.Contains(_giftSelectedItemId) ? info.LikeFavor : info.NormalFavor) * count;
                 if (_giftSelectedItemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT &&
                     StaticConfigure.Favor.LevelDict.TryGetValue(4, out var last)) {
-                    var current = hero.LV.GetFavorLevelConfigure();
+                    var current = FriendshipLevel(hero);
                     if (current != null) gain = Math.Min(gain, Math.Max(0L,
                         (long)last.TotalExp - current.TotalExp + current.NeedExp - hero.Exp));
                 }
             }
             RefreshNativeGiftProgress(gift, hero, gain);
             if (_nativeGiftHint != null && !_nativeGiftHint.isDisposed) {
-                _nativeGiftHint.text = !CanGiveGift(hero) ? "当前角色好感已达上限或暂不可投喂" :
+                _nativeGiftHint.text = !CanGiveGift(hero) ? "当前角色友情已达最终上限或暂不可投喂" :
                     _nativeGiftItems.Count == 0 ? "暂无可用礼物" : !selected ? "选择礼物，确认数量后赠送" :
-                    "好感 Lv." + hero.LV + " · 当前经验 " + hero.Exp + " · 预计 +" + gain;
+                    (hero.LV >= FriendshipDeepeningLevel ? "友情加深" : "好感 Lv." + hero.LV) + " · 当前经验 " + hero.Exp + " · 预计 +" + gain;
             }
         }
 
@@ -226,25 +231,31 @@ namespace StarCompanion.Features {
 
         // 沿用原版 HeroPanel.PreRefreshRelationLv 的经验预览：当前等级与溢出到后续等级分开显示。
         private static void RefreshNativeGiftProgress(UIHero_Com_Gift gift, HeroCardData hero, long gain) {
-            var current = hero.LV.GetFavorLevelConfigure();
+            var current = FriendshipLevel(hero);
             if (current == null) return;
             long projected = Math.Max(0L, hero.Exp + gain);
             gift.txt_CurFavorValue.SetVar("color", gain > 0 ? "[color=#00ff00]" : "[color=#ffffff]")
                 .SetVar("cur", projected.ToString()).SetVar("max", current.NeedExp.ToString()).FlushVars();
-            if (hero.LV >= 5) SetGiftProgress(gift.progress_ReleasePowerUp, current.NeedExp, projected, true);
-            else SetGiftProgress(gift.progress_ReleasePowerUp, 1, 0);
-            long remaining = Math.Max(0L, projected - current.NeedExp);
+            long remaining = projected;
             GProgressBar[] bars = { gift.group_Progress.progress_Heart_0, gift.group_Progress.progress_Heart_1,
                 gift.group_Progress.progress_Heart_2, gift.group_Progress.progress_Heart_3, gift.group_Progress.progress_Heart_4 };
+            // 原版普通友情条对应 0～4，Lv.5 之后的经验独立显示。
+            var dict = StaticConfigure.Favor.LevelDict;
             var levels = StaticConfigure.Favor.Levels;
-            for (int i = 0; i < bars.Length && i < levels.Count; i++) {
+            for (int i = 0; i < bars.Length; i++) {
+                if (i >= levels.Count) { SetGiftProgress(bars[i], 1, 0); continue; }
                 var level = levels[i];
                 long need = Math.Max(0, level.NeedExp);
-                long value = level.Id < hero.LV ? need : level.Id == hero.LV ? projected : Math.Min(remaining, need);
-                if (level.Id > hero.LV) remaining -= value;
+                long value = level.Id < hero.LV ? need : Math.Min(remaining, need);
+                if (level.Id >= hero.LV) remaining = Math.Max(0L, remaining - value);
                 SetGiftProgress(bars[i], need, value, level.Id <= hero.LV);
             }
-            bool release = hero.LV >= 5 || projected > current.NeedExp;
+            bool release = hero.LV >= FriendshipDeepeningLevel || remaining > 0;
+            if (hero.LV >= FriendshipDeepeningLevel)
+                SetGiftProgress(gift.progress_ReleasePowerUp, current.NeedExp, projected, true);
+            else if (dict.TryGetValue(FriendshipDeepeningLevel, out var deepening))
+                SetGiftProgress(gift.progress_ReleasePowerUp, deepening.NeedExp, remaining);
+            else SetGiftProgress(gift.progress_ReleasePowerUp, 1, 0);
             gift.releationPowerUp.selectedIndex = release ? 1 : 0;
             if (release) {
                 gift.image_CN.visible = GameSettings.languageType == LanguageType.SimplifiedChinese;

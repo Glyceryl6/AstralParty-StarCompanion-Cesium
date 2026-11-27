@@ -65,9 +65,11 @@ namespace StarCompanion.Features {
             ReconcileGiftStock();
             // 好感数据也可能晚于库存推送；即使背包不再变化，也刷新原版经验条。
             var hero = GameLogicManager.inst.heroCard.GetCardData(_hero.HeroId) ?? _hero;
-            bool experienceChanged = hero.LV != _giftObservedLevel || hero.Exp != _giftObservedExp;
+            bool levelChanged = hero.LV != _giftObservedLevel;
+            bool experienceChanged = levelChanged || hero.Exp != _giftObservedExp;
             _giftObservedLevel = hero.LV;
             _giftObservedExp = hero.Exp;
+            if (levelChanged) _giftInventoryDirty = true; // 等级跨入友情加深后同步特殊礼物灰态。
             if (!_giftInventoryDirty) {
                 if (experienceChanged) UpdateGiftConfirmation();
                 return;
@@ -91,10 +93,12 @@ namespace StarCompanion.Features {
         private readonly HashSet<int> _favoriteGifts = new HashSet<int>();
 
         private static bool CanGiveGift(HeroCardData? hero) {
-            if (hero == null || !hero.IsHas || !hero.InfoConfig.HasKizuna ||
-                StaticConfigure.Favor?.Levels == null) return false;
-            var levels = StaticConfigure.Favor.Levels;
-            return levels.Count > 0 && hero.LV < levels[levels.Count - 1].Id;
+            hero = LatestHero(hero);
+            if (hero == null || !hero.IsHas || !hero.InfoConfig.HasKizuna) return false;
+            // Lv.5 是友情加深阶段的起点，只有配表最终等级才是上限。
+            var level = FriendshipLevel(hero);
+            return level != null && hero.LV < MaxFriendshipLevel() &&
+                level.NeedExp > Math.Max(0, hero.Exp);
         }
 
         private void ShowGiftMenu(GObject anchor, bool refresh = false) {
@@ -189,8 +193,9 @@ namespace StarCompanion.Features {
         }
 
         private void SelectGiftForConfirmation(int itemId) {
-            if (GiftRequestBusy || !CanGiveGift(_hero) || GiftStock(itemId) <= 0 ||
-                (itemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && _hero!.LV >= 5)) return;
+            var hero = LatestHero(_hero);
+            if (GiftRequestBusy || !CanGiveGift(hero) || GiftStock(itemId) <= 0 ||
+                (itemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && hero!.LV >= FriendshipDeepeningLevel)) return;
             _giftSelectedItemId = itemId;
             _giftSelectedCount = 1;
             _giftSelectedHeroId = _hero!.HeroId;
@@ -205,14 +210,14 @@ namespace StarCompanion.Features {
                 HeroCardData? hero = game.heroCard.GetCardData(_hero.HeroId);
                 if (!CanGiveGift(hero)) return 0;
                 int owned = GiftStock(_giftSelectedItemId);
-                if (_giftSelectedItemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && hero!.LV >= 5)
+                if (_giftSelectedItemId == StaticGlobalData.SPECIAL_ITEM_SUPER_GIFT && hero!.LV >= FriendshipDeepeningLevel)
                     return 0;
                 FavorGiftConfigure? info = _giftSelectedItemId.GetFavorGiftConfigure();
                 if (info == null) return 0;
                 long perGift = _favoriteGifts.Contains(_giftSelectedItemId) ?
                     info.LikeFavor : info.NormalFavor;
                 if (perGift <= 0L) return 0;
-                FavorLevelConfigure? level = hero!.LV.GetFavorLevelConfigure();
+                FavorLevelConfigure? level = FriendshipLevel(hero!);
                 if (level == null) return 0;
                 long needed = Math.Max(0L, (long)level.NeedExp - hero.Exp);
                 if (needed == 0L) return 0;
@@ -259,7 +264,9 @@ namespace StarCompanion.Features {
             var item = id.GetItemInfoConfigure();
             bool favorite = _favoriteGifts.Contains(id);
             var favor = id.GetFavorGiftConfigure();
-            var level = _hero!.LV.GetFavorLevelConfigure();
+            var actualHero = LatestHero(_hero)!;
+            var level = FriendshipLevel(actualHero);
+            if (level == null) return;
             long per = favorite ? favor.LikeFavor : favor.NormalFavor;
             int count = Math.Max(1, Math.Min(max, _giftSelectedCount));
             _giftSelectedCount = count;
@@ -269,9 +276,9 @@ namespace StarCompanion.Features {
                 (favorite ? "♥ 角色偏好" : "普通礼物");
             _giftOwnText.text = "库存 " + GiftStock(id) +
                 " · 单个好感 +" + per + " · 上限 " + max;
-            _giftExpText.text = "好感 Lv." + _hero.LV + "  " + _hero.Exp +
+            _giftExpText.text = (actualHero.LV >= FriendshipDeepeningLevel ? "友情加深 " : "好感 Lv." + actualHero.LV + "  ") + actualHero.Exp +
                 "/" + level.NeedExp + "    预计 +" +
-                Math.Min(gain, Math.Max(0L, (long)level.NeedExp - _hero.Exp));
+                Math.Min(gain, Math.Max(0L, (long)level.NeedExp - actualHero.Exp));
         }
 
         private void ConfirmGiftSelection() {
