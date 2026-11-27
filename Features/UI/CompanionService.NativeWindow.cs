@@ -20,6 +20,8 @@ namespace StarCompanion.Features {
                 name = "StarCompanion_Popup", opaque = true, touchable = true
             };
             popup.SetSize(width, height);
+            // 登录阶段即使 Common 组件已创建，也可能尚未获得底图贴图；保留实体备用底板。
+            if (allowNativeAtLogin) AddPopupFallbackFrame(popup, width, height);
             UICom_PopUpWindow_Bottom? frame = null;
             if ((_nativeUiReady || allowNativeAtLogin) && UIPackage.GetByName("Common") != null) {
                 try {
@@ -48,15 +50,7 @@ namespace StarCompanion.Features {
                     frame = null;
                 }
             }
-            if (frame == null) {
-                var underlay = new GGraph {
-                    name = "StarCompanion_FallbackFrame", touchable = false
-                };
-                underlay.DrawRect(width, height, 1,
-                    new Color(0.35f, 0.48f, 0.65f),
-                    new Color(0.10f, 0.17f, 0.26f, 0.97f));
-                popup.AddChild(underlay);
-            }
+            if (frame == null && !allowNativeAtLogin) AddPopupFallbackFrame(popup, width, height);
             // 标题与背景同宽；居中标题不依赖原版窗口中写死的标题字体尺寸。
             GTextField titleText = MakeLabel(title, 24f, 10f,
                 Math.Max(30f, width - 48f), PopupHeaderHeight - 12f, 29);
@@ -79,6 +73,13 @@ namespace StarCompanion.Features {
             body.rootContainer.clipRect = new Rect(0f, 0f, body.width, body.height);
             popup.AddChild(body);
             return popup;
+        }
+
+        private static void AddPopupFallbackFrame(GComponent popup, float width, float height) {
+            var underlay = new GGraph { name = "StarCompanion_FallbackFrame", touchable = false };
+            underlay.DrawRect(width, height, 1,
+                new Color(0.35f, 0.48f, 0.65f), new Color(0.10f, 0.17f, 0.26f, 0.97f));
+            popup.AddChild(underlay);
         }
 
         /// <summary>

@@ -17,7 +17,14 @@ namespace StarCompanion.Features {
             internal readonly List<int> LegacyIds = new List<int>();
         }
         private IBasePanel? _portraitPreloadPanel;
-        private Window? _portraitPreloadView;
+        // 与桌宠菜单一样，挂在当前原版页面内部，而非 GRoot 下默认层级的 Window。
+        private GComponent? _portraitPreloadPage, _portraitPreloadView, _portraitPreloadShell;
+        private GGraph? _portraitPreloadShade;
+        private IBasePanel? _portraitPreloadProbePanel;
+        private DateTime _portraitPreloadProbeAt;
+        private bool _portraitPreloadWaitingForOfficialUi;
+        private readonly HashSet<string> _portraitPreloadGateLogs = new HashSet<string>(StringComparer.Ordinal);
+        private const int PortraitChoiceTimeoutSeconds = 90;
         private GTextField? _portraitPreloadMessage;
         private GComponent? _portraitPreloadLoadNow, _portraitPreloadLoadLater;
         private GButton? _portraitPreloadProgress;
@@ -38,32 +45,95 @@ namespace StarCompanion.Features {
         private bool PreloadEnabled => _config != null && _config.GetBool("companion.preloadMonsterPortraits", true) &&
             _config.GetInt("companion.monsterPortraitMode", 0) != 1;
 
-        private bool PreloadRequestActive(int generation) => _portraitPreloadStarted && _portraitPreloadPanel != null &&
-            generation == _portraitPreloadGeneration && PreloadEnabled && UIManager.hasInstance &&
-            ReferenceEquals(UIManager.inst.currentPanel, _portraitPreloadPanel);
+        private static GComponent? PortraitPreloadPage(IBasePanel? panel) =>
+            panel is LoginPanel login ? login.UIObject : panel is HomePanel home ? home.UIObject : null;
 
-        // SDK 4.1.4 可能直到首页才初始化。绝不在游戏启动器/官方更新阶段创建资源或 UI。
+        private static bool PortraitPageReady(IBasePanel? panel, GComponent? page) =>
+            panel != null && panel.IsOpen() && page != null && !page.isDisposed && page.visible &&
+            page.parent is GRoot && page.onStage && page.width > 100f && page.height > 100f;
+
+        // 不通过 GRoot.inst 创建/恢复 UI；只检查已经实际显示的页面根节点。
+        private static bool PortraitOfficialUiBusy(GComponent page) {
+            if (!(page.parent is GRoot root) || root.isDisposed || !root.touchable ||
+                root.hasModalWindow || root.modalWaiting || !page.touchableAll) return true;
+            // 游戏多数 BaseWindow 不设置 FairyGUI 的 modal 标志，必须同时检查原版窗口。
+            // SystemTipsWindow 常驻、GameInfoWindow 是网络信息 HUD；都不应阻止资源询问。
+            for (int i = 0; i < root.numChildren; i++) {
+                if (root.GetChildAt(i) is Window win && !(win is SystemTipsWindow) && !(win is GameInfoWindow) &&
+                    !win.isDisposed && win.visible && win.onStage && win.isShowing) return true;
+            }
+            return false;
+        }
+
+        private bool PortraitPreloadViewAlive() =>
+            PortraitPageReady(_portraitPreloadPanel, _portraitPreloadPage) &&
+            _portraitPreloadView != null && !_portraitPreloadView.isDisposed &&
+            ReferenceEquals(_portraitPreloadView.parent, _portraitPreloadPage) && _portraitPreloadView.onStage &&
+            _portraitPreloadShell != null && !_portraitPreloadShell.isDisposed &&
+            ReferenceEquals(_portraitPreloadShell.parent, _portraitPreloadView) && _portraitPreloadShell.onStage;
+
+        private bool PreloadRequestActive(int generation) {
+            try {
+                return _portraitPreloadStarted && generation == _portraitPreloadGeneration && PreloadEnabled &&
+                    UIManager.hasInstance && ReferenceEquals(UIManager.inst.currentPanel, _portraitPreloadPanel) &&
+                    PortraitPreloadViewAlive() && _portraitPreloadView!.visible &&
+                    !PortraitOfficialUiBusy(_portraitPreloadPage!);
+            } catch (Exception) { return false; }
+        }
+
+        private void ReportPortraitPreloadGate(string reason) {
+            if (_portraitPreloadGateLogs.Add(reason)) SdkLog.Info("StarCompanion", reason);
+        }
+
+        // SDK 4.1.4 可能直到首页才初始化。只在当前页面真实上屏后才询问。
         private bool TickPortraitPreload() {
             if (_slotIndex != 0) return false;
             try {
                 if (!PreloadEnabled || !UIManager.hasInstance || !Core.Scene.SceneManager.hasInstance) {
+                    if (_config != null && !PreloadEnabled)
+                        ReportPortraitPreloadGate("资源加载询问已关闭（配置禁用或冻结动画模式），使用游戏内加载。");
                     CancelPortraitPreload(); return false;
                 }
                 IBasePanel panel = UIManager.inst.currentPanel;
-                SceneType scene = Core.Scene.SceneManager.inst.currentType.Value;
+                var sceneManager = Core.Scene.SceneManager.inst;
+                SceneType scene = sceneManager.currentType.Value;
                 bool atLogin = scene == SceneType.Login && panel is LoginPanel login &&
-                    login.ILoginComponent is UILogin_Com_Interaction_CN cn && cn.btn_StartGame != null && !cn.btn_StartGame.isDisposed;
+                    login.ILoginComponent is UILogin_Com_Interaction_CN cn && cn.btn_StartGame != null &&
+                    !cn.btn_StartGame.isDisposed && cn.btn_StartGame.visible && cn.btn_StartGame.onStage;
                 bool atHome = scene == SceneType.Home && panel is HomePanel;
-                if (!atLogin && !atHome) { CancelPortraitPreload(); return false; }
-                if (_portraitPreloadPanel != null && !ReferenceEquals(_portraitPreloadPanel, panel)) CancelPortraitPreload();
+                GComponent? page = PortraitPreloadPage(panel);
+                if ((!atLogin && !atHome) || !PortraitPageReady(panel, page) ||
+                    sceneManager.loadingScene.Value.stateType == SceneStateType.Begin) {
+                    CancelPortraitPreload();
+                    _portraitPreloadProbePanel = null;
+                    return false;
+                }
+                if (_portraitPreloadPanel != null && (!ReferenceEquals(_portraitPreloadPanel, panel) ||
+                    !ReferenceEquals(_portraitPreloadPage, page))) CancelPortraitPreload();
                 if (StaticConfigure.Monster?.InfoDict == null || StaticConfigure.Skin?.StandingPaintingDict == null ||
-                    string.IsNullOrEmpty(GameSettings.APP_VERSION) || string.IsNullOrEmpty(GameSettings.RES_VERSION)) return false;
+                    string.IsNullOrEmpty(GameSettings.APP_VERSION) || string.IsNullOrEmpty(GameSettings.RES_VERSION)) {
+                    ReportPortraitPreloadGate("等待怪物资源配表与资源版本就绪。");
+                    return false;
+                }
                 string version = GameSettings.APP_VERSION + "|" + GameSettings.RES_VERSION + "|" + GameSettings.HarmonyType + "|" + AddressableLabel.GetPlatformLabel();
                 if (_portraitPreloadPanel != null && version != _portraitPreloadVersion) CancelPortraitPreload();
                 if (_portraitPreloadPanel == null) {
                     if (_portraitPreloadChecked == version || _monsterPortraitBusy || _portraitPreloadBusy) return false;
-                    // 官方公告/SDK 登录弹窗优先。LoginSceneController 已完成 StaticConfigure.InitAsync、UI 异步初始化和 ShowInteraction。
-                    if (GRoot.inst.hasModalWindow || GRoot.inst.modalWaiting || !GRoot.inst.touchable) return false;
+                    // 给原版页面创建、启动 SDK 登录及公告显示留出稳定时间；不在切场景中创建。
+                    if (PortraitOfficialUiBusy(page!)) {
+                        ReportPortraitPreloadGate("等待原版窗口关闭后检查怪物资源。");
+                        _portraitPreloadProbePanel = null;
+                        return false;
+                    }
+                    if (!ReferenceEquals(_portraitPreloadProbePanel, panel)) {
+                        _portraitPreloadProbePanel = panel;
+                        _portraitPreloadProbeAt = DateTime.UtcNow.AddSeconds(1);
+                        return false;
+                    }
+                    if (DateTime.UtcNow < _portraitPreloadProbeAt) return false;
+                    _portraitPreloadProbeAt = DateTime.UtcNow.AddSeconds(2); // 配表未就绪时避免逐帧扫描。
+                    if (atHome && (_menu != null || _submenu != null ||
+                        _otherCompanions.Exists(pet => pet._menu != null || pet._submenu != null || pet._monsterPortraitBusy))) return false;
                     var unique = new Dictionary<string, PortraitPreloadItem>(StringComparer.Ordinal);
                     var items = new List<PortraitPreloadItem>();
                     foreach (MonsterInfoConfigure monster in AvailableMonsters()) {
@@ -79,44 +149,72 @@ namespace StarCompanion.Features {
                         }
                         item.LegacyIds.Add(monster.Id);
                     }
-                    if (items.Count == 0) return false; // 配表未准备好时不要记为已完成。
+                    if (items.Count == 0) {
+                        ReportPortraitPreloadGate("暂未取得可加载的怪物资源目录，将稍后重试。");
+                        return false;
+                    }
                     _portraitPreloadItems.Clear();
                     foreach (PortraitPreloadItem item in items)
                         if (!MonsterPortraitCache.HasFile(item.Request.CacheKey, MonsterPortraitRosterPath)) _portraitPreloadItems.Add(item);
-                    if (_portraitPreloadItems.Count == 0) { _portraitPreloadChecked = version; return false; }
+                    if (_portraitPreloadItems.Count == 0) {
+                        _portraitPreloadChecked = version;
+                        _portraitPreloadProbePanel = null;
+                        SdkLog.Info("StarCompanion", "怪物资源缓存完整：" + items.Count + " 个文件，跳过加载询问。");
+                        return false;
+                    }
                     _portraitPreloadPanel = panel;
+                    _portraitPreloadPage = page;
                     _portraitPreloadVersion = version;
                     _portraitPreloadGeneration++;
                     _portraitPreloadStarted = false; _portraitPreloadButtonLocked = false;
                     _portraitPreloadFocusHeld = false; _portraitPreloadNext = 0f;
+                    _portraitPreloadWaitingForOfficialUi = false;
                     _portraitPreloadIndex = _portraitPreloadWritten = _portraitPreloadFailed = 0;
-                    if (atLogin && panel is LoginPanel lp && lp.ILoginComponent is UILogin_Com_Interaction_CN interaction) {
+                    _portraitPreloadDeadline = DateTime.UtcNow.AddSeconds(PortraitChoiceTimeoutSeconds);
+                    if (atLogin && panel is LoginPanel lp && lp.ILoginComponent is UILogin_Com_Interaction_CN interaction)
                         _portraitPreloadLoginButton = interaction.btn_StartGame;
-                    } else {
-                        SdkLog.Info("StarCompanion", "SDK 已在登录后初始化，改在首次首页询问是否加载怪物资源。");
-                    }
+                    // BasePanel.Close 在从 GRoot 移除页面前派发此信号，及时清理页面内弹窗。
+                    panel.onClose.AddListener(OnPortraitPreloadPanelClosed);
                     CreatePortraitPreloadView();
-                    SdkLog.Info("StarCompanion", "星伴桌宠需要加载资源：" + _portraitPreloadItems.Count + " 个文件");
+                    if (!PortraitPreloadViewAlive()) {
+                        DeferPortraitPreload("资源加载窗口未能上屏，已改为游戏内加载");
+                        return false;
+                    }
+                    SdkLog.Info("StarCompanion", "怪物资源加载窗口已挂载：" + (atLogin ? "LoginPanel" : "HomePanel") +
+                        "；页面层级=" + page!.sortingOrder + "；弹窗层级=" + _portraitPreloadView!.sortingOrder +
+                        "；缺失=" + _portraitPreloadItems.Count + " 个文件");
                 }
-                if (_portraitPreloadView == null || _portraitPreloadView.isDisposed || !_portraitPreloadView.isShowing || !_portraitPreloadView.visible) {
-                    // 窗口被游戏移除时视为本次延后加载，不反复弹出。
-                    DeferPortraitPreload(); return false;
+                if (!PortraitPreloadViewAlive()) {
+                    DeferPortraitPreload("资源加载窗口失效，已恢复游戏内加载"); return false;
                 }
-                UpdatePortraitPreloadView();
-                var root = GRoot.inst;
-                bool ownWindowOnTop = ReferenceEquals(root.GetTopWindow(), _portraitPreloadView) &&
-                    !root.modalWaiting && root.touchable;
-                if (!ownWindowOnTop) {
-                    // 原版公告/更新窗口优先；不把自己的弹窗算作需要等待的官方模态窗口。
-                    if (_portraitPreloadStarted && DateTime.UtcNow >= _portraitPreloadDeadline) {
-                        FinishPortraitPreload("资源加载超时，已保存成功项；剩余项在游戏内或下次启动补做"); return false;
+                bool officialBusy = PortraitOfficialUiBusy(page!);
+                if (officialBusy) {
+                    // 不覆盖原版确认窗口，不继续调度截图。已经开始的异步请求将在有效性检查后释放。
+                    _portraitPreloadView!.visible = false;
+                    if (!_portraitPreloadWaitingForOfficialUi) {
+                        _portraitPreloadWaitingForOfficialUi = true;
+                        SdkLog.Info("StarCompanion", "资源加载窗口暂时让位于原版窗口。");
+                    }
+                    if (DateTime.UtcNow >= _portraitPreloadDeadline) {
+                        if (_portraitPreloadStarted) FinishPortraitPreload("等待原版窗口超时，剩余项在游戏内补做");
+                        else DeferPortraitPreload("等待原版窗口超时，已改为游戏内加载");
+                        return false;
                     }
                     return true;
                 }
-                // 选择期间只屏蔽快捷键穿透，开始按钮在用户选择“现在加载”前不改状态。
+                _portraitPreloadWaitingForOfficialUi = false;
+                _portraitPreloadView!.visible = true;
+                KeepPortraitPreloadOnPageTop(page!, _portraitPreloadView);
+                UpdatePortraitPreloadView();
+                // 选择前不更改开始按钮；仅抑制登录键盘快捷键穿透遮罩。
                 if (_portraitPreloadPanel is LoginPanel) {
                     _portraitPreloadPanel.LoseFocus();
                     _portraitPreloadFocusHeld = true;
+                }
+                if (DateTime.UtcNow >= _portraitPreloadDeadline) {
+                    if (_portraitPreloadStarted) FinishPortraitPreload("资源加载超时，已保存成功项；剩余项在游戏内或下次启动补做");
+                    else DeferPortraitPreload("资源加载询问超时，已恢复游戏内加载");
+                    return false;
                 }
                 if (!_portraitPreloadStarted) return true;
                 if (_portraitPreloadButtonLocked && _portraitPreloadLoginButton != null && !_portraitPreloadLoginButton.isDisposed) {
@@ -124,7 +222,6 @@ namespace StarCompanion.Features {
                     _portraitPreloadLoginButton.grayed = true;
                 }
                 float now = Realtime();
-                if (DateTime.UtcNow >= _portraitPreloadDeadline) { FinishPortraitPreload("资源加载超时，已保存成功项；剩余项在游戏内或下次启动补做"); return false; }
                 if (_portraitPreloadBusy || _monsterPortraitBusy || now < _portraitPreloadNext) return true;
                 if (_portraitPreloadIndex >= _portraitPreloadItems.Count) { FinishPortraitPreload(null); return false; }
                 PortraitPreloadItem next = _portraitPreloadItems[_portraitPreloadIndex];
@@ -148,7 +245,8 @@ namespace StarCompanion.Features {
                     }
                 }
                 _portraitPreloadBusy = true;
-                LoadMonsterIdlePortraitAsync(_portraitPreloadGeneration, req).Forget();
+                try { LoadMonsterIdlePortraitAsync(_portraitPreloadGeneration, req).Forget(); }
+                catch (Exception) { _portraitPreloadBusy = false; throw; }
                 return true;
             } catch (Exception ex) {
                 if (!_portraitPreloadWarned) { _portraitPreloadWarned = true; SdkLog.Warn("StarCompanion", "怪物资源预加载暂不可用：" + ex.Message); }
@@ -157,14 +255,19 @@ namespace StarCompanion.Features {
             }
         }
 
-        // 弹窗复用原版 Common 的消息框底板和按钮，不依赖仅在首页初始化的 Hero 包。
+        // 弹窗优先复用原版 Common 的消息框底板，不依赖仅在首页初始化的 Hero 包。
         private void CreatePortraitPreloadView() {
             const float width = 680f, height = 340f;
-            var view = new Window { name = "StarCompanion_ResourceLoading", modal = true,
-                bringToFontOnClick = false };
+            GComponent page = _portraitPreloadPage ?? throw new InvalidOperationException("资源加载页面不存在");
+            // page 内部的排序独立于 GRoot。遮罩只覆盖所属页面，官方根窗口仍在其上方。
+            var view = new GComponent { name = "StarCompanion_ResourceLoading", opaque = true, touchable = true };
+            KeepPortraitPreloadOnPageTop(page, view);
             _portraitPreloadView = view;
+            _portraitPreloadShade = new GGraph { name = "StarCompanion_ResourceShade", touchable = false };
+            view.AddChild(_portraitPreloadShade);
             var shell = CreateOriginalPopupShell("星伴桌宠 · 资源加载", width, height, allowNativeAtLogin: true);
-            view.contentPane = shell;
+            _portraitPreloadShell = shell;
+            view.AddChild(shell);
             GComponent body = PopupBody(shell);
             _portraitPreloadViewWidth = _portraitPreloadViewHeight = -1f;
             _portraitPreloadViewWritten = _portraitPreloadViewFailed = -1;
@@ -178,14 +281,14 @@ namespace StarCompanion.Features {
             body.AddChild(_portraitPreloadMessage);
             float buttonWidth = (body.width - 56f) * .5f;
             float y = 174f;
-            UICom_PopUpWindow_Bottom? native = shell.GetChild("StarCompanion_NativeFrame") as UICom_PopUpWindow_Bottom;
-            if (native != null) {
-                native.btnsState.selectedIndex = 1;
-                native.closeButton.visible = false;
-                native.btn_Sure_Only.visible = false;
-            }
-            _portraitPreloadLoadNow = AddPortraitPreloadChoice(body, native?.btn_Sure, "现在加载", 20f, y, buttonWidth, 58f, BeginPortraitPreload);
-            _portraitPreloadLoadLater = AddPortraitPreloadChoice(body, native?.btn_Cancel, "在游戏内加载", 36f + buttonWidth, y, buttonWidth, 58f, DeferPortraitPreload);
+            // 复用原版背景，但不移动依附于原版控制器的按钮，避免 GearDisplay 隐藏按钮。
+            _portraitPreloadLoadNow = AddButton(body, "现在加载", 20f, y, buttonWidth, 58f, 20);
+            _portraitPreloadLoadLater = AddButton(body, "在游戏内加载", 36f + buttonWidth, y, buttonWidth, 58f, 20);
+            _portraitPreloadLoadNow.onClick.Add(() => {
+                try { BeginPortraitPreload(); }
+                catch (Exception ex) { DeferPortraitPreload("无法开始资源加载，已改为游戏内加载：" + ex.Message); }
+            });
+            _portraitPreloadLoadLater.onClick.Add(() => DeferPortraitPreload());
 
             // 只读 GButton：不可点击、不可拖动，也不使用 grayed（避免粉色填充被灰化）。
             float barWidth = body.width - 64f;
@@ -205,36 +308,33 @@ namespace StarCompanion.Features {
             _portraitPreloadText.touchable = false;
             progress.AddChild(_portraitPreloadTrack); progress.AddChild(_portraitPreloadFill); progress.AddChild(_portraitPreloadText);
             body.AddChild(progress);
-            // Window.Show 会通过 GRoot 正确管理原版模态层，不能用 sortingOrder 强行盖住官方公告。
-            view.Show();
+            // 完整构建后才挂载，避免错误时留下半成品文字或遮罩。
             UpdatePortraitPreloadView();
+            page.AddChild(view);
         }
 
-        private static GComponent AddPortraitPreloadChoice(GComponent body, GButton? native, string title,
-            float x, float y, float width, float height, Action action) {
-            GComponent button;
-            if (native != null && native.width > 0f && native.height > 0f) {
-                native.RemoveFromParent();
-                native.SetPivot(.5f, .5f, true);
-                float scale = Math.Min(width / native.width, height / native.height);
-                native.SetScale(scale, scale);
-                native.SetXY(x + width * .5f, y + height * .5f);
-                native.title = title;
-                native.visible = true;
-                native.touchable = true;
-                native.grayed = false;
-                body.AddChild(native);
-                button = native;
-            } else button = AddButton(body, title, x, y, width, height, 20);
-            button.onClick.Add(() => action());
-            return button;
+        private static void KeepPortraitPreloadOnPageTop(GComponent page, GComponent view) {
+            if (view.parent == page && page.GetChildAt(page.numChildren - 1) == view) return;
+            int highest = 0;
+            for (int i = 0; i < page.numChildren; i++) {
+                GObject child = page.GetChildAt(i);
+                if (!ReferenceEquals(child, view)) highest = Math.Max(highest, child.sortingOrder);
+            }
+            int target = highest == int.MaxValue ? highest : highest + 1;
+            if (view.sortingOrder != target) view.sortingOrder = target;
+        }
+
+        private void OnPortraitPreloadPanelClosed() {
+            // 页面切换并不代表用户选择延后；允许在首次首页重新询问。
+            CancelPortraitPreload();
+            _portraitPreloadProbePanel = null;
         }
 
         private void BeginPortraitPreload() {
             if (_portraitPreloadPanel == null || _portraitPreloadStarted || !PreloadEnabled ||
                 !UIManager.hasInstance || !ReferenceEquals(UIManager.inst.currentPanel, _portraitPreloadPanel)) return;
-            if (_portraitPreloadView == null || !ReferenceEquals(GRoot.inst.GetTopWindow(), _portraitPreloadView) ||
-                GRoot.inst.modalWaiting || !GRoot.inst.touchable) return;
+            if (!PortraitPreloadViewAlive() || !_portraitPreloadView!.visible ||
+                PortraitOfficialUiBusy(_portraitPreloadPage!)) return;
             _portraitPreloadDeadline = DateTime.UtcNow.AddMinutes(5);
             _portraitPreloadStarted = true;
             // 仅在用户明确选择预加载后记录并禁用原版开始按钮。
@@ -250,26 +350,33 @@ namespace StarCompanion.Features {
             _portraitPreloadMessage!.text = "正在加载星伴桌宠 Mod 所需资源。\n请稍候，完成后弹窗将自动关闭。";
             _portraitPreloadProgress!.visible = true;
             UpdatePortraitPreloadView();
+            SdkLog.Info("StarCompanion", "已选择现在加载怪物资源。");
         }
 
-        private void DeferPortraitPreload() {
+        private void DeferPortraitPreload(string? reason = null) {
             if (_portraitPreloadPanel == null) return;
             // 本次资源版本不再询问；怪物列表原有的生成/缓存流程不受影响。
             _portraitPreloadChecked = _portraitPreloadVersion;
             CancelPortraitPreload();
-            SdkLog.Info("StarCompanion", "已选择在游戏内加载怪物资源。");
+            if (reason == null) SdkLog.Info("StarCompanion", "已选择在游戏内加载怪物资源。");
+            else SdkLog.Warn("StarCompanion", reason);
         }
 
         private void UpdatePortraitPreloadView() {
-            if (_portraitPreloadView == null || _portraitPreloadView.isDisposed) return;
-            var root = GRoot.inst;
-            if (root.width != _portraitPreloadViewWidth || root.height != _portraitPreloadViewHeight) {
-                _portraitPreloadViewWidth = root.width; _portraitPreloadViewHeight = root.height;
-                float scale = Math.Min(1f, Math.Min(Math.Max(1f, root.width - 24f) / _portraitPreloadView.width,
-                    Math.Max(1f, root.height - 24f) / _portraitPreloadView.height));
-                _portraitPreloadView.SetScale(scale, scale);
-                _portraitPreloadView.SetXY((root.width - _portraitPreloadView.width * scale) * .5f,
-                    (root.height - _portraitPreloadView.height * scale) * .5f);
+            var view = _portraitPreloadView;
+            var page = _portraitPreloadPage;
+            var shell = _portraitPreloadShell;
+            if (view == null || view.isDisposed || page == null || page.isDisposed || shell == null || shell.isDisposed) return;
+            if (page.width != _portraitPreloadViewWidth || page.height != _portraitPreloadViewHeight) {
+                _portraitPreloadViewWidth = page.width; _portraitPreloadViewHeight = page.height;
+                view.SetXY(0f, 0f);
+                view.SetSize(page.width, page.height);
+                _portraitPreloadShade!.DrawRect(page.width, page.height, 0, Color.clear, new Color(0f, 0f, 0f, .45f));
+                float scale = Math.Min(1f, Math.Min(Math.Max(1f, page.width - 24f) / shell.width,
+                    Math.Max(1f, page.height - 24f) / shell.height));
+                shell.SetScale(scale, scale);
+                shell.SetXY((page.width - shell.width * scale) * .5f,
+                    (page.height - shell.height * scale) * .5f);
             }
             if (!_portraitPreloadStarted || (_portraitPreloadViewWritten == _portraitPreloadWritten &&
                 _portraitPreloadViewFailed == _portraitPreloadFailed)) return;
@@ -291,30 +398,37 @@ namespace StarCompanion.Features {
         }
 
         internal void CancelPortraitPreload() {
+            _portraitPreloadProbePanel = null;
             if (_portraitPreloadPanel == null) return;
             IBasePanel panel = _portraitPreloadPanel;
-            _portraitPreloadPanel = null; _portraitPreloadGeneration++;
+            GComponent? page = _portraitPreloadPage;
+            _portraitPreloadPanel = null; _portraitPreloadPage = null; _portraitPreloadGeneration++;
             _portraitPreloadStarted = false;
-            // 先移除自己的模态窗口，再恢复焦点；不能在模态层仍存在时判断恢复条件。
+            try { panel.onClose.RemoveListener(OnPortraitPreloadPanelClosed); } catch (Exception) { }
+            // 先使旧异步请求失效，再移除整个页面内遮罩。关闭过程中不创建新的 GRoot。
             var view = _portraitPreloadView;
-            _portraitPreloadView = null;
-            try { if (view != null && !view.isDisposed && view.isShowing) view.HideImmediately(); } catch (Exception) { }
+            _portraitPreloadView = null; _portraitPreloadShell = null; _portraitPreloadShade = null;
+            try { if (view != null && !view.isDisposed) view.RemoveFromParent(); } catch (Exception) { }
             try { if (view != null && !view.isDisposed) view.Dispose(); } catch (Exception) { }
             try {
                 if (_portraitPreloadButtonLocked && _portraitPreloadLoginButton != null && !_portraitPreloadLoginButton.isDisposed) {
                     _portraitPreloadLoginButton.touchable = _portraitPreloadButtonTouchable;
                     _portraitPreloadLoginButton.grayed = _portraitPreloadButtonGrayed;
                 }
+            } catch (Exception) { }
+            try {
                 if (_portraitPreloadFocusHeld && panel is LoginPanel && UIManager.hasInstance &&
-                    ReferenceEquals(UIManager.inst.currentPanel, panel) && !GRoot.inst.hasModalWindow && !GRoot.inst.modalWaiting)
-                    panel.ResumeFocus();
+                    ReferenceEquals(UIManager.inst.currentPanel, panel) && PortraitPageReady(panel, page) &&
+                    !PortraitOfficialUiBusy(page!)) panel.ResumeFocus();
             } catch (Exception) { }
             _portraitPreloadFocusHeld = _portraitPreloadButtonLocked = false;
+            _portraitPreloadWaitingForOfficialUi = false;
             _portraitPreloadMessage = _portraitPreloadText = null;
             _portraitPreloadLoadNow = _portraitPreloadLoadLater = null;
             _portraitPreloadProgress = null;
             _portraitPreloadTrack = _portraitPreloadFill = null;
             _portraitPreloadLoginButton = null; _portraitPreloadItems.Clear();
+            // _portraitPreloadBusy 由异步 finally 清理，不允许下一队列抢占尚未释放的资源。
         }
     }
 }
