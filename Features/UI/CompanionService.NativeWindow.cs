@@ -9,7 +9,7 @@ namespace StarCompanion.Features {
         private bool _pendingNativeMenuOpen;
         private const float PopupHeaderHeight = 64f;
         private const float PortraitPopupHeaderHeight = 84f;
-        private const int PortraitPopupTitleSize = 40;
+        private const int PortraitPopupTitleSize = 30;
         private const float PopupSideInset = 18f;
         private const float PopupBottomInset = 16f;
         // FairyGUI 逻辑坐标：4 单位约等于 96 DPI、100% 缩放下的 1 mm。
@@ -42,11 +42,10 @@ namespace StarCompanion.Features {
                     GTextField? text = frame.GetTextField();
                     if (allowNativeAtLogin && text != null) {
                         // 和 MessageBoxWindow.OnShown 一样直接设置原版 GLabel.title。
-                        // 保留模板的 font、color、渐变、描边及阴影；只放大字号。
+                        // 保留模板的 font、字号、color、渐变、描边及阴影。
                         frame.title = title;
                         text.visible = true;
                         text.touchable = false;
-                        frame.titleFontSize = Math.Max(PortraitPopupTitleSize, frame.titleFontSize);
                         // 原版 title 为直接子节点时，按放大后的标题栏重新居中。
                         // 若标题由嵌套组件提供，则保留其原版布局关系。
                         if (ReferenceEquals(text.parent, frame)) {
