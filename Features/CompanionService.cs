@@ -67,6 +67,11 @@ namespace StarCompanion.Features {
         internal CompanionService(ModBase owner) { _owner = owner; }
 
         internal void Tick() {
+            if (_slotIndex == 0) {
+                InitConfig();
+                // 登录页优先，若 SDK 在首页才初始化，则先完成预加载再挂载桌宠。
+                if (TickPortraitPreload()) { ObserveLoginEntrance(); return; }
+            }
             TickSingle();
             if (_slotIndex == 0) {
                 RebuildAdditionalCompanionsIfNeeded();
@@ -141,6 +146,7 @@ namespace StarCompanion.Features {
                 config.SetDefault("companion.exportActionSoundCatalog", false, ConfigDoc.All("开发用：打开动作列表时导出游戏音效和 Bank 配表 ID"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
                 config.SetDefault("companion.heroSortAscending", false, ConfigDoc.All("角色列表是否升序（默认降序）"));
+                config.SetDefault("companion.preloadMonsterPortraits", true, ConfigDoc.All("静态缩略图模式：登录前自动加载缺失的怪物资源；SDK 延迟初始化时在首页补做"));
                 config.SetDefault("companion.monsterPortraitMode", 0, ConfigDoc.All("怪物列表显示模式：0 高清截图及磁盘缓存（0.1.31）；1 冻结待机首帧、按需加载（0.1.32）。关闭并重新打开怪物列表生效"));
                 config.SaveIfDirty();
                 _shown = config.GetBool("companion.visible", true);
@@ -371,6 +377,7 @@ namespace StarCompanion.Features {
         }
 
         public void Dispose() {
+            if (_slotIndex == 0) CancelPortraitPreload();
             Detach();
             if (_slotIndex == 0) {
                 foreach (CompanionService pet in _otherCompanions) pet.Dispose();

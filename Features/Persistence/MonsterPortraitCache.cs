@@ -125,6 +125,33 @@ namespace StarCompanion.Features {
             return new Pixels(croppedWidth, croppedHeight, cropped);
         }
 
+        // 预加载检查只读取文件头和长度，不上传纹理或分配整张 RGBA。
+        // 完整校验仍由正常 Read 在显示时执行；损坏的正文届时自动重建。
+        internal static bool HasFile(string key, string? rosterPath) {
+            try { return RawHasFile(PathFor(key, rosterPath)); }
+            catch (Exception) {
+                // 少数 HybridCLR 版本不支持 FileStream 的部分成员；不要因此全量重建。
+                // 退回已经在旧版本正常使用的 File.Exists，正文仍由 Read 验证。
+                try { return File.Exists(PathFor(key, rosterPath)); } catch (Exception) { return false; }
+            }
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool RawHasFile(string path) {
+            if (!File.Exists(path)) return false;
+            using (var stream = File.OpenRead(path)) {
+                var header = new byte[HeaderSize];
+                int read = 0;
+                while (read < HeaderSize) {
+                    int n = stream.Read(header, read, HeaderSize - read);
+                    if (n <= 0) return false;
+                    read += n;
+                }
+                if (Get(header, 0) != Magic) return false;
+                int width = (int)Get(header, 4), height = (int)Get(header, 8);
+                return ValidDimensions(width, height) && stream.Length == HeaderSize + width * height * 4L;
+            }
+        }
+
         internal static Pixels? Read(string key, string? rosterPath, out string reason) {
             reason = "";
             try {

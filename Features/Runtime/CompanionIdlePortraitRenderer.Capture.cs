@@ -19,7 +19,7 @@ namespace StarCompanion.Features {
         // 原版 StageCamera.CheckMainCamera 为 UI 指定 Renderer 3；
         // UI.RenderTextureManager.ShowRenderTexture 为独立预览指定 Renderer 2。
         // 不修改原版相机、RendererData 或主相机堆栈，独立 Base 相机只输出到自己的 RT。
-        internal static async UniTask<CaptureResult> CaptureAsync(FrozenPose pose, Func<bool> stillVisible) {
+        internal static async UniTask<CaptureResult> CaptureAsync(FrozenPose pose, Func<bool> stillVisible, bool createImage = true) {
             var result = new CaptureResult();
             GameObject? cameraObject = null;
             Camera? camera = null;
@@ -106,8 +106,10 @@ namespace StarCompanion.Features {
                         }
                         result.Pixels = cropped;
                         _preferredPortraitRenderer = renderer;
-                        result.Image = CreateImage(result.Pixels, out string uploadError);
-                        result.Reason = result.Image == null ? prefix + "已取得静态像素，上传失败：" + uploadError : "";
+                        if (createImage) {
+                            result.Image = CreateImage(result.Pixels, out string uploadError);
+                            result.Reason = result.Image == null ? prefix + "已取得静态像素，上传失败：" + uploadError : "";
+                        }
                         // 即使上传失败也保存验证过的像素，由调用方保留冻结模型显示。
                         return result;
                     } catch (Exception ex) {

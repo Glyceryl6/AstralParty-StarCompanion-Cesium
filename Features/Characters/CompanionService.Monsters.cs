@@ -52,7 +52,7 @@ namespace StarCompanion.Features {
         private static SkinStandingPaintingConfigureItem? MonsterSkin(MonsterInfoConfigure monster) {
             try {
                 // 与 InternalAssetManager.PreLoadMonsterAsset 相同的怪物立绘选择方式。
-                var cards = GameLogicManager.inst?.heroCard;
+                var cards = GameLogicManager.hasInstance ? GameLogicManager.inst.heroCard : null;
                 if (cards != null) {
                     SkinStandingPaintingConfigureItem? configured =
                         cards.GetConfigStandingPainting(0, 0, monster.StandingPainting);
@@ -61,7 +61,11 @@ namespace StarCompanion.Features {
                 if (StaticConfigure.Skin?.StandingPaintingDict != null &&
                     StaticConfigure.Skin.StandingPaintingDict.TryGetValue(monster.StandingPainting,
                         out var group) && group.SkinStandingPaintingConfigureItems.Count > 0)
+                {
+                    foreach (var item in group.SkinStandingPaintingConfigureItems)
+                        if (item.IsDefault) return item;
                     return group.SkinStandingPaintingConfigureItems[0];
+                }
             } catch (Exception) { /* 未装载的怪物留给下一次 UI 初始化。 */ }
             return null;
         }

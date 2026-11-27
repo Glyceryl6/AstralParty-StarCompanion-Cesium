@@ -23,6 +23,7 @@ namespace StarCompanion.Features {
 
         private sealed class MonsterPortraitRequest {
             internal int MonsterId;
+            internal bool Preload;
             internal int Row;
             internal SkinStandingPaintingConfigureItem Skin = null!;
             internal TextureLoader Loader = null!;
@@ -75,6 +76,7 @@ namespace StarCompanion.Features {
 
         // 可视范围只决定加载顺序，不决定请求是否有效或已生成图片的寿命。
         private bool PortraitRequestActive(int generation, MonsterPortraitRequest req) =>
+            req.Preload ? PreloadRequestActive(generation) :
             generation == _monsterPortraitGeneration && _submenuKind == "monster" &&
             _submenu != null && !_submenu.isDisposed && _submenu.parent != null &&
             _shown && _home != null && UIManager.hasInstance && UIManager.inst.currentPanel == _home &&
@@ -176,6 +178,7 @@ namespace StarCompanion.Features {
         }
 
         private void PumpMonsterPortraitQueue() {
+            if ((_rootCompanion ?? this)._portraitPreloadPanel != null) return;
             if (!_monsterUseSnapshot) { PumpFrozenMonsterPortraitQueue(); return; }
             if (_monsterPortraitComplete || _monsterPortraitRequests.Count == 0 ||
                 _submenuKind != "monster" || _submenu == null || _submenu.isDisposed ||
@@ -462,7 +465,7 @@ namespace StarCompanion.Features {
                 bool prepared = false;
                 if (roleAsset != null) {
                     try {
-                        prepared = _monsterUseSnapshot ? await TryPreparePortraitAsset(generation, req, pose, roleAsset, false) :
+                        prepared = (req.Preload || _monsterUseSnapshot) ? await TryPreparePortraitAsset(generation, req, pose, roleAsset, false) :
                             await TryPrepareFrozenPortraitAsset(generation, req, pose, roleAsset, false);
                         if (!prepared) roleError = pose.LastFailure;
                     } catch (Exception ex) {
@@ -479,7 +482,7 @@ namespace StarCompanion.Features {
                         // 不再把非 AnimationClip 的返回值直接当成最终失败。
                         // 若此键实际返回 CharacterAsset 或控制器，也按完整动画处理。
                         if (idle.Status == AsyncOperationStatus.Succeeded) {
-                            prepared = _monsterUseSnapshot ? await TryPreparePortraitAsset(generation, req, pose, idle.Result, true) :
+                            prepared = (req.Preload || _monsterUseSnapshot) ? await TryPreparePortraitAsset(generation, req, pose, idle.Result, true) :
                                 await TryPrepareFrozenPortraitAsset(generation, req, pose, idle.Result, true);
                             if (!prepared) idleError = pose.LastFailure;
                         } else idleError = "加载状态=" + idle.Status;
@@ -489,7 +492,7 @@ namespace StarCompanion.Features {
                 if (!prepared) throw new InvalidOperationException("未得到完整待机姿态；角色资源[" +
                     roleError + "]；独立 Idle[" + idleError + "]");
 
-                if (!_monsterUseSnapshot) {
+                if (!req.Preload && !_monsterUseSnapshot) {
                     if (!CompanionIdlePortraitRenderer.AttachFrozenPose(pose, req.Loader, out attachedGraph))
                         throw new InvalidOperationException("冻结待机姿态显示失败");
                     req.Pose = pose; req.FrozenGraph = attachedGraph;
@@ -503,12 +506,19 @@ namespace StarCompanion.Features {
 
                 // 使用独立 URP 相机按正常帧渲染，避免共用默认 CaptureCamera 的全透明结果。
                 var capture = await CompanionIdlePortraitRenderer.CaptureAsync(pose,
-                    () => PortraitRequestActive(generation, req));
+                    () => PortraitRequestActive(generation, req), createImage: !req.Preload);
                 NTexture? image = capture.Image;
                 MonsterPortraitCache.Pixels? pixels = capture.Pixels;
                 string captureError = capture.Reason;
                 if (!PortraitRequestActive(generation, req)) {
                     if (image != null) CompanionIdlePortraitRenderer.Release(image);
+                    return;
+                }
+                // 登录前只写像素，不创建/保留供 UI 使用的 NTexture 或冻结实例。
+                if (req.Preload) {
+                    if (image != null) CompanionIdlePortraitRenderer.Release(image);
+                    SaveMonsterPortraitPixels(req, pixels, captureError);
+                    if (!req.Persisted) throw new InvalidOperationException(req.CacheIssue);
                     return;
                 }
                 if (image != null) {
@@ -550,7 +560,8 @@ namespace StarCompanion.Features {
                 if (hasIdle) { try { Addressables.Release(idle); } catch (Exception) { } }
                 if (hasRole) { try { Addressables.Release(role); } catch (Exception) { } }
                 if (hasPrefab) { try { Addressables.Release(prefab); } catch (Exception) { } }
-                _monsterPortraitBusy = false;
+                if (req.Preload) _portraitPreloadBusy = false;
+                else _monsterPortraitBusy = false;
             }
         }
 
