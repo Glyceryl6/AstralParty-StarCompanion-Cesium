@@ -69,8 +69,15 @@ namespace StarCompanion.Features {
         internal void Tick() {
             if (_slotIndex == 0) {
                 InitConfig();
-                // 登录页优先，若 SDK 在首页才初始化，则先完成预加载再挂载桌宠。
-                if (TickPortraitPreload()) { ObserveLoginEntrance(); return; }
+                // 缓存询问独立于桌宠生命周期。SDK 延迟到首页时也不能因此阻断桌宠挂载。
+                try { TickPortraitPreload(); }
+                catch (Exception ex) {
+                    CancelPortraitPreload();
+                    if (!_portraitPreloadWarned) {
+                        _portraitPreloadWarned = true;
+                        SdkLog.Warn("StarCompanion", "资源加载入口异常，继续正常初始化桌宠：" + ex.Message);
+                    }
+                }
             }
             TickSingle();
             if (_slotIndex == 0) {
@@ -100,7 +107,7 @@ namespace StarCompanion.Features {
                 ObserveLoginEntrance();
                 if (!UIManager.hasInstance || !(_shown && UIManager.inst.currentPanel is HomePanel home) ||
                     home.UIObject == null || home.UIObject.isDisposed) {
-                    Detach();
+                    if (_home != null || _host != null) Detach();
                     return;
                 }
                 if (_home != home || _host == null || _host.isDisposed || _host.parent == null) Mount(home);

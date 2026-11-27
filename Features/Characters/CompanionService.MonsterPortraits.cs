@@ -179,7 +179,7 @@ namespace StarCompanion.Features {
 
         private void PumpMonsterPortraitQueue() {
             var preloadOwner = _rootCompanion ?? this;
-            if (preloadOwner._portraitPreloadPanel != null || preloadOwner._portraitPreloadBusy) return;
+            if (preloadOwner._portraitPreloadStarted || preloadOwner._portraitPreloadBusy) return;
             if (!_monsterUseSnapshot) { PumpFrozenMonsterPortraitQueue(); return; }
             if (_monsterPortraitComplete || _monsterPortraitRequests.Count == 0 ||
                 _submenuKind != "monster" || _submenu == null || _submenu.isDisposed ||
@@ -556,8 +556,8 @@ namespace StarCompanion.Features {
                     req.LastError = ex.Message + "；CharacterAsset=" + roleKey + "；Idle=" + idleKey;
                 }
             } finally {
-                if (pose != null) pose.Dispose(attachedGraph);
-                CompanionUnityCalls.Destroy(copy);
+                try { if (pose != null) pose.Dispose(attachedGraph); } catch (Exception) { }
+                try { CompanionUnityCalls.Destroy(copy); } catch (Exception) { }
                 if (hasIdle) { try { Addressables.Release(idle); } catch (Exception) { } }
                 if (hasRole) { try { Addressables.Release(role); } catch (Exception) { } }
                 if (hasPrefab) { try { Addressables.Release(prefab); } catch (Exception) { } }
