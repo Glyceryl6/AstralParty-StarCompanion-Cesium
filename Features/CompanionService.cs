@@ -68,6 +68,7 @@ namespace StarCompanion.Features {
 
         internal void Tick() {
             if (_slotIndex == 0) {
+                _portraitTextureWorkUsed = false;
                 InitConfig();
                 // 缓存询问独立于桌宠生命周期。SDK 延迟到首页时也不能因此阻断桌宠挂载。
                 try { TickPortraitPreload(); }
@@ -83,6 +84,7 @@ namespace StarCompanion.Features {
             if (_slotIndex == 0) {
                 RebuildAdditionalCompanionsIfNeeded();
                 TickAdditionalCompanions();
+                TickMonsterPortraitWarmup();
             }
         }
 

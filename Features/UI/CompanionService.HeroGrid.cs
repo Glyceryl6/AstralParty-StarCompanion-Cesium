@@ -144,10 +144,8 @@ namespace StarCompanion.Features {
             AddSubjectPreviewFooter(body);
             UpdateHeroGridScroll(_heroGridScroll);
             OpenSubMenu(anchor, panel, monsters ? "monster" : "hero");
-            if (monsters) {
-                PrimeMonsterPortraitCache();
-                PumpMonsterPortraitQueue();
-            }
+            // 将磁盘读取及上传留给下一次 Tick，窗口构建的当前帧不做纹理工作。
+            if (monsters) PrimeMonsterPortraitCache();
         }
 
         private void ChangeHeroSort(int mode, bool toggleOrder = false) {

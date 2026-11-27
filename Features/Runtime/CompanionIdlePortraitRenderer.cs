@@ -378,7 +378,9 @@ namespace StarCompanion.Features {
                         RawSetPixels(bitmap, colors);
                     }
                 }
-                RawApply(bitmap);
+                // 最终静态显示纹理不再需要 CPU 像素副本；继续使用已隔离的 Apply 重载。
+                // HybridCLR 不支持时保留旧的 Apply 路径，不影响有效图片显示。
+                try { RawApplyMipChain(bitmap); } catch (Exception) { RawApply(bitmap); }
                 try { RawClamp(bitmap); } catch (Exception) { }
                 try { RawBilinear(bitmap); } catch (Exception) { }
                 var image = new NTexture(bitmap) { destroyMethod = DestroyMethod.None };

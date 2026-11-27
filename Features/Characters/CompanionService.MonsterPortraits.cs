@@ -50,7 +50,14 @@ namespace StarCompanion.Features {
         private readonly List<MonsterPortraitRequest> _monsterPortraitRequests =
             new List<MonsterPortraitRequest>();
         private const int MonsterPortraitMaxAttempts = 2;
-        private const int MonsterPortraitCacheHitsPerTick = 8;
+        // 全部桌宠共用每次 Update 的磁盘读取/纹理上传预算；不在窗口构造时批量上传。
+        private bool _portraitTextureWorkUsed;
+        private const int MonsterPortraitWarmLimit = 12;
+        private readonly List<MonsterPortraitRequest> _portraitWarmQueue = new List<MonsterPortraitRequest>();
+        private string _portraitWarmVersion = "";
+        private int _portraitWarmIndex;
+        private float _portraitWarmNext;
+        private bool _portraitWarmFailed;
         private const int MonsterPortraitPreloadRows = 1;
         private const int MonsterPortraitRetainRows = 2;
         // 本次窗口固定一种模式，热重载只在下一次打开时生效，避免异步请求交叉。
@@ -158,22 +165,78 @@ namespace StarCompanion.Features {
             return false;
         }
 
-        // 打开窗口的同一帧挂回全部内存缓存，并优先读取可视区域的磁盘图片。
-        // 不必等逐帧生成队列处理完前面的缺图项，已缓存图片不会出现先空后亮。
+        // 打开窗口时只准备资源键和回收过期资源，不同步读盘或生成 mip/上传纹理。
         private void PrimeMonsterPortraitCache() {
             if (!_monsterUseSnapshot || _submenuKind != "monster" || _submenu == null || _submenu.isDisposed || _submenu.parent == null)
                 return;
             foreach (MonsterPortraitRequest req in _monsterPortraitRequests) PrepareMonsterPortraitKey(req);
-            foreach (MonsterPortraitRequest req in _monsterPortraitRequests) TryRestoreMonsterPortraitSession(req);
-            // 资源版本/目录变化后，释放已不属于当前目录的旧会话项。
+            var valid = new HashSet<string>(StringComparer.Ordinal);
+            foreach (MonsterPortraitRequest req in _monsterPortraitRequests) valid.Add(req.CacheKey);
             for (int i = MonsterPortraitSession.Count - 1; i >= 0; i--) {
                 MonsterPortraitRequest old = MonsterPortraitSession[i];
-                if (_monsterPortraitRequests.Exists(req => req.CacheKey == old.CacheKey)) continue;
+                if (valid.Contains(old.CacheKey)) continue;
                 ReleaseMonsterPortrait(old);
                 MonsterPortraitSession.RemoveAt(i);
             }
-            foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
-                if (!req.Ready && MonsterPortraitDistance(req) == 0) CheckMonsterPortraitDisk(req);
+        }
+
+        // 在首页空闲时预热最前面的少量静态图片。只读已有缓存，不生成怪物、不截图，
+        // 不要求等待预热完成；正在使用菜单、预加载或切换页面时立即停止调度。
+        private void TickMonsterPortraitWarmup() {
+            if (_slotIndex != 0 || _portraitTextureWorkUsed || !PreloadEnabled ||
+                _portraitPreloadPanel != null || _portraitPreloadBusy || !_shown || _home == null ||
+                _home.UIObject == null || _home.UIObject.isDisposed || !_home.UIObject.onStage ||
+                _menu != null || _submenu != null || _monsterPortraitBusy || _animationLoading ||
+                !UIManager.hasInstance || UIManager.inst.currentPanel != _home ||
+                _otherCompanions.Exists(pet => pet._menu != null || pet._submenu != null || pet._monsterPortraitBusy || pet._animationLoading)) return;
+            try {
+                if (PortraitOfficialUiBusy(_home.UIObject)) return;
+                string version = GameSettings.APP_VERSION + "|" + GameSettings.RES_VERSION + "|" +
+                    GameSettings.HarmonyType + "|" + AddressableLabel.GetPlatformLabel();
+                // 资源检查未结束（包括官方更新阶段）不抢占磁盘或 GPU。
+                if (_portraitPreloadChecked != version) return;
+                float now = Realtime();
+                if (_portraitWarmVersion != version) {
+                    _portraitWarmVersion = version;
+                    _portraitWarmQueue.Clear(); _portraitWarmIndex = 0;
+                    _portraitWarmNext = now + 1f;
+                    _portraitWarmFailed = false;
+                    var keys = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (MonsterInfoConfigure monster in AvailableMonsters()) {
+                        var skin = MonsterSkin(monster);
+                        if (skin == null) continue;
+                        var req = new MonsterPortraitRequest { MonsterId = monster.Id, Skin = skin };
+                        PrepareMonsterPortraitKey(req);
+                        if (!req.DiskEligible || !keys.Add(req.CacheKey)) continue;
+                        _portraitWarmQueue.Add(req);
+                        if (_portraitWarmQueue.Count >= MonsterPortraitWarmLimit) break;
+                    }
+                    return;
+                }
+                if (_portraitWarmFailed || now < _portraitWarmNext || _portraitWarmIndex >= _portraitWarmQueue.Count) return;
+                var next = _portraitWarmQueue[_portraitWarmIndex++];
+                _portraitWarmNext = now + .08f;
+                if (MonsterPortraitSession.Exists(old => old.CacheKey == next.CacheKey && old.Ready)) return;
+                // 已经通过资源检查；损坏/缺失文件留给正常列表重试，不在预热阶段生成。
+                _portraitTextureWorkUsed = true;
+                var pixels = MonsterPortraitCache.Read(next.CacheKey, MonsterPortraitRosterPath, out _);
+                if (pixels == null) return;
+                var image = CompanionIdlePortraitRenderer.CreateImage(pixels, out _);
+                if (image == null) return;
+                try {
+                    next.SharedImage = new SharedMonsterPortrait(image) { Owners = 1 };
+                    next.CacheChecked = next.Persisted = true;
+                    next.CacheSource = "memory";
+                    MonsterPortraitSession.Add(next);
+                } catch (Exception) {
+                    // 缓存所有权尚未成功转交。
+                    next.SharedImage = null;
+                    CompanionIdlePortraitRenderer.Release(image);
+                    throw;
+                }
+            } catch (Exception ex) {
+                _portraitWarmFailed = true;
+                SdkLog.Warn("StarCompanion", "怪物图片预热暂不可用，打开列表时继续读取：" + ex.Message);
             }
         }
 
@@ -184,30 +247,35 @@ namespace StarCompanion.Features {
             if (_monsterPortraitComplete || _monsterPortraitRequests.Count == 0 ||
                 _submenuKind != "monster" || _submenu == null || _submenu.isDisposed ||
                 _submenu.parent == null || !_shown || _home == null || !UIManager.hasInstance ||
-                UIManager.inst.currentPanel != _home) return;
+                UIManager.inst.currentPanel != _home || preloadOwner._portraitTextureWorkUsed) return;
 
-            // 静态缓存读取与动画生成分开调度。即使某个请求缺图或正在生成，
-            // 其他已缓存图片也可以继续加载；不让队首的缺图挡住后面的缓存。
-            for (int batch = 0; batch < MonsterPortraitCacheHitsPerTick; batch++) {
-                MonsterPortraitRequest? next = null;
-                int distance = int.MaxValue;
-                foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
-                    if (req.Ready || req.CacheChecked || !PortraitRequestActive(_monsterPortraitGeneration, req)) continue;
-                    int d = MonsterPortraitDistance(req);
-                    if (d < distance) { next = req; distance = d; }
-                }
-                if (next == null) break;
+            // 每帧优先处理最接近可视范围的一个任务。会话命中只绑定纹理；磁盘命中则读取并上传一张。
+            MonsterPortraitRequest? next = null;
+            int bestDistance = int.MaxValue;
+            foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
+                if (req.Ready || req.CacheChecked || !PortraitRequestActive(_monsterPortraitGeneration, req)) continue;
+                int distance = MonsterPortraitDistance(req);
+                if (next == null || distance < bestDistance) { next = req; bestDistance = distance; }
+            }
+            if (next != null) {
+                preloadOwner._portraitTextureWorkUsed = true;
                 PrepareMonsterPortraitKey(next);
                 if (!TryRestoreMonsterPortraitSession(next)) CheckMonsterPortraitDisk(next);
+                return;
             }
             if (_monsterPortraitBusy) return;
             float now = Realtime();
             MonsterPortraitRequest? generate = null;
-            int bestDistance = int.MaxValue;
+            bestDistance = int.MaxValue;
             bool pending = false;
             foreach (MonsterPortraitRequest req in _monsterPortraitRequests) {
                 if (!PortraitRequestActive(_monsterPortraitGeneration, req) || req.Ready) continue;
-                if (TryShareMonsterPortraitImage(req) || req.Attempts >= MonsterPortraitMaxAttempts) continue;
+                // 磁盘缺失时同资源的其他请求仍可在第一张生成完成后共享。
+                if (TryShareMonsterPortraitImage(req)) {
+                    preloadOwner._portraitTextureWorkUsed = true;
+                    return;
+                }
+                if (req.Attempts >= MonsterPortraitMaxAttempts) continue;
                 pending = true;
                 if (!req.CacheChecked || now < req.RetryAt) continue;
                 int distance = MonsterPortraitDistance(req);
@@ -217,6 +285,7 @@ namespace StarCompanion.Features {
                 }
             }
             if (generate != null) {
+                preloadOwner._portraitTextureWorkUsed = true;
                 _monsterPortraitBusy = true;
                 LoadMonsterIdlePortraitAsync(_monsterPortraitGeneration, generate).Forget();
             } else if (!pending) {
@@ -675,6 +744,9 @@ namespace StarCompanion.Features {
             foreach (MonsterPortraitRequest req in MonsterPortraitSession) ReleaseMonsterPortrait(req);
             MonsterPortraitSession.Clear();
             _monsterPortraitParkFailureReported = false;
+            _portraitWarmQueue.Clear();
+            _portraitWarmVersion = "";
+            _portraitWarmIndex = 0;
         }
 
         private void ReleaseMonsterPortraits() {
