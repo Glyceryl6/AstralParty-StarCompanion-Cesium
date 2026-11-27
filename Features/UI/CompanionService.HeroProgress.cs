@@ -28,34 +28,6 @@ namespace StarCompanion.Features {
             catch (Exception) { return hero; }
         }
 
-        private static bool TryAddContractCardBackground(GComponent card, float width, float height) {
-            if (!_nativeUiReady) return false;
-            UIHero_Button_Hero? native = null;
-            try {
-                native = UIHero_Button_Hero.CreateInstance();
-                if (native == null || native.width <= 0f || native.height <= 0f) return false;
-                native.name = "StarCompanion_ContractBackground";
-                native.breakthrough.selectedIndex = 1;
-                native.Collaborate.selectedIndex = 0;
-                // 不调用 Refresh（它会加载角色头像及特效）；只留下原版背景/边框层。
-                native.com_Loader.Ultimate.selectedIndex = 0;
-                native.com_Loader.loader_Character.visible = false;
-                native.com_Loader.graph_Effect.visible = false;
-                native.com_Loader.com_Qulity.visible = false;
-                native.txt_chrname.visible = false;
-                native.txt_Trial.visible = false;
-                native.btn_Collect.visible = false;
-                native.com_show.visible = false;
-                native.touchable = false;
-                native.SetPivot(0f, 0f, false);
-                native.SetScale(width / native.width, height / native.height);
-                native.SetXY(0f, 0f);
-                card.AddChild(native);
-                return true;
-            } catch (Exception) { return false; }
-            finally { try { if (native != null && native.parent == null && !native.isDisposed) native.Dispose(); } catch (Exception) { } }
-        }
-
         private void AddHeroProgressDecoration(GComponent card, HeroCardData hero, float width,
             float height, float inset) {
             int maxFavor = MaxFriendshipLevel();
@@ -67,10 +39,13 @@ namespace StarCompanion.Features {
             if (talent != null && pve!.IsTalentUnlock(talent.Id)) pveStatus = 3;
             string favorTip = deepened ? "友情加深" : hero.LV == FriendshipDeepeningLevel ? "友情加深经验" : "友情等级";
             string pveTip = pveStatus == 3 ? "潜能激发" : "PVE 等级";
-            float badgeWidth = Math.Max(1f, (width - 2f * inset - 30f - 6f) * .5f);
-            AddHeroProgressBadge(card, 1, deepened, favor, favorTip, inset, inset, badgeWidth);
-            AddHeroProgressBadge(card, pveStatus, false, pve?.Level ?? 0, pveTip,
-                inset + badgeWidth + 6f, inset, badgeWidth);
+            // 与 UIHero_Button_Hero.RefreshSortShow 一致：默认不显示等级图标。
+            // 单个图标统一在右上角，选中勾移到左上角，不再平分宽度。
+            float badgeWidth = Math.Max(1f, Math.Min(96f, width - 2f * inset - 30f));
+            if (_heroSortMode == 1)
+                AddHeroProgressBadge(card, 1, deepened, favor, favorTip, width - inset, inset, badgeWidth);
+            else if (_heroSortMode == 2)
+                AddHeroProgressBadge(card, pveStatus, deepened, pve?.Level ?? 0, pveTip, width - inset, inset, badgeWidth);
 
             // 默认与友情排序显示友情经验；PVE 排序显示对应的 PVE 经验。
             bool pveExp = _heroSortMode == 2;
@@ -105,7 +80,7 @@ namespace StarCompanion.Features {
         }
 
         private static void AddHeroProgressBadge(GComponent card, int status, bool deepened,
-            int level, string tip, float x, float y, float maxWidth) {
+            int level, string tip, float right, float y, float maxWidth) {
             UIHero_com_show? badge = null;
             if (_nativeUiReady) {
                 try {
@@ -117,8 +92,10 @@ namespace StarCompanion.Features {
                         float scale = Math.Min(maxWidth / badge.width, 35f / badge.height);
                         badge.SetPivot(0f, 0f, false);
                         badge.SetScale(scale, scale);
-                        badge.SetXY(x, y);
+                        badge.SetXY(right - badge.width * scale, y);
+                        badge.visible = true;
                         badge.touchable = false;
+                        badge.name = "StarCompanion_HeroProgressBadge";
                         badge.tooltips = tip;
                         card.AddChild(badge);
                         return;
@@ -127,7 +104,9 @@ namespace StarCompanion.Features {
                 finally { try { if (badge != null && badge.parent == null && !badge.isDisposed) badge.Dispose(); } catch (Exception) { } }
             }
             var text = MakeLabel((status == 1 ? (deepened ? "♥+" : "♥") : (status == 3 ? "PVE+" : "PVE")) + " " + level,
-                x, y, maxWidth, 26f, 15);
+                right - maxWidth, y, maxWidth, 26f, 15);
+            text.align = AlignType.Right;
+            text.verticalAlign = VertAlignType.Middle;
             text.color = new Color(.97f,.85f,.59f,1f);
             text.stroke = 1.5f; text.strokeColor = Color.black;
             text.touchable = false;

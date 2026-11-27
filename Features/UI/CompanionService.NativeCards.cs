@@ -27,10 +27,8 @@ namespace StarCompanion.Features {
             float nameHeight = heroCard ? 80f : enlargedPortraitCard ? 64f : 52f;
             float portraitHeight = Math.Max(30f, height - nameHeight - inset * 2f);
             var frame = new GGraph { name = "StarCompanion_CardFrame", touchable = false };
-            if (contracted) {
-                // 直接使用原版契约卡片的背景控制器；立绘与名称仍沿用 Mod 的独立布局。
-                frame.data = TryAddContractCardBackground(card, width, height) ? "contract_native" : "contract_fallback";
-            }
+            // 不再复制整个原版 Hero_Button_Hero：直接绘制整张卡片的金色背景。
+            frame.data = contracted ? "contract" : null;
             DrawCardFrame(frame, width, height, choice.Selected, false);
             card.AddChild(frame);
 
@@ -83,7 +81,8 @@ namespace StarCompanion.Features {
             card.AddChild(name);
 
             GTextField tick = MakeLabel(choice.Selected ? "✓" : "",
-                width - 29f, 5f, 24f, 25f, 20);
+                heroCard ? inset : width - 29f, 5f, 24f, 25f, 20);
+            if (heroCard) { tick.stroke = 1f; tick.strokeColor = new Color(.15f,.13f,.19f,1f); }
             tick.name = "StarCompanion_Selected";
             tick.touchable = false;
             card.AddChild(tick);
@@ -104,10 +103,9 @@ namespace StarCompanion.Features {
             Color outline = selected ? new Color(1f, 0.41f, 0.67f) :
                 hovered ? new Color(0.97f, 0.71f, 0.87f) :
                 new Color(0.56f, 0.66f, 0.80f);
-            bool native = Equals(frame.data, "contract_native");
-            bool gold = native || Equals(frame.data, "contract_fallback");
+            bool gold = Equals(frame.data, "contract");
             if (gold && !selected && !hovered) outline = new Color(.79f,.57f,.22f);
-            frame.DrawRect(width, height, 2, outline, native ? Color.clear : gold ?
+            frame.DrawRect(width, height, 2, outline, gold ?
                 new Color(1f,.85f,.48f,1f) : new Color(0.89f, 0.92f, 0.97f, 1f));
         }
     }
