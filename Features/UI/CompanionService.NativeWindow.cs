@@ -20,8 +20,7 @@ namespace StarCompanion.Features {
                 name = "StarCompanion_Popup", opaque = true, touchable = true
             };
             popup.SetSize(width, height);
-            // 登录阶段即使 Common 组件已创建，也可能尚未获得底图贴图；保留实体备用底板。
-            if (allowNativeAtLogin) AddPopupFallbackFrame(popup, width, height);
+            // 原版底板已存在时，不再绘制第二个不透明矩形。
             UICom_PopUpWindow_Bottom? frame = null;
             if ((_nativeUiReady || allowNativeAtLogin) && UIPackage.GetByName("Common") != null) {
                 try {
@@ -30,7 +29,8 @@ namespace StarCompanion.Features {
                     frame.SetXY(0f, 0f);
                     frame.SetSize(width, height);
                     frame.SetScale(1f, 1f);
-                    frame.bgType.selectedIndex = 0;
+                    // 资源消息框沿用 Common 原始背景类型，与 MessageBoxWindow 一致。
+                    if (!allowNativeAtLogin) frame.bgType.selectedIndex = 0;
                     frame.btnsState.selectedIndex = 0;
                     frame.btn_Sure.visible = false;
                     frame.btn_Sure_Only.visible = false;
@@ -50,7 +50,14 @@ namespace StarCompanion.Features {
                     frame = null;
                 }
             }
-            if (frame == null && !allowNativeAtLogin) AddPopupFallbackFrame(popup, width, height);
+            if (frame == null) {
+                if (allowNativeAtLogin) {
+                    // 仅在原版组件创建失败时使用浅色圆角备用底板；不叠加原版窗口。
+                    var fallback = new GGraph { name = "StarCompanion_ResourceFallbackFrame", touchable = false };
+                    fallback.DrawRoundRect(width, height, new Color(.96f,.95f,.96f,1f), new[] { 14f,14f,14f,14f });
+                    popup.AddChild(fallback);
+                } else AddPopupFallbackFrame(popup, width, height);
+            }
             // 标题与背景同宽；居中标题不依赖原版窗口中写死的标题字体尺寸。
             GTextField titleText = MakeLabel(title, 24f, 10f,
                 Math.Max(30f, width - 48f), PopupHeaderHeight - 12f, 29);
@@ -58,6 +65,10 @@ namespace StarCompanion.Features {
             titleText.autoSize = AutoSizeType.None;
             titleText.stroke = 1.5f;
             titleText.strokeColor = Color.black;
+            if (allowNativeAtLogin) {
+                titleText.color = new Color(.25f,.21f,.28f,1f);
+                titleText.stroke = 0f;
+            }
             titleText.align = AlignType.Center;
             titleText.verticalAlign = VertAlignType.Middle;
             titleText.singleLine = true;

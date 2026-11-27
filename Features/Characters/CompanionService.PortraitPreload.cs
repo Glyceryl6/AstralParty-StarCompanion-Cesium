@@ -19,7 +19,11 @@ namespace StarCompanion.Features {
         private IBasePanel? _portraitPreloadPanel;
         // 与桌宠菜单一样，挂在当前原版页面内部，而非 GRoot 下默认层级的 Window。
         private GComponent? _portraitPreloadPage, _portraitPreloadView, _portraitPreloadShell;
-        private GGraph? _portraitPreloadShade;
+        private GTweener? _portraitPreloadFade;
+        private bool _portraitPreloadClosing, _portraitPreloadOpening;
+        private DateTime _portraitPreloadCloseBy, _portraitPreloadOpenBy;
+        // 与原版 BaseWindow.GeneralFadeIn/Out 的时长一致。
+        private const float PortraitFadeSeconds = .3f;
         private IBasePanel? _portraitPreloadProbePanel;
         private DateTime _portraitPreloadProbeAt;
         private bool _portraitPreloadWaitingForOfficialUi;
@@ -74,7 +78,7 @@ namespace StarCompanion.Features {
 
         private bool PreloadRequestActive(int generation) {
             try {
-                return _portraitPreloadStarted && generation == _portraitPreloadGeneration && PreloadEnabled &&
+                return _portraitPreloadStarted && !_portraitPreloadClosing && generation == _portraitPreloadGeneration && PreloadEnabled &&
                     UIManager.hasInstance && ReferenceEquals(UIManager.inst.currentPanel, _portraitPreloadPanel) &&
                     PortraitPreloadViewAlive() && _portraitPreloadView!.visible &&
                     !PortraitOfficialUiBusy(_portraitPreloadPage!);
@@ -188,6 +192,11 @@ namespace StarCompanion.Features {
                     DeferPortraitPreload("资源加载窗口失效，已恢复游戏内加载"); return false;
                 }
                 bool officialBusy = PortraitOfficialUiBusy(page!);
+                if (_portraitPreloadClosing) {
+                    // 官方窗口优先；异常时也不让未完成的淡出阻塞登录。
+                    if (officialBusy || DateTime.UtcNow >= _portraitPreloadCloseBy) CancelPortraitPreload();
+                    return false;
+                }
                 if (officialBusy) {
                     // 不覆盖原版确认窗口，不继续调度截图。已经开始的异步请求将在有效性检查后释放。
                     _portraitPreloadView!.visible = false;
@@ -204,6 +213,14 @@ namespace StarCompanion.Features {
                 }
                 _portraitPreloadWaitingForOfficialUi = false;
                 _portraitPreloadView!.visible = true;
+                // 与淡出相同的保险：若舞台没有推进 GTween，则立即恢复正常显示及交互。
+                if (_portraitPreloadOpening && DateTime.UtcNow >= _portraitPreloadOpenBy) {
+                    try { _portraitPreloadFade?.Kill(false); } catch (Exception) { }
+                    _portraitPreloadFade = null;
+                    _portraitPreloadOpening = false;
+                    _portraitPreloadView.alpha = 1f;
+                    _portraitPreloadView.touchableChildes = true;
+                }
                 KeepPortraitPreloadOnPageTop(page!, _portraitPreloadView);
                 UpdatePortraitPreloadView();
                 // 选择前不更改开始按钮；仅抑制登录键盘快捷键穿透遮罩。
@@ -259,12 +276,10 @@ namespace StarCompanion.Features {
         private void CreatePortraitPreloadView() {
             const float width = 680f, height = 340f;
             GComponent page = _portraitPreloadPage ?? throw new InvalidOperationException("资源加载页面不存在");
-            // page 内部的排序独立于 GRoot。遮罩只覆盖所属页面，官方根窗口仍在其上方。
+            // 透明命中层只拦截页面输入，不再添加不透明/半透明矩形底图。官方根窗口仍在其上方。
             var view = new GComponent { name = "StarCompanion_ResourceLoading", opaque = true, touchable = true };
             KeepPortraitPreloadOnPageTop(page, view);
             _portraitPreloadView = view;
-            _portraitPreloadShade = new GGraph { name = "StarCompanion_ResourceShade", touchable = false };
-            view.AddChild(_portraitPreloadShade);
             var shell = CreateOriginalPopupShell("星伴桌宠 · 资源加载", width, height, allowNativeAtLogin: true);
             _portraitPreloadShell = shell;
             view.AddChild(shell);
@@ -278,12 +293,26 @@ namespace StarCompanion.Features {
             _portraitPreloadMessage.align = AlignType.Center;
             _portraitPreloadMessage.verticalAlign = VertAlignType.Middle;
             _portraitPreloadMessage.touchable = false;
+            _portraitPreloadMessage.color = new Color(.24f,.21f,.27f,1f);
+            _portraitPreloadMessage.stroke = 0f;
             body.AddChild(_portraitPreloadMessage);
             float buttonWidth = (body.width - 56f) * .5f;
             float y = 174f;
-            // 复用原版背景，但不移动依附于原版控制器的按钮，避免 GearDisplay 隐藏按钮。
-            _portraitPreloadLoadNow = AddButton(body, "现在加载", 20f, y, buttonWidth, 58f, 20);
-            _portraitPreloadLoadLater = AddButton(body, "在游戏内加载", 36f + buttonWidth, y, buttonWidth, 58f, 20);
+            // 复用 MessageBoxWindow.OnShown 使用的同一对原生 GButton。
+            // 按钮保留在原版 GLabel 内，GearDisplay、按压动画及皮肤不丢失。
+            if (shell.GetChild("StarCompanion_NativeFrame") is UICom_PopUpWindow_Bottom frame) {
+                frame.btnsState.selectedIndex = 1;
+                frame.btn_Sure_Only.visible = false;
+                _portraitPreloadLoadNow = frame.btn_Sure;
+                _portraitPreloadLoadLater = frame.btn_Cancel;
+                LayoutPortraitNativeButton(frame.btn_Sure, "现在加载", body.x + 20f, body.y + y, buttonWidth, 58f);
+                LayoutPortraitNativeButton(frame.btn_Cancel, "在游戏内加载", body.x + 36f + buttonWidth, body.y + y, buttonWidth, 58f);
+                // 正文只包含文字和进度，不拦截位于其下方的原生按钮。
+                body.touchable = false;
+            } else {
+                _portraitPreloadLoadNow = AddButton(body, "现在加载", 20f, y, buttonWidth, 58f, 20);
+                _portraitPreloadLoadLater = AddButton(body, "在游戏内加载", 36f + buttonWidth, y, buttonWidth, 58f, 20);
+            }
             _portraitPreloadLoadNow.onClick.Add(() => {
                 try { BeginPortraitPreload(); }
                 catch (Exception ex) { DeferPortraitPreload("无法开始资源加载，已改为游戏内加载：" + ex.Message); }
@@ -311,6 +340,59 @@ namespace StarCompanion.Features {
             // 完整构建后才挂载，避免错误时留下半成品文字或遮罩。
             UpdatePortraitPreloadView();
             page.AddChild(view);
+            PlayPortraitPreloadFadeIn(view);
+        }
+
+        private static void LayoutPortraitNativeButton(GButton button, string title, float x, float y,
+            float width, float height) {
+            button.title = title;
+            button.visible = true;
+            button.touchable = true;
+            button.grayed = false;
+            float scale = Math.Min(width / Math.Max(1f, button.width), height / Math.Max(1f, button.height));
+            button.SetPivot(.5f,.5f,true);
+            button.SetScale(scale,scale);
+            button.SetXY(x + width * .5f, y + height * .5f);
+        }
+
+        private void PlayPortraitPreloadFadeIn(GComponent view) {
+            view.alpha = 0f;
+            view.touchableChildes = false;
+            _portraitPreloadOpening = true;
+            _portraitPreloadOpenBy = DateTime.UtcNow.AddSeconds(.6);
+            try {
+                _portraitPreloadFade = view.TweenFade(1f, PortraitFadeSeconds).OnComplete(() => {
+                    if (!ReferenceEquals(_portraitPreloadView, view) || view.isDisposed || _portraitPreloadClosing) return;
+                    view.alpha = 1f;
+                    view.touchableChildes = true;
+                    _portraitPreloadOpening = false;
+                    _portraitPreloadFade = null;
+                });
+            } catch (Exception) {
+                _portraitPreloadOpening = false;
+                view.alpha = 1f;
+                view.touchableChildes = true;
+            }
+        }
+
+        private void ClosePortraitPreloadAnimated() {
+            var view = _portraitPreloadView;
+            if (_portraitPreloadClosing) return;
+            if (view == null || view.isDisposed || !view.visible || !PortraitPreloadViewAlive()) {
+                CancelPortraitPreload(); return;
+            }
+            _portraitPreloadClosing = true;
+            _portraitPreloadOpening = false;
+            _portraitPreloadCloseBy = DateTime.UtcNow.AddSeconds(.6);
+            try {
+                _portraitPreloadFade?.Kill(false);
+                view.touchableChildes = false;
+                _portraitPreloadFade = view.TweenFade(0f, PortraitFadeSeconds).OnComplete(() => {
+                    if (!ReferenceEquals(_portraitPreloadView, view)) return;
+                    _portraitPreloadFade = null;
+                    CancelPortraitPreload();
+                });
+            } catch (Exception) { CancelPortraitPreload(); }
         }
 
         private static void KeepPortraitPreloadOnPageTop(GComponent page, GComponent view) {
@@ -331,7 +413,7 @@ namespace StarCompanion.Features {
         }
 
         private void BeginPortraitPreload() {
-            if (_portraitPreloadPanel == null || _portraitPreloadStarted || !PreloadEnabled ||
+            if (_portraitPreloadPanel == null || _portraitPreloadStarted || _portraitPreloadClosing || !PreloadEnabled ||
                 !UIManager.hasInstance || !ReferenceEquals(UIManager.inst.currentPanel, _portraitPreloadPanel)) return;
             if (!PortraitPreloadViewAlive() || !_portraitPreloadView!.visible ||
                 PortraitOfficialUiBusy(_portraitPreloadPage!)) return;
@@ -345,6 +427,8 @@ namespace StarCompanion.Features {
                 _portraitPreloadLoginButton.touchable = false;
                 _portraitPreloadLoginButton.grayed = true;
             }
+            if (_portraitPreloadShell?.GetChild("StarCompanion_NativeFrame") is UICom_PopUpWindow_Bottom frame)
+                frame.btnsState.selectedIndex = 0;
             _portraitPreloadLoadNow!.visible = false;
             _portraitPreloadLoadLater!.visible = false;
             _portraitPreloadMessage!.text = "正在加载星伴桌宠 Mod 所需资源。\n请稍候，完成后弹窗将自动关闭。";
@@ -357,7 +441,8 @@ namespace StarCompanion.Features {
             if (_portraitPreloadPanel == null) return;
             // 本次资源版本不再询问；怪物列表原有的生成/缓存流程不受影响。
             _portraitPreloadChecked = _portraitPreloadVersion;
-            CancelPortraitPreload();
+            if (reason == null) ClosePortraitPreloadAnimated();
+            else CancelPortraitPreload();
             if (reason == null) SdkLog.Info("StarCompanion", "已选择在游戏内加载怪物资源。");
             else SdkLog.Warn("StarCompanion", reason);
         }
@@ -371,7 +456,6 @@ namespace StarCompanion.Features {
                 _portraitPreloadViewWidth = page.width; _portraitPreloadViewHeight = page.height;
                 view.SetXY(0f, 0f);
                 view.SetSize(page.width, page.height);
-                _portraitPreloadShade!.DrawRect(page.width, page.height, 0, Color.clear, new Color(0f, 0f, 0f, .45f));
                 float scale = Math.Min(1f, Math.Min(Math.Max(1f, page.width - 24f) / shell.width,
                     Math.Max(1f, page.height - 24f) / shell.height));
                 shell.SetScale(scale, scale);
@@ -394,7 +478,7 @@ namespace StarCompanion.Features {
             if (warning != null || _portraitPreloadFailed > 0) SdkLog.Warn("StarCompanion", summary + "；" + (warning ?? "失败项下次启动重试"));
             else SdkLog.Info("StarCompanion", summary);
             _portraitPreloadChecked = _portraitPreloadVersion;
-            CancelPortraitPreload();
+            ClosePortraitPreloadAnimated();
         }
 
         internal void CancelPortraitPreload() {
@@ -407,7 +491,10 @@ namespace StarCompanion.Features {
             try { panel.onClose.RemoveListener(OnPortraitPreloadPanelClosed); } catch (Exception) { }
             // 先使旧异步请求失效，再移除整个页面内遮罩。关闭过程中不创建新的 GRoot。
             var view = _portraitPreloadView;
-            _portraitPreloadView = null; _portraitPreloadShell = null; _portraitPreloadShade = null;
+            _portraitPreloadView = null; _portraitPreloadShell = null;
+            _portraitPreloadClosing = _portraitPreloadOpening = false;
+            try { _portraitPreloadFade?.Kill(false); } catch (Exception) { }
+            _portraitPreloadFade = null;
             try { if (view != null && !view.isDisposed) view.RemoveFromParent(); } catch (Exception) { }
             try { if (view != null && !view.isDisposed) view.Dispose(); } catch (Exception) { }
             try {
