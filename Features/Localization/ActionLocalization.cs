@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Text;
 using CesiumLoader.SDK.Logging;
 using CesiumLoader.SDK.Configuration;
@@ -13,19 +12,26 @@ namespace StarCompanion.Features {
     /// <summary>只翻译 UI 显示名称；原动画片段、状态、语音事件均保持原始名称。</summary>
     internal static class ActionLocalization {
         private const string Prefix = "animation.starcompanion.";
-        private const string ResourcePrefix = "StarCompanion.Localization.";
-        private static readonly Dictionary<string, Dictionary<string, string>> Languages =
-            new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
-        private static bool _resourceWarning, _exportWarning;
+        private static string? _lastLocale;
+        private static bool _exportWarning;
 
         private static string Locale() {
-            return GameSettings.languageType switch {
+            LanguageType language = GameSettings.languageType;
+            if (language == LanguageType.None) language = GameSettings.GetLanguagesType();
+            string locale = language switch {
                 LanguageType.TraditionalChinese => "zh_tw",
                 LanguageType.English => "en_us",
                 LanguageType.Japanese => "ja_jp",
                 LanguageType.Korean => "ko_kr",
                 _ => "zh_cn"
             };
+            if (_lastLocale != locale) {
+                _lastLocale = locale;
+                SdkLog.Info("StarCompanion", "动作本地化：" + locale +
+                    (locale == "en_us" ? "（使用原始名称）" : "（DLL 编译内嵌翻译，Idle=" +
+                        (CompiledActionLanguages.Find(locale, Prefix + "idle") ?? "缺失") + "）"));
+            }
+            return locale;
         }
 
         // CamelCase、缩写、数字和原有分隔符统一成 snake_case；连续分隔符只生成一个下划线。
@@ -48,40 +54,12 @@ namespace StarCompanion.Features {
             return result.Length > 0 ? result.ToString() : "unnamed";
         }
 
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static Stream? OpenResource(string locale) =>
-            typeof(ActionLocalization).Assembly.GetManifestResourceStream(ResourcePrefix + locale + ".json");
-
-        private static Dictionary<string, string> GetLanguage(string locale) {
-            if (Languages.TryGetValue(locale, out var existing)) return existing;
-            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
-            try {
-                using Stream? stream = OpenResource(locale);
-                if (stream == null) throw new InvalidOperationException("找不到内嵌语言资源 " + locale);
-                using var reader = new StreamReader(stream, Encoding.UTF8);
-                if (!CesiumJson.TryDeserialize(reader.ReadToEnd(), out object parsed) ||
-                    !(parsed is Dictionary<string, object> map))
-                    throw new FormatException("语言资源必须是 JSON 对象");
-                foreach (var pair in map) {
-                    if (pair.Key.StartsWith(Prefix, StringComparison.Ordinal) &&
-                        pair.Value is string translation && !string.IsNullOrWhiteSpace(translation))
-                        entries[pair.Key] = translation;
-                }
-            } catch (Exception ex) {
-                if (!_resourceWarning) {
-                    _resourceWarning = true;
-                    SdkLog.Warn("StarCompanion", "动作本地化资源暂不可用，使用原始动作名称：" + ex.Message);
-                }
-            }
-            Languages[locale] = entries;
-            return entries;
-        }
-
-        private static bool Find(Dictionary<string, string> table, string[] keys, out string key, out string value) {
+        private static bool Find(string locale, string[] keys, out string key, out string value) {
             foreach (string candidate in keys) {
-                if (table.TryGetValue(candidate, out string translation) && translation.Length > 0) {
+                string? translation = CompiledActionLanguages.Find(locale, candidate);
+                if (!string.IsNullOrWhiteSpace(translation)) {
                     key = candidate;
-                    value = translation;
+                    value = translation!;
                     return true;
                 }
             }
@@ -106,7 +84,7 @@ namespace StarCompanion.Features {
             keys.Add(generic);
             string[] candidates = keys.ToArray();
             string locale = Locale();
-            if (locale != "en_us" && Find(GetLanguage(locale), candidates, out key, out string translated)) {
+            if (locale != "en_us" && Find(locale, candidates, out key, out string translated)) {
                 missing = false;
                 return translated;
             }

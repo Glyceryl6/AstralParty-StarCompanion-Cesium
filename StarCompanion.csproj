@@ -59,4 +59,5 @@
     <Compile Remove="Features\Companion\CompanionService.Presentation.cs" />
     <Compile Remove="Features\Companion\CompanionService.SkinScrollbar.cs" />
   </ItemGroup>
+  <Import Project="Build/ActionLanguages.targets" />
 </Project>

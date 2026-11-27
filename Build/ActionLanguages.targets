@@ -1,0 +1,105 @@
+<Project>
+  <!-- JSON 是唯一翻译来源。生成普通 IL 字符串，规避热更程序集 ManifestResourceStream 的兼容性问题。 -->
+  <UsingTask TaskName="GenerateStarCompanionActionLanguages" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourceDirectory ParameterType="System.String" Required="true" />
+      <OutputFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Globalization" />
+      <Using Namespace="System.Collections.Generic" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // 专门读取 Minecraft 风格的扁平字符串 JSON；在构建时拒绝格式错误和重复键。
+        string Quote(string value) {
+            var q = new StringBuilder("\"");
+            foreach (char c in value) {
+                if (c >= ' ' && c <= '~' && c != '\\' && c != '"') q.Append(c);
+                else q.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+            }
+            return q.Append('"').ToString();
+        }
+        Dictionary<string,string> Parse(string text) {
+            int i = 0;
+            void Space() { while (i < text.Length && char.IsWhiteSpace(text[i])) i++; }
+            bool Eat(char c) { Space(); if (i >= text.Length || text[i] != c) return false; i++; return true; }
+            void Need(char c) { if (!Eat(c)) throw new FormatException("Expected " + c + " at " + i); }
+            string ReadString() {
+                Need('"'); var s = new StringBuilder();
+                while (i < text.Length) {
+                    char c = text[i++];
+                    if (c == '"') return s.ToString();
+                    if (c < ' ') throw new FormatException("Control character in JSON string");
+                    if (c != '\\') { s.Append(c); continue; }
+                    if (i >= text.Length) throw new FormatException("Incomplete escape");
+                    c = text[i++];
+                    switch (c) {
+                        case '"': case '\\': case '/': s.Append(c); break;
+                        case 'b': s.Append('\b'); break;
+                        case 'f': s.Append('\f'); break;
+                        case 'n': s.Append('\n'); break;
+                        case 'r': s.Append('\r'); break;
+                        case 't': s.Append('\t'); break;
+                        case 'u':
+                            if (i + 4 > text.Length) throw new FormatException("Incomplete Unicode escape");
+                            s.Append((char)int.Parse(text.Substring(i,4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+                            i += 4; break;
+                        default: throw new FormatException("Invalid JSON escape");
+                    }
+                }
+                throw new FormatException("Unclosed JSON string");
+            }
+            var map = new Dictionary<string,string>(StringComparer.Ordinal);
+            Need('{');
+            if (!Eat('}')) {
+                do { string key = ReadString(); Need(':'); map.Add(key, ReadString()); } while (Eat(','));
+                Need('}');
+            }
+            Space(); if (i != text.Length) throw new FormatException("Unexpected content after JSON object");
+            return map;
+        }
+        var files = Directory.GetFiles(SourceDirectory, "*.json");
+        Array.Sort(files, StringComparer.Ordinal);
+        var code = new StringBuilder("// Generated from Localization/lang/*.json. Do not edit.\n#nullable enable\nnamespace StarCompanion.Features {\n internal static class CompiledActionLanguages {\n internal static string? Find(string locale, string key) {\n switch (locale) {\n");
+        int count = 0;
+        var locales = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string file in files) {
+            string locale = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
+            if (locale == "en_us") continue;
+            try {
+                var map = Parse(File.ReadAllText(file, Encoding.UTF8));
+                if (!locales.Add(locale) || map.Count == 0) throw new FormatException("Empty or duplicate locale");
+                code.Append("case ").Append(Quote(locale)).Append(":\nswitch (key) {\n");
+                var keys = new List<string>(map.Keys); keys.Sort(StringComparer.Ordinal);
+                foreach (string key in keys) {
+                    if (!key.StartsWith("animation.starcompanion.", StringComparison.Ordinal)) throw new FormatException("Invalid translation key: " + key);
+                    if (string.IsNullOrWhiteSpace(map[key])) continue;
+                    code.Append("case ").Append(Quote(key)).Append(": return ").Append(Quote(map[key])).Append(";\n"); count++;
+                }
+                code.Append("default: return null;\n}\n");
+            } catch (Exception ex) { Log.LogError(file + ": " + ex.Message); }
+        }
+        foreach (string required in new[] { "zh_cn", "zh_tw", "ja_jp", "ko_kr" })
+            if (!locales.Contains(required)) Log.LogError("Missing action language: " + required);
+        code.Append("default: return null;\n}\n}\n}\n}\n");
+        if (!Log.HasLoggedErrors) {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(OutputFile)));
+            string result = code.ToString();
+            if (!File.Exists(OutputFile) || File.ReadAllText(OutputFile, Encoding.UTF8) != result)
+                File.WriteAllText(OutputFile, result, new UTF8Encoding(false));
+            Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, "StarCompanion: compiled " + count + " action translations.");
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="CompileStarCompanionActionLanguages" BeforeTargets="CoreCompile">
+    <PropertyGroup><_ActionLanguageFile>$(IntermediateOutputPath)CompiledActionLanguages.g.cs</_ActionLanguageFile></PropertyGroup>
+    <GenerateStarCompanionActionLanguages SourceDirectory="$(MSBuildProjectDirectory)/Localization/lang" OutputFile="$(_ActionLanguageFile)" />
+    <ItemGroup>
+      <Compile Include="$(_ActionLanguageFile)" />
+      <FileWrites Include="$(_ActionLanguageFile)" />
+    </ItemGroup>
+  </Target>
+</Project>
