@@ -22,9 +22,15 @@ namespace StarCompanion.Features {
             card.rootContainer.clipRect = new Rect(0f, 0f, width, height);
             bool enlargedPortraitCard = kind == "hero" || kind == "monster" || kind == "skin";
             float inset = enlargedPortraitCard ? 7f : 5f;
-            float nameHeight = enlargedPortraitCard ? 64f : 52f;
+            bool heroCard = kind == "hero" && choice.Hero != null;
+            bool contracted = heroCard && choice.Hero!.isBreakThrough;
+            float nameHeight = heroCard ? 80f : enlargedPortraitCard ? 64f : 52f;
             float portraitHeight = Math.Max(30f, height - nameHeight - inset * 2f);
             var frame = new GGraph { name = "StarCompanion_CardFrame", touchable = false };
+            if (contracted) {
+                // 直接使用原版契约卡片的背景控制器；立绘与名称仍沿用 Mod 的独立布局。
+                frame.data = TryAddContractCardBackground(card, width, height) ? "contract_native" : "contract_fallback";
+            }
             DrawCardFrame(frame, width, height, choice.Selected, false);
             card.AddChild(frame);
 
@@ -46,13 +52,14 @@ namespace StarCompanion.Features {
                 name = "StarCompanion_NameBackground", touchable = false
             };
             nameBackground.DrawRect(width - inset * 2f, nameHeight, 0,
-                Color.clear, new Color(0.13f, 0.21f, 0.32f, 0.94f));
+                Color.clear, contracted ? new Color(.37f, .26f, .10f, .94f) :
+                new Color(0.13f, 0.21f, 0.32f, 0.94f));
             nameBackground.SetXY(inset, height - nameHeight - inset);
             card.AddChild(nameBackground);
 
             GTextField name = MakeLabel(choice.Label, inset + 3f,
                 height - nameHeight - inset + 1f,
-                width - 2f * inset - 6f, nameHeight - 2f,
+                width - 2f * inset - 6f, heroCard ? nameHeight - 27f : nameHeight - 2f,
                 enlargedPortraitCard ? 22 : 15);
             name.name = "StarCompanion_ChoiceName";
             name.autoSize = AutoSizeType.None;
@@ -82,6 +89,7 @@ namespace StarCompanion.Features {
             card.AddChild(tick);
             _cardCheckmarks[choice.Id] = tick;
             card.tooltips = choice.Label;
+            if (heroCard) AddHeroProgressDecoration(card, choice.Hero!, width, height, inset);
             card.onRollOver.Add(() => DrawCardFrame(frame, width, height, tick.text == "✓", true));
             card.onRollOut.Add(() => DrawCardFrame(frame, width, height, tick.text == "✓", false));
             card.onClick.Add(() => {
@@ -96,8 +104,11 @@ namespace StarCompanion.Features {
             Color outline = selected ? new Color(1f, 0.41f, 0.67f) :
                 hovered ? new Color(0.97f, 0.71f, 0.87f) :
                 new Color(0.56f, 0.66f, 0.80f);
-            frame.DrawRect(width, height, 2, outline,
-                new Color(0.89f, 0.92f, 0.97f, 1f));
+            bool native = Equals(frame.data, "contract_native");
+            bool gold = native || Equals(frame.data, "contract_fallback");
+            if (gold && !selected && !hovered) outline = new Color(.79f,.57f,.22f);
+            frame.DrawRect(width, height, 2, outline, native ? Color.clear : gold ?
+                new Color(1f,.85f,.48f,1f) : new Color(0.89f, 0.92f, 0.97f, 1f));
         }
     }
 }

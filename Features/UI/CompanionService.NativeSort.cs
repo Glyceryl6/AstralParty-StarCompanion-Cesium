@@ -49,9 +49,9 @@ namespace StarCompanion.Features {
                         order.width > 1f && order.height > 1f) {
                         // 原生控件的 pivot/pivotAsAnchor 可能不同。
                         // 改用统一的中心锚点，而不是只让两个 SetXY 的 y 相同。
-                        const float visibleHeight = 40f;
-                        const float sortTop = 10f;
-                        const float gap = 12f;
+                        const float visibleHeight = 52f;
+                        const float sortTop = 8f;
+                        const float gap = 18f;
                         float comboScale = visibleHeight / combo.height;
                         float orderScale = visibleHeight / order.height;
                         float fullWidth = combo.width * comboScale +
@@ -83,7 +83,7 @@ namespace StarCompanion.Features {
                         combo.selectedIndex = _heroSortMode;
                         // 实际可见字体大小和 Mod 标题一致，补偿组件本身的缩放。
                         combo.titleFontSize = Math.Max(16,
-                            (int)Math.Round(19f / Math.Max(0.1f, comboScale)));
+                            (int)Math.Round(22f / Math.Max(0.1f, comboScale)));
                         if (combo.dropdown != null) combo.dropdown.SetScale(comboScale, comboScale);
                         combo.onChanged.Add(() => ChangeHeroSort(combo.selectedIndex));
 
@@ -94,21 +94,23 @@ namespace StarCompanion.Features {
                         order.onClick.Add(() => ChangeHeroSort(_heroSortMode, true));
                         return;
                     }
-                } catch (Exception) { /* 确认回退后只丢弃没挂载的原生控件。 */ }
-                if (combo != null && combo.parent == null && !combo.isDisposed) combo.Dispose();
-                if (order != null && order.parent == null && !order.isDisposed) order.Dispose();
+                } catch (Exception) { /* 原版组件初始化失败时完整清理，避免与备用按钮重叠。 */ }
+                try { if (combo != null && !combo.isDisposed) combo.Dispose(); } catch (Exception) { }
+                try { if (order != null && !order.isDisposed) order.Dispose(); } catch (Exception) { }
             }
             // Hero 资源还在异步加载时允许操作，完成后列表自动升级成原版控件。
             string[] names = { "默认", "友情等级", "PVE 等级" };
-            float buttonWidth = (width - 144f) / 3f;
+            const float fallbackGap = 8f;
+            float directionWidth = Math.Min(120f, width * .28f);
+            float buttonWidth = Math.Max(1f, (width - directionWidth - 3f * fallbackGap) / 3f);
             for (int i = 0; i < names.Length; i++) {
                 int mode = i;
                 var button = AddButton(parent, (_heroSortMode == i ? "✓ " : "") + names[i],
-                    i * (buttonWidth + 4f), 10f, buttonWidth, 40f, 16);
+                    i * (buttonWidth + fallbackGap), 8f, buttonWidth, 52f, 18);
                 button.onClick.Add(() => ChangeHeroSort(mode));
             }
             var direction = AddButton(parent, _heroSortAscending ? "升序 ↑" : "降序 ↓",
-                width - 119f, 10f, 109f, 40f, 16);
+                width - directionWidth, 8f, directionWidth, 52f, 18);
             direction.onClick.Add(() => ChangeHeroSort(_heroSortMode, true));
         }
     }

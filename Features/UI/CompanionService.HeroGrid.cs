@@ -64,12 +64,12 @@ namespace StarCompanion.Features {
                     name = "StarCompanion_HeroSortBar", touchable = true
                 };
                 sortBar.SetXY(12f, 16f);
-                sortBar.SetSize(Math.Max(1f, body.width - 24f), 58f);
+                sortBar.SetSize(Math.Max(1f, body.width - 24f), 72f);
                 body.AddChild(sortBar);
                 AddOriginalHeroSortControls(sortBar, sortBar.width);
             }
             // 排序区在正文独占一行，避免标题、卡片与原生下拉按钮交叠。
-            float top = monsters ? 12f : 91f;
+            float top = monsters ? 12f : 104f;
             float listWidth = body.width - 8f;
             // 底部独立确认区不参与列表滚动。
             float listHeight = Math.Max(80f, body.height - top - 62f);

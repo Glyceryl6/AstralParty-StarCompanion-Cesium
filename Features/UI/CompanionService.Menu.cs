@@ -38,6 +38,7 @@ namespace StarCompanion.Features {
             internal string Label = "";
             internal string? Portrait;
             internal SkinStandingPaintingConfigureItem? MonsterSkin;
+            internal HeroCardData? Hero;
             internal bool Selected;
             internal Action Action = () => { };
         }
@@ -75,7 +76,7 @@ namespace StarCompanion.Features {
             AddRootCategory(menu, "播放动作", row++, anchor => ShowActionMenu(anchor));
             _giftMenuAnchor = null;
             if (!IsMonster) _giftMenuAnchor = AddRootCategory(menu,
-                CanGiveGift(_hero) ? "投喂礼物" : "投喂礼物（已满级或未解锁）",
+                CanGiveGift(_hero) ? "投喂礼物" : "投喂礼物（友情已满或未解锁）",
                 row++, anchor => ShowGiftMenu(anchor), CanGiveGift(_hero));
             AddVoiceSwitch(menu, row++);
             AddGlobalVoiceSwitch(menu, row++);
@@ -218,9 +219,11 @@ namespace StarCompanion.Features {
             var choices = new List<MenuChoice>();
             foreach (HeroCardData hero in SortedHeroes()) {
                 HeroCardData selected = hero;
-                choices.Add(Choice(HeroName(hero) + (hero.IsHas ? "" : "（预览）"),
+                var choice = Choice(HeroName(hero) + (hero.IsHas ? "" : "（预览）"),
                     PortraitForHero(hero.standingPainting), () => PreviewHeroChoice(selected),
-                    hero.HeroId, !IsMonster && _hero?.HeroId == hero.HeroId));
+                    hero.HeroId, !IsMonster && _hero?.HeroId == hero.HeroId);
+                choice.Hero = hero;
+                choices.Add(choice);
             }
             ShowHeroGridMenu(anchor, choices, preservePreview: refresh);
         }
