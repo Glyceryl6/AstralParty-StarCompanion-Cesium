@@ -183,6 +183,7 @@ namespace StarCompanion.Features {
         // 在首页空闲时预热最前面的少量静态图片。只读已有缓存，不生成怪物、不截图，
         // 不要求等待预热完成；正在使用菜单、预加载或切换页面时立即停止调度。
         private void TickMonsterPortraitWarmup() {
+            if (_gifCaptureInProgress) return;
             if (_slotIndex != 0 || _portraitTextureWorkUsed || !PreloadEnabled ||
                 _portraitPreloadPanel != null || _portraitPreloadBusy || !_shown || _home == null ||
                 _home.UIObject == null || _home.UIObject.isDisposed || !_home.UIObject.onStage ||
@@ -241,6 +242,7 @@ namespace StarCompanion.Features {
         }
 
         private void PumpMonsterPortraitQueue() {
+            if (_gifCaptureInProgress) return;
             var preloadOwner = _rootCompanion ?? this;
             if (preloadOwner._portraitPreloadStarted || preloadOwner._portraitPreloadBusy) return;
             if (!_monsterUseSnapshot) { PumpFrozenMonsterPortraitQueue(); return; }

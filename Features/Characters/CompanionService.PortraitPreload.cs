@@ -100,7 +100,7 @@ namespace StarCompanion.Features {
 
         // SDK 4.1.4 可能直到首页才初始化。只在当前页面真实上屏后才询问。
         private bool TickPortraitPreload() {
-            if (_slotIndex != 0) return false;
+            if (_slotIndex != 0 || _gifCaptureInProgress) return false;
             try {
                 if (!PreloadEnabled || !UIManager.hasInstance || !Core.Scene.SceneManager.hasInstance) {
                     if (_config != null && !PreloadEnabled)
