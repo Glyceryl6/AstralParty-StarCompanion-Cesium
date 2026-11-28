@@ -25,11 +25,8 @@ namespace StarCompanion.Features {
         // 先遍历一次周期测量所有帧的联合边界，再以固定相机和画布逐帧输出。
         // 不能逐帧调用静态缩略图 Crop：否则 GIF 每帧的比例、中心都会跳动。
         internal static async UniTask CaptureGifAsync(FrozenPose pose, AnimationClip clip, bool faceLeft,
-            Stream stream, Func<bool> active, Action<float,string> report) {
-            float duration = GifClipLength(clip);
-            if (!(duration > 0f) || duration > 120f) throw new InvalidOperationException("动画时长无法读取或超过120秒");
-            int frames = Math.Min(600, Math.Max(1, (int)Math.Ceiling(duration * 20f)));
-            float sampleInterval = duration / frames;
+            Stream stream, GifExportPlan plan, Func<bool> active, Action<float,string> report) {
+            int frames = plan.Frames;
             PlayableGraph graph = default; bool hasGraph = false;
             GameObject? cameraObject = null; Camera? camera = null; RenderTexture? target = null; Texture2D? readback = null;
             try {
@@ -43,7 +40,7 @@ namespace StarCompanion.Features {
                 Rect union = default; bool measured = false;
                 for (int i=0;i<frames;i++) {
                     if (!active()) throw new OperationCanceledException();
-                    if (!CompanionUnityCalls.SeekGraph(graph, i * (double)sampleInterval))
+                    if (!CompanionUnityCalls.SeekGraph(graph, plan.Time(i)))
                         throw new InvalidOperationException("动画定位失败");
                     CompanionUnityCalls.SetFacing(pose.Instance, faceLeft);
                     await UniTask.NextFrame();
@@ -86,7 +83,7 @@ namespace StarCompanion.Features {
                     int renderer=0; bool visibleFrame=false;
                     for(int i=0;i<frames;i++) {
                         if(!active()) throw new OperationCanceledException();
-                        if(!CompanionUnityCalls.SeekGraph(graph,i*(double)sampleInterval)) throw new InvalidOperationException("动画定位失败");
+                        if(!CompanionUnityCalls.SeekGraph(graph,plan.Time(i))) throw new InvalidOperationException("动画定位失败");
                         CompanionUnityCalls.SetFacing(pose.Instance,faceLeft);
                         await UniTask.NextFrame();
                         if(!active()) throw new OperationCanceledException();
@@ -116,8 +113,7 @@ namespace StarCompanion.Features {
                         report((float)i/frames,"颜色量化与编码 "+(i+1)+"/"+frames);
                         await UniTask.NextFrame();
                         if(!active())throw new OperationCanceledException();
-                        int start=(int)Math.Round(i*duration*100.0/frames), end=(int)Math.Round((i+1)*duration*100.0/frames);
-                        visibleFrame |= writer.AddFrame(pixels.Rgba,Math.Max(1,end-start));
+                        visibleFrame |= writer.AddFrame(pixels.Rgba,plan.Delay(i));
                         report((float)(i+1)/frames,"已处理帧 "+(i+1)+"/"+frames);
                         await UniTask.NextFrame();
                     }

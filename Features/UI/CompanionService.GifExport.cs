@@ -15,10 +15,14 @@ using CesiumLoader.SDK.Logging;
 
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
-        private const float GifFooterHeight = 74f;
+        private const float GifFooterHeight = 124f;
         private readonly List<CompanionMenuButton> _gifButtons = new List<CompanionMenuButton>();
         private CompanionMenuButton? _gifExportButton, _gifSelectedButton;
-        private GTextInput? _gifInput;
+        private GTextInput? _gifInput, _gifSampleInput;
+        private CompanionMenuButton? _gifSampleMode, _gifSampleMinus, _gifSamplePlus;
+        private GTextField? _gifSampleInfo;
+        private bool _gifUseFrameCount;
+        private string _gifFpsText = "20", _gifCountText = "60";
         private GGraph? _gifTrack, _gifFill;
         private GTextField? _gifProgress;
         private float _gifTrackWidth;
@@ -43,6 +47,8 @@ namespace StarCompanion.Features {
             button.onClick.Add(() => SelectGifAction(action, button));
         }
         private void BuildGifFooter(GComponent body, float y) {
+            BuildGifSamplingControls(body, y);
+            y += 50f;
             const float h=48f;
             float bw=138f, w=Math.Max(80f,body.width-bw-30f);
             _gifTrackWidth=w;
@@ -64,6 +70,84 @@ namespace StarCompanion.Features {
             _gifExportButton.onClick.Add(BeginGifExport);
             RefreshGifControls();
         }
+        private void BuildGifSamplingControls(GComponent body, float y) {
+            const float h = 40f;
+            _gifSampleMode = (CompanionMenuButton)AddButton(body, _gifUseFrameCount ? "总帧数" : "帧率 FPS", 5f, y, 116f, h, 18);
+            _gifSampleMode.tooltips = "点击切换：按目标帧率或按指定总帧数导出一个完整动画周期";
+            _gifSampleMinus = (CompanionMenuButton)AddButton(body, "−", 129f, y, 40f, h, 20);
+            var background = new GGraph { touchable = false };
+            background.SetXY(177f, y);
+            background.DrawRect(76f, h, 1, new Color(.68f,.56f,.66f), new Color(.28f,.28f,.30f,1f));
+            body.AddChild(background);
+            _gifSampleInput = new GTextInput { singleLine = true, editable = true, restrict = "0-9", maxLength = 3 };
+            _gifSampleInput.SetXY(181f, y+2f); _gifSampleInput.SetSize(68f, h-4f);
+            _gifSampleInput.textFormat = new TextFormat { font = UIConfig.defaultFont, size = 20, color = Color.white, align = AlignType.Center };
+            _gifSampleInput.verticalAlign = VertAlignType.Middle;
+            _gifSampleInput.text = _gifUseFrameCount ? _gifCountText : _gifFpsText;
+            body.AddChild(_gifSampleInput);
+            _gifSamplePlus = (CompanionMenuButton)AddButton(body, "+", 261f, y, 40f, h, 20);
+            _gifSampleInfo = MakeLabel("", 311f, y, Math.Max(60f, body.width-321f), h, 17);
+            _gifSampleInfo.autoSize = AutoSizeType.Shrink;
+            _gifSampleInfo.verticalAlign = VertAlignType.Middle;
+            _gifSampleInfo.touchable = false;
+            body.AddChild(_gifSampleInfo);
+            _gifSampleInput.onChanged.Add(() => { SaveGifSampleText(); RefreshGifSampling(); });
+            _gifSampleMinus.onClick.Add(() => AdjustGifSample(-1));
+            _gifSamplePlus.onClick.Add(() => AdjustGifSample(1));
+            _gifSampleMode.onClick.Add(() => {
+                if (_gifExporting || _gifSampleInput == null) return;
+                SaveGifSampleText();
+                if (!_gifUseFrameCount && TryGifPlan(out GifExportPlan? current, out _) && current != null)
+                    _gifCountText = current.Frames.ToString();
+                _gifUseFrameCount = !_gifUseFrameCount;
+                _gifSampleInput.text = _gifUseFrameCount ? _gifCountText : _gifFpsText;
+                RefreshGifSampling();
+            });
+        }
+        private void SaveGifSampleText() {
+            if (_gifSampleInput == null || _gifSampleInput.isDisposed) return;
+            if (_gifUseFrameCount) _gifCountText = _gifSampleInput.text;
+            else _gifFpsText = _gifSampleInput.text;
+        }
+        private void AdjustGifSample(int direction) {
+            if (_gifExporting || _gifSampleInput == null || _gifSampleInput.isDisposed) return;
+            int value = int.TryParse(_gifSampleInput.text, out int parsed) ? parsed : (_gifUseFrameCount ? 60 : 20);
+            int max = _gifUseFrameCount ? GifExportPlan.MaxFrames : GifExportPlan.MaxFps;
+            _gifSampleInput.text = Math.Max(1, Math.Min(max, value + direction)).ToString();
+            SaveGifSampleText(); RefreshGifSampling();
+        }
+        private bool TryGifPlan(out GifExportPlan? plan, out string reason) {
+            plan = null; reason = "请先选择动作";
+            if (_gifSelectedClip == null) return false;
+            if (_gifSampleInput == null || !int.TryParse(_gifSampleInput.text, out int value)) {
+                reason = "请输入有效的整数"; return false;
+            }
+            try {
+                plan = GifExportPlan.Create(CompanionIdlePortraitRenderer.GifClipLength(_gifSelectedClip), value, _gifUseFrameCount);
+                reason = ""; return true;
+            } catch (ArgumentException ex) { reason = ex.Message; return false; }
+        }
+        private void RefreshGifSampling() {
+            bool valid = TryGifPlan(out GifExportPlan? plan, out string reason);
+            if (_gifSampleInfo != null && !_gifSampleInfo.isDisposed)
+                _gifSampleInfo.text = valid && plan != null ? plan.Frames + " 帧 / " + plan.Duration.ToString("0.##") + " 秒" : reason;
+            if (_gifSampleMode != null && !_gifSampleMode.isDisposed) {
+                _gifSampleMode.SetCaption(_gifUseFrameCount ? "总帧数" : "帧率 FPS");
+                _gifSampleMode.touchable = !_gifExporting; _gifSampleMode.grayed = _gifExporting;
+                _gifSampleMode.SetActive(false);
+            }
+            foreach (var button in new[] { _gifSampleMinus, _gifSamplePlus }) if (button != null && !button.isDisposed) {
+                button.touchable = !_gifExporting; button.grayed = _gifExporting; button.SetActive(false);
+            }
+            if (_gifSampleInput != null && !_gifSampleInput.isDisposed) {
+                _gifSampleInput.editable = !_gifExporting; _gifSampleInput.touchable = !_gifExporting;
+            }
+            if (_gifExportButton != null && !_gifExportButton.isDisposed) {
+                bool enabled = !_gifExporting && valid;
+                _gifExportButton.touchable = enabled; _gifExportButton.grayed = !enabled;
+                _gifExportButton.SetCaption(_gifExporting ? "导出中…" : "导出"); _gifExportButton.SetActive(false);
+            }
+        }
         private bool GifMenuAlive() => _submenuKind=="gif" && _submenu!=null && !_submenu.isDisposed && _submenu.parent!=null;
         private static void GifTip(string message) {
             SdkLog.Info("StarCompanion", message);
@@ -76,11 +160,7 @@ namespace StarCompanion.Features {
                 button.touchable=!_gifExporting;
                 button.SetActive(ReferenceEquals(button,_gifSelectedButton));
             }
-            if(_gifExportButton!=null&&!_gifExportButton.isDisposed){
-                bool enabled=!_gifExporting&&_gifSelectedClip!=null;
-                _gifExportButton.touchable=enabled;_gifExportButton.grayed=!enabled;
-                _gifExportButton.SetCaption(_gifExporting?"导出中…":"导出");_gifExportButton.SetActive(false);
-            }
+            RefreshGifSampling();
             if(_gifInput!=null&&!_gifInput.isDisposed){_gifInput.visible=!_gifExporting;_gifInput.touchable=!_gifExporting;}
             if(_gifProgress!=null&&!_gifProgress.isDisposed)_gifProgress.visible=_gifExporting;
             if(_gifFill!=null&&!_gifFill.isDisposed)_gifFill.visible=_gifExporting;
@@ -199,9 +279,11 @@ namespace StarCompanion.Features {
             RefreshGifControls();
         }
         private void CloseGifMenu(){
+            SaveGifSampleText();
             if(_gifInput!=null&&!_gifInput.isDisposed)_gifPath=_gifInput.text;
             InvalidateGifSelection(true);
             _gifButtons.Clear();_gifExportButton=null;_gifInput=null;_gifTrack=null;_gifFill=null;_gifProgress=null;
+            _gifSampleInput=null;_gifSampleMode=null;_gifSampleMinus=null;_gifSamplePlus=null;_gifSampleInfo=null;
         }
         private static string GifFilePart(string text){
             foreach(char invalid in Path.GetInvalidFileNameChars())text=text.Replace(invalid,'_');
@@ -219,6 +301,10 @@ namespace StarCompanion.Features {
         }
         private void BeginGifExport(){
             if(!GifMenuAlive()||_gifExporting||_gifSelectedClip==null||_skin==null||_gifInput==null)return;
+            if (!TryGifPlan(out GifExportPlan? plan, out string samplingError) || plan == null) {
+                GifTip(samplingError); return;
+            }
+            SaveGifSampleText();
             string directory;
             try{directory=GifDirectory(_gifInput.text);}catch(Exception ex){GifTip("路径无效："+ex.Message);return;}
             CompanionService root=_rootCompanion??this;
@@ -233,13 +319,13 @@ namespace StarCompanion.Features {
                 _gifExporting=true;_gifCaptureInProgress=true;
                 int generation=++_gifGeneration;
                 RefreshGifControls();ReportGifProgress(0,"准备导出资源…");
-                ExportGifAsync(generation,_skin,_gifSelectedClip,_faceLeft,output).Forget();
+                ExportGifAsync(generation,_skin,_gifSelectedClip,_faceLeft,output,plan).Forget();
             } catch (Exception ex) {
                 _gifExporting=false;_gifCaptureInProgress=false;
                 RefreshGifControls();GifTip("无法开始 GIF 导出："+ex.Message);
             }
         }
-        private async UniTaskVoid ExportGifAsync(int generation,SkinStandingPaintingConfigureItem skin,AnimationClip clip,bool left,string output){
+        private async UniTaskVoid ExportGifAsync(int generation,SkinStandingPaintingConfigureItem skin,AnimationClip clip,bool left,string output,GifExportPlan plan){
             AsyncOperationHandle<UnityEngine.Object> prefab=default;AsyncOperationHandle<object> role=default;
             bool hasPrefab=false,hasRole=false;GameObject? instance=null;
             CompanionIdlePortraitRenderer.FrozenPose? pose=null;
@@ -264,7 +350,7 @@ namespace StarCompanion.Features {
                 // CreateNew：不覆盖任何已存在文件；仅在完整写出后将临时文件改名。
                 using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                     createdTemp=true;
-                    await CompanionIdlePortraitRenderer.CaptureGifAsync(pose,clip,left,stream,Active,ReportGifProgress);
+                    await CompanionIdlePortraitRenderer.CaptureGifAsync(pose,clip,left,stream,plan,Active,ReportGifProgress);
                     if(!Active())throw new OperationCanceledException();
                     ReportGifProgress(1,"正在保存 GIF…");await UniTask.NextFrame();
                     if(!Active())throw new OperationCanceledException();stream.Flush();
