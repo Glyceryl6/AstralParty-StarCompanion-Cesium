@@ -15,12 +15,15 @@ using CesiumLoader.SDK.Logging;
 
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
-        private const float GifFooterHeight = 124f;
+        private const float GifFooterHeight = 152f;
         private readonly List<CompanionMenuButton> _gifButtons = new List<CompanionMenuButton>();
         private CompanionMenuButton? _gifExportButton, _gifSelectedButton;
         private GTextInput? _gifInput, _gifSampleInput;
-        private CompanionMenuButton? _gifSampleMode, _gifSampleMinus, _gifSamplePlus;
-        private GTextField? _gifSampleInfo;
+        private GComponent? _gifSampleMode, _gifSamplingHost, _gifNumberGroup;
+        private GTextField? _gifSampleModeLabel, _gifSampleInfo;
+        private GButton? _gifSampleMin, _gifSampleMinus, _gifSamplePlus, _gifSampleMax;
+        private bool _gifSamplingAwaitingNative;
+        private static bool _gifPurchaseUiLoading, _gifPurchaseUiFailed;
         private bool _gifUseFrameCount;
         private string _gifFpsText = "20", _gifCountText = "60";
         private GGraph? _gifTrack, _gifFill;
@@ -48,7 +51,7 @@ namespace StarCompanion.Features {
         }
         private void BuildGifFooter(GComponent body, float y) {
             BuildGifSamplingControls(body, y);
-            y += 50f;
+            y += 76f;
             const float h=48f;
             float bw=138f, w=Math.Max(80f,body.width-bw-30f);
             _gifTrackWidth=w;
@@ -71,38 +74,262 @@ namespace StarCompanion.Features {
             RefreshGifControls();
         }
         private void BuildGifSamplingControls(GComponent body, float y) {
-            const float h = 40f;
-            _gifSampleMode = (CompanionMenuButton)AddButton(body, _gifUseFrameCount ? "总帧数" : "帧率 FPS", 5f, y, 116f, h, 18);
-            _gifSampleMode.tooltips = "点击切换：按目标帧率或按指定总帧数导出一个完整动画周期";
-            _gifSampleMinus = (CompanionMenuButton)AddButton(body, "−", 129f, y, 40f, h, 20);
-            var background = new GGraph { touchable = false };
-            background.SetXY(177f, y);
-            background.DrawRect(76f, h, 1, new Color(.68f,.56f,.66f), new Color(.28f,.28f,.30f,1f));
-            body.AddChild(background);
-            _gifSampleInput = new GTextInput { singleLine = true, editable = true, restrict = "0-9", maxLength = 3 };
-            _gifSampleInput.SetXY(181f, y+2f); _gifSampleInput.SetSize(68f, h-4f);
-            _gifSampleInput.textFormat = new TextFormat { font = UIConfig.defaultFont, size = 20, color = Color.white, align = AlignType.Center };
-            _gifSampleInput.verticalAlign = VertAlignType.Middle;
-            _gifSampleInput.text = _gifUseFrameCount ? _gifCountText : _gifFpsText;
-            body.AddChild(_gifSampleInput);
-            _gifSamplePlus = (CompanionMenuButton)AddButton(body, "+", 261f, y, 40f, h, 20);
-            _gifSampleInfo = MakeLabel("", 311f, y, Math.Max(60f, body.width-321f), h, 17);
+            const float h = 52f;
+            // 模式文字仍可点击切换，但只使用透明命中区域，不绘制按钮底图。
+            _gifSampleMode = new GComponent { name = "StarCompanion_GifSampleMode", opaque = true };
+            _gifSampleMode.SetXY(5f, y); _gifSampleMode.SetSize(112f, h);
+            _gifSampleModeLabel = MakeLabel(_gifUseFrameCount ? "总帧数" : "帧率 FPS", 0f, 0f, 112f, h, 19);
+            _gifSampleModeLabel.align = AlignType.Center;
+            _gifSampleModeLabel.verticalAlign = VertAlignType.Middle;
+            _gifSampleModeLabel.touchable = false;
+            _gifSampleMode.AddChild(_gifSampleModeLabel);
+            _gifSampleMode.tooltips = "点击文字切换：帧率 FPS / 总帧数";
+            body.AddChild(_gifSampleMode);
+            _gifSampleMode.onClick.Add(ToggleGifSampleMode);
+
+            _gifSamplingHost = new GComponent { name = "StarCompanion_GifSampleControls" };
+            _gifSamplingHost.SetXY(125f, y); _gifSamplingHost.SetSize(Math.Max(1f, body.width - 135f), h);
+            body.AddChild(_gifSamplingHost);
+            _gifSampleInfo = MakeLabel("", 5f, y + h, Math.Max(1f, body.width - 15f), 22f, 17);
             _gifSampleInfo.autoSize = AutoSizeType.Shrink;
+            _gifSampleInfo.align = AlignType.Center;
             _gifSampleInfo.verticalAlign = VertAlignType.Middle;
             _gifSampleInfo.touchable = false;
             body.AddChild(_gifSampleInfo);
-            _gifSampleInput.onChanged.Add(() => { SaveGifSampleText(); RefreshGifSampling(); });
-            _gifSampleMinus.onClick.Add(() => AdjustGifSample(-1));
-            _gifSamplePlus.onClick.Add(() => AdjustGifSample(1));
-            _gifSampleMode.onClick.Add(() => {
-                if (_gifExporting || _gifSampleInput == null) return;
-                SaveGifSampleText();
-                if (!_gifUseFrameCount && TryGifPlan(out GifExportPlan? current, out _) && current != null)
-                    _gifCountText = current.Frames.ToString();
-                _gifUseFrameCount = !_gifUseFrameCount;
-                _gifSampleInput.text = _gifUseFrameCount ? _gifCountText : _gifFpsText;
-                RefreshGifSampling();
-            });
+
+            _gifSamplingAwaitingNative = false;
+            bool packageReady = !_gifPurchaseUiLoading && UIPackage.GetByName("Purchase") != null;
+            GifSampleWidgets? widgets = packageReady ? TryCreatePurchaseGifControls() : null;
+            if (widgets == null || !InstallGifSampleWidgets(widgets))
+                InstallGifSampleWidgets(CreateFallbackGifControls());
+            if (!packageReady) {
+                _gifSamplingAwaitingNative = true;
+                if (!_gifPurchaseUiLoading) LoadGifPurchaseUiAsync().Forget();
+            }
+        }
+
+        private void ToggleGifSampleMode() {
+            if (_gifExporting || _gifSampleInput == null || _gifSampleInput.isDisposed) return;
+            SaveGifSampleText();
+            if (!_gifUseFrameCount && TryGifPlan(out GifExportPlan? current, out _) && current != null)
+                _gifCountText = current.Frames.ToString();
+            _gifUseFrameCount = !_gifUseFrameCount;
+            _gifSampleInput.text = _gifUseFrameCount ? _gifCountText : _gifFpsText;
+            RefreshGifSampling();
+        }
+
+        private int GifSampleMaximum() => _gifSelectedClip != null
+            ? GifExportPlan.MaximumSampleValue(_gifPreviewLength, _gifUseFrameCount)
+            : (_gifUseFrameCount ? GifExportPlan.MaxFrames : GifExportPlan.MaxFps);
+
+        private void SetGifSampleValue(int value) {
+            if (_gifExporting || _gifSampleInput == null || _gifSampleInput.isDisposed) return;
+            _gifSampleInput.text = Math.Max(1, Math.Min(GifSampleMaximum(), value)).ToString();
+            SaveGifSampleText(); RefreshGifSampling();
+        }
+
+        private sealed class GifSampleWidgets {
+            internal readonly GComponent Group;
+            internal readonly GTextInput Input;
+            internal readonly GButton Min, Minus, Plus, Max;
+            internal GifSampleWidgets(GComponent group, GTextInput input, GButton min, GButton minus, GButton plus, GButton max) {
+                Group = group; Input = input; Min = min; Minus = minus; Plus = plus; Max = max;
+            }
+        }
+
+        // PurchaseWindow 的购买事件由其 AddEvent_Goods 绑定；这里只实例化美术组件，
+        // 不创建 PurchaseWindow，也不调用任何购买、背包或商城逻辑。
+        private static GifSampleWidgets? TryCreatePurchaseGifControls() {
+            UIPurchaseWindow? source = null;
+            var group = new GComponent { name = "StarCompanion_NativeGifNumberGroup" };
+            try {
+                source = UIPurchaseWindow.CreateInstance();
+                if (source == null || source.btn_Min == null || source.btn_Max == null ||
+                    source.btn_addNum == null || source.btn_delNum == null || source.txt_itemSelectNum == null)
+                    throw new InvalidOperationException("购买数量组件不完整");
+                source.WinType.selectedIndex = 0;
+                source.multiState.selectedIndex = 0;
+                GTextField number = source.txt_itemSelectNum;
+                // 生成类中数量字段声明为 GTextField；实际资源也可能是 GTextInput。
+                // 紧邻数量字段的第 12 个子项只有在确认是覆盖数量区域的图形时才作为底图复用。
+                GObject? background = source.numChildren > 13 ? source.GetChildAt(12) : null;
+                if (background == null || !(background is GImage || background is GGraph || background is GLoader) ||
+                    background.width < number.width * .8f || background.width > number.width * 2.5f ||
+                    background.height < number.height * .8f || background.height > number.height * 2.5f ||
+                    background.xMin > number.xMin + number.width * .5f ||
+                    background.xMin + background.width < number.xMin + number.width * .5f ||
+                    background.yMin > number.yMin + number.height * .5f ||
+                    background.yMin + background.height < number.yMin + number.height * .5f)
+                    background = null;
+
+                GButton min = source.btn_Min, minus = source.btn_delNum, plus = source.btn_addNum, max = source.btn_Max;
+                foreach (GButton button in new[] { min, minus, plus, max }) {
+                    button.relatedController = null;
+                    button.mode = ButtonMode.Common;
+                    MovePurchaseGifChild(button, group, source.multiState);
+                }
+                var slot = new GComponent { name = "StarCompanion_GifNumberInput" };
+                group.AddChild(slot);
+                float numberWidth = Math.Max(68f, number.width), numberHeight = Math.Max(32f, number.height);
+                GTextInput input;
+                if (number is GTextInput nativeInput) {
+                    input = nativeInput;
+                    MovePurchaseGifChild(input, slot, source.multiState);
+                } else {
+                    input = new GTextInput();
+                    slot.AddChild(input);
+                    var format = new TextFormat();
+                    format.CopyFrom(number.textFormat);
+                    input.textFormat = format;
+                    input.stroke = number.stroke;
+                    input.strokeColor = number.strokeColor;
+                }
+                float slotWidth = Math.Max(numberWidth + 8f, background?.width ?? 0f);
+                float slotHeight = Math.Max(numberHeight + 4f, background?.height ?? 0f);
+                slot.SetSize(slotWidth, slotHeight);
+                if (background != null) {
+                    MovePurchaseGifChild(background, slot, source.multiState);
+                    background.touchable = false;
+                    background.SetSize(slotWidth, slotHeight);
+                    background.xMin = 0f; background.yMin = 0f;
+                    slot.SetChildIndex(background, 0);
+                } else {
+                    // 没有可确认的原版数量底图时，仅为数字输入提供对比度足够的备用底图。
+                    Color color = input.textFormat.color;
+                    bool lightText = color.r + color.g + color.b > 1.5f;
+                    var plate = new GGraph { touchable = false };
+                    plate.DrawRect(slotWidth, slotHeight, 1, new Color(.68f,.56f,.66f),
+                        lightText ? new Color(.28f,.28f,.30f,1f) : new Color(.94f,.92f,.94f,1f));
+                    slot.AddChildAt(plate, 0);
+                }
+                ConfigureGifSampleInput(input, slotWidth, slotHeight);
+                LayoutGifNumberGroup(group, min, minus, slot, plus, max);
+                return new GifSampleWidgets(group, input, min, minus, plus, max);
+            } catch (Exception ex) {
+                try { if (!group.isDisposed) group.Dispose(); } catch (Exception) { }
+                SdkLog.Warn("StarCompanion", "购买数量控件不可用，GIF 帧数使用备用样式：" + ex.Message);
+                return null;
+            } finally { try { source?.Dispose(); } catch (Exception) { } }
+        }
+
+        private static void MovePurchaseGifChild(GObject child, GComponent parent, Controller oldController) {
+            // 去掉对购买窗口外部布局/控制器的引用，保留控件自身的图形、字体及内部按钮状态。
+            child.relations.ClearAll();
+            child.group = null;
+            for (int i = 0; i < 10; i++) {
+                GearBase gear = child.GetGear(i);
+                if (gear.controller != null) { gear.Dispose(); gear.controller = null; }
+            }
+            child.HandleControllerChanged(oldController);
+            parent.AddChild(child);
+            child.sortingOrder = 0;
+            child.visible = true;
+            child.SetScale(1f, 1f);
+            // 保留原版按钮的轴心（按压缩放动画依赖该轴心）。
+            child.rotation = 0f;
+            child.alpha = 1f;
+        }
+
+        private static void ConfigureGifSampleInput(GTextInput input, float width, float height) {
+            input.autoSize = AutoSizeType.None;
+            input.singleLine = true;
+            input.editable = true;
+            input.touchable = true;
+            input.restrict = "0-9";
+            input.maxLength = 3;
+            input.align = AlignType.Center;
+            input.verticalAlign = VertAlignType.Middle;
+            input.SetSize(Math.Max(1f, width - 8f), Math.Max(1f, height - 4f));
+            input.xMin = 4f; input.yMin = 2f;
+        }
+
+        private static void LayoutGifNumberGroup(GComponent group, params GObject[] controls) {
+            float width = 0f, height = 0f;
+            const float gap = 8f;
+            foreach (GObject control in controls) {
+                if (!(control.width > 0f) || !(control.height > 0f))
+                    throw new InvalidOperationException("数量组件尺寸无效");
+                width += control.width;
+                height = Math.Max(height, control.height);
+            }
+            group.SetSize(width + gap * (controls.Length - 1), height);
+            float x = 0f;
+            foreach (GObject control in controls) {
+                control.xMin = x; control.yMin = (height - control.height) * .5f;
+                x += control.width + gap;
+            }
+        }
+
+        private static GifSampleWidgets CreateFallbackGifControls() {
+            var group = new GComponent { name = "StarCompanion_FallbackGifNumberGroup" };
+            var min = (GButton)AddButton(group, "最小", 0f, 0f, 60f, 42f, 17);
+            var minus = (GButton)AddButton(group, "−", 0f, 0f, 42f, 42f, 20);
+            var plus = (GButton)AddButton(group, "+", 0f, 0f, 42f, 42f, 20);
+            var max = (GButton)AddButton(group, "最大", 0f, 0f, 60f, 42f, 17);
+            var slot = new GComponent(); slot.SetSize(76f, 42f); group.AddChild(slot);
+            var background = new GGraph { touchable = false };
+            background.DrawRect(76f, 42f, 1, new Color(.68f,.56f,.66f), new Color(.28f,.28f,.30f,1f));
+            slot.AddChild(background);
+            var input = new GTextInput { textFormat = new TextFormat { font = UIConfig.defaultFont, size = 20, color = Color.white } };
+            slot.AddChild(input); ConfigureGifSampleInput(input, slot.width, slot.height);
+            LayoutGifNumberGroup(group, min, minus, slot, plus, max);
+            return new GifSampleWidgets(group, input, min, minus, plus, max);
+        }
+
+        private bool InstallGifSampleWidgets(GifSampleWidgets widgets) {
+            if (_gifSamplingHost == null || _gifSamplingHost.isDisposed) { widgets.Group.Dispose(); return false; }
+            SaveGifSampleText();
+            GComponent? old = _gifNumberGroup;
+            try {
+                // 先完成新控件挂载和事件绑定；失败时旧控件及输入仍可用。
+                float scale = Math.Min(1f, Math.Min(_gifSamplingHost.width / widgets.Group.width,
+                    _gifSamplingHost.height / widgets.Group.height));
+                widgets.Group.SetScale(scale, scale);
+                widgets.Group.SetXY(Math.Max(0f, (_gifSamplingHost.width - widgets.Group.width * scale) * .5f),
+                    Math.Max(0f, (_gifSamplingHost.height - widgets.Group.height * scale) * .5f));
+                widgets.Input.text = _gifUseFrameCount ? _gifCountText : _gifFpsText;
+                widgets.Input.onChanged.Add(() => { SaveGifSampleText(); RefreshGifSampling(); });
+                widgets.Min.onClick.Add(() => SetGifSampleValue(1));
+                widgets.Minus.onClick.Add(() => AdjustGifSample(-1));
+                widgets.Plus.onClick.Add(() => AdjustGifSample(1));
+                widgets.Max.onClick.Add(() => SetGifSampleValue(GifSampleMaximum()));
+                _gifSamplingHost.AddChild(widgets.Group);
+            } catch (Exception ex) {
+                try { if (!widgets.Group.isDisposed) widgets.Group.Dispose(); } catch (Exception) { }
+                SdkLog.Warn("StarCompanion", "GIF 数量控件挂载失败：" + ex.Message);
+                return false;
+            }
+            _gifNumberGroup = widgets.Group;
+            _gifSampleInput = widgets.Input;
+            _gifSampleMin = widgets.Min; _gifSampleMinus = widgets.Minus;
+            _gifSamplePlus = widgets.Plus; _gifSampleMax = widgets.Max;
+            if (old != null && !old.isDisposed) old.Dispose();
+            RefreshGifSampling();
+            return true;
+        }
+
+        private static async UniTaskVoid LoadGifPurchaseUiAsync() {
+            _gifPurchaseUiLoading = true; _gifPurchaseUiFailed = false;
+            try {
+                // 与 BaseWindow.Load 一致，等待 atlas 加载完毕后才尝试构建控件。
+                if (UIPackage.GetByName("Purchase") == null)
+                    await UIPackage.AddPackageAsync("Purchase", string.Empty);
+                if (UIPackage.GetByName("Purchase") == null)
+                    throw new InvalidOperationException("Purchase 资源包未就绪");
+            } catch (Exception ex) {
+                _gifPurchaseUiFailed = true;
+                SdkLog.Warn("StarCompanion", "GIF 数量控件资源加载失败：" + ex.Message);
+            } finally { _gifPurchaseUiLoading = false; }
+        }
+
+        private void TickGifPurchaseUi() {
+            if (!_gifSamplingAwaitingNative || _gifPurchaseUiLoading || !GifMenuAlive() || _gifExporting ||
+                _gifSamplingHost == null || _gifSamplingHost.isDisposed || _gifSampleInput?.focused == true) return;
+            _gifSamplingAwaitingNative = false;
+            if (_gifPurchaseUiFailed || UIPackage.GetByName("Purchase") == null) return;
+            // 只替换数字控件，不关闭窗口、重置预览或覆盖已输入的数值。
+            GifSampleWidgets? widgets = TryCreatePurchaseGifControls();
+            if (widgets != null) InstallGifSampleWidgets(widgets);
         }
         private void SaveGifSampleText() {
             if (_gifSampleInput == null || _gifSampleInput.isDisposed) return;
@@ -112,9 +339,7 @@ namespace StarCompanion.Features {
         private void AdjustGifSample(int direction) {
             if (_gifExporting || _gifSampleInput == null || _gifSampleInput.isDisposed) return;
             int value = int.TryParse(_gifSampleInput.text, out int parsed) ? parsed : (_gifUseFrameCount ? 60 : 20);
-            int max = _gifUseFrameCount ? GifExportPlan.MaxFrames : GifExportPlan.MaxFps;
-            _gifSampleInput.text = Math.Max(1, Math.Min(max, value + direction)).ToString();
-            SaveGifSampleText(); RefreshGifSampling();
+            SetGifSampleValue(value + direction);
         }
         private bool TryGifPlan(out GifExportPlan? plan, out string reason) {
             plan = null; reason = "请先选择动作";
@@ -132,13 +357,18 @@ namespace StarCompanion.Features {
             if (_gifSampleInfo != null && !_gifSampleInfo.isDisposed)
                 _gifSampleInfo.text = valid && plan != null ? plan.Frames + " 帧 / " + plan.Duration.ToString("0.##") + " 秒" : reason;
             if (_gifSampleMode != null && !_gifSampleMode.isDisposed) {
-                _gifSampleMode.SetCaption(_gifUseFrameCount ? "总帧数" : "帧率 FPS");
+                if (_gifSampleModeLabel != null && !_gifSampleModeLabel.isDisposed)
+                    _gifSampleModeLabel.text = _gifUseFrameCount ? "总帧数" : "帧率 FPS";
                 _gifSampleMode.touchable = !_gifExporting; _gifSampleMode.grayed = _gifExporting;
-                _gifSampleMode.SetActive(false);
             }
-            foreach (var button in new[] { _gifSampleMinus, _gifSamplePlus }) if (button != null && !button.isDisposed) {
-                button.touchable = !_gifExporting; button.grayed = _gifExporting; button.SetActive(false);
-            }
+            int max = GifSampleMaximum();
+            int value = 0;
+            bool numeric = _gifSampleInput != null && int.TryParse(_gifSampleInput.text, out value);
+            bool inRange = numeric && value >= 1 && value <= max;
+            EnableGifSampleButton(_gifSampleMin, !inRange || value > 1);
+            EnableGifSampleButton(_gifSampleMinus, !inRange || value > 1);
+            EnableGifSampleButton(_gifSamplePlus, !inRange || value < max);
+            EnableGifSampleButton(_gifSampleMax, !inRange || value < max);
             if (_gifSampleInput != null && !_gifSampleInput.isDisposed) {
                 _gifSampleInput.editable = !_gifExporting; _gifSampleInput.touchable = !_gifExporting;
             }
@@ -147,6 +377,12 @@ namespace StarCompanion.Features {
                 _gifExportButton.touchable = enabled; _gifExportButton.grayed = !enabled;
                 _gifExportButton.SetCaption(_gifExporting ? "导出中…" : "导出"); _gifExportButton.SetActive(false);
             }
+        }
+        private void EnableGifSampleButton(GButton? button, bool enabled) {
+            if (button == null || button.isDisposed) return;
+            button.touchable = !_gifExporting && enabled;
+            button.grayed = !button.touchable;
+            if (button is CompanionMenuButton fallback) fallback.SetActive(false);
         }
         private bool GifMenuAlive() => _submenuKind=="gif" && _submenu!=null && !_submenu.isDisposed && _submenu.parent!=null;
         private static void GifTip(string message) {
@@ -239,6 +475,11 @@ namespace StarCompanion.Features {
             RefreshGifControls();
         }
         private bool TickGifPreview(float now) {
+            try { TickGifPurchaseUi(); }
+            catch (Exception ex) {
+                _gifSamplingAwaitingNative = false;
+                SdkLog.Warn("StarCompanion", "GIF 数量控件切换失败：" + ex.Message);
+            }
             try { return TickGifPreviewCore(now); }
             catch (Exception ex) {
                 InvalidateGifSelection(true);
@@ -283,7 +524,9 @@ namespace StarCompanion.Features {
             if(_gifInput!=null&&!_gifInput.isDisposed)_gifPath=_gifInput.text;
             InvalidateGifSelection(true);
             _gifButtons.Clear();_gifExportButton=null;_gifInput=null;_gifTrack=null;_gifFill=null;_gifProgress=null;
-            _gifSampleInput=null;_gifSampleMode=null;_gifSampleMinus=null;_gifSamplePlus=null;_gifSampleInfo=null;
+            _gifSampleInput=null;_gifSampleMode=null;_gifSampleModeLabel=null;_gifSamplingHost=null;_gifNumberGroup=null;
+            _gifSampleMin=null;_gifSampleMinus=null;_gifSamplePlus=null;_gifSampleMax=null;_gifSampleInfo=null;
+            _gifSamplingAwaitingNative=false;
         }
         private static string GifFilePart(string text){
             foreach(char invalid in Path.GetInvalidFileNameChars())text=text.Replace(invalid,'_');

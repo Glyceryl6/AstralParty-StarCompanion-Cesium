@@ -33,6 +33,21 @@ namespace StarCompanion.Features {
             return new GifExportPlan(duration, frames, cs);
         }
 
+        // 最小/最大按钮使用与 Create 相同的帧数限制，避免最大值本身无法导出。
+        internal static int MaximumSampleValue(float duration, bool exactFrames) {
+            if (!(duration > 0f) || float.IsInfinity(duration) || duration > 120f)
+                return exactFrames ? MaxFrames : MaxFps;
+            int cs = Math.Max(1, (int)Math.Round(duration * 100.0, MidpointRounding.AwayFromZero));
+            int maxByTime = Math.Max(1, cs / 2);
+            if (exactFrames) return Math.Min(MaxFrames, maxByTime);
+            for (int fps = MaxFps; fps >= 1; fps--) {
+                int frames = Math.Min(maxByTime, Math.Max(1,
+                    (int)Math.Round(duration * (double)fps, MidpointRounding.AwayFromZero)));
+                if (frames <= MaxFrames) return fps;
+            }
+            return 1;
+        }
+
         internal double Time(int index) => index * Duration / Frames;
         internal int Delay(int index) {
             int start = (int)((long)index * _durationCs / Frames);
