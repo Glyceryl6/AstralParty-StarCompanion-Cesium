@@ -277,7 +277,7 @@ namespace StarCompanion.Features {
             float height = Math.Min(GetMenuViewport(_home.UIObject).height - 12f,
                 PopupHeaderHeight + PopupBottomInset +
                 Math.Max(3, Math.Min(8, rows)) * rowHeight + 40f + (gif ? GifFooterHeight : 0f));
-            if (gif) height = Math.Max(height, PopupHeaderHeight + PopupBottomInset + 260f);
+            if (gif) height = Math.Max(height, PopupHeaderHeight + PopupBottomInset + 90f + GifFooterHeight + 25f);
             var panel = MakePopup((gif ? "导出动作 GIF（" : "可用动作（") + actions.Count + "）", width, height);
             GComponent body = PopupBody(panel);
             const float actionListTop = 15f;

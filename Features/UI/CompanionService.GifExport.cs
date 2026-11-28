@@ -15,11 +15,11 @@ using CesiumLoader.SDK.Logging;
 
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
-        private const float GifFooterHeight = 152f;
+        private const float GifFooterHeight = 174f;
         private readonly List<CompanionMenuButton> _gifButtons = new List<CompanionMenuButton>();
         private CompanionMenuButton? _gifExportButton, _gifSelectedButton;
         private GTextInput? _gifInput, _gifSampleInput;
-        private GComponent? _gifSampleMode, _gifSamplingHost, _gifNumberGroup;
+        private GComponent? _gifSampleMode, _gifSamplingHost, _gifNumberGroup, _gifFacingButton;
         private GTextField? _gifSampleModeLabel, _gifSampleInfo;
         private GButton? _gifSampleMin, _gifSampleMinus, _gifSamplePlus, _gifSampleMax;
         private bool _gifSamplingAwaitingNative;
@@ -51,7 +51,7 @@ namespace StarCompanion.Features {
         }
         private void BuildGifFooter(GComponent body, float y) {
             BuildGifSamplingControls(body, y);
-            y += 76f;
+            y += 102f;
             const float h=48f;
             float bw=138f, w=Math.Max(80f,body.width-bw-30f);
             _gifTrackWidth=w;
@@ -74,12 +74,18 @@ namespace StarCompanion.Features {
             RefreshGifControls();
         }
         private void BuildGifSamplingControls(GComponent body, float y) {
-            const float h = 52f;
+            const float h = 64f;
+            float usable = Math.Max(1f, body.width - 10f);
+            // 按最窄弹窗预留朝向按钮，数量控件紧靠左边的文字。
+            float modeWidth = 120f, facingWidth = Math.Min(158f, usable * .27f);
             // 模式文字仍可点击切换，但只使用透明命中区域，不绘制按钮底图。
             _gifSampleMode = new GComponent { name = "StarCompanion_GifSampleMode", opaque = true };
-            _gifSampleMode.SetXY(5f, y); _gifSampleMode.SetSize(112f, h);
-            _gifSampleModeLabel = MakeLabel(_gifUseFrameCount ? "总帧数" : "帧率 FPS", 0f, 0f, 112f, h, 19);
-            _gifSampleModeLabel.align = AlignType.Center;
+            _gifSampleMode.SetXY(5f, y + 4f); _gifSampleMode.SetSize(modeWidth, h);
+            _gifSampleModeLabel = MakeLabel(_gifUseFrameCount ? "总帧数" : "帧率 FPS", 0f, 0f, modeWidth, h, 26);
+            var modeFormat = _gifSampleModeLabel.textFormat;
+            modeFormat.color = Color.black; _gifSampleModeLabel.textFormat = modeFormat;
+            _gifSampleModeLabel.stroke = 0f;
+            _gifSampleModeLabel.align = AlignType.Left;
             _gifSampleModeLabel.verticalAlign = VertAlignType.Middle;
             _gifSampleModeLabel.touchable = false;
             _gifSampleMode.AddChild(_gifSampleModeLabel);
@@ -88,9 +94,17 @@ namespace StarCompanion.Features {
             _gifSampleMode.onClick.Add(ToggleGifSampleMode);
 
             _gifSamplingHost = new GComponent { name = "StarCompanion_GifSampleControls" };
-            _gifSamplingHost.SetXY(125f, y); _gifSamplingHost.SetSize(Math.Max(1f, body.width - 135f), h);
+            _gifSamplingHost.SetXY(5f + modeWidth + 6f, y + 4f);
+            _gifSamplingHost.SetSize(Math.Max(1f, usable - modeWidth - facingWidth - 20f), h);
             body.AddChild(_gifSamplingHost);
-            _gifSampleInfo = MakeLabel("", 5f, y + h, Math.Max(1f, body.width - 15f), 22f, 17);
+            _gifFacingButton = AddButton(body, _faceLeft ? "朝向：左  ↔" : "朝向：右  ↔",
+                body.width - facingWidth - 5f, y + 10f, facingWidth, 48f, 18);
+            _gifFacingButton.onClick.Add(() => {
+                if (_gifExporting) return;
+                SetPetFacing(!_faceLeft);
+                RefreshGifSampling();
+            });
+            _gifSampleInfo = MakeLabel("", 5f, y + h + 8f, Math.Max(1f, body.width - 15f), 22f, 17);
             _gifSampleInfo.autoSize = AutoSizeType.Shrink;
             _gifSampleInfo.align = AlignType.Center;
             _gifSampleInfo.verticalAlign = VertAlignType.Middle;
@@ -109,7 +123,8 @@ namespace StarCompanion.Features {
         }
 
         private void ToggleGifSampleMode() {
-            if (_gifExporting || _gifSampleInput == null || _gifSampleInput.isDisposed) return;
+            if (_gifSampleInput == null || _gifSampleInput.isDisposed) return;
+            // 导出已持有不可变的 plan；这里只修改下一次导出的设置。
             SaveGifSampleText();
             if (!_gifUseFrameCount && TryGifPlan(out GifExportPlan? current, out _) && current != null)
                 _gifCountText = current.Frames.ToString();
@@ -235,7 +250,8 @@ namespace StarCompanion.Features {
             input.singleLine = true;
             input.editable = true;
             input.touchable = true;
-            input.restrict = "0-9";
+            input.restrict = "[0-9]"; // FairyGUI Unity 使用正则表达式，不是字符范围字符串
+            input.displayAsPassword = false;
             input.maxLength = 3;
             input.align = AlignType.Center;
             input.verticalAlign = VertAlignType.Middle;
@@ -282,11 +298,10 @@ namespace StarCompanion.Features {
             GComponent? old = _gifNumberGroup;
             try {
                 // 先完成新控件挂载和事件绑定；失败时旧控件及输入仍可用。
-                float scale = Math.Min(1f, Math.Min(_gifSamplingHost.width / widgets.Group.width,
+                float scale = Math.Min(1.16f, Math.Min(_gifSamplingHost.width / widgets.Group.width,
                     _gifSamplingHost.height / widgets.Group.height));
                 widgets.Group.SetScale(scale, scale);
-                widgets.Group.SetXY(Math.Max(0f, (_gifSamplingHost.width - widgets.Group.width * scale) * .5f),
-                    Math.Max(0f, (_gifSamplingHost.height - widgets.Group.height * scale) * .5f));
+                widgets.Group.SetXY(0f, Math.Max(0f, (_gifSamplingHost.height - widgets.Group.height * scale) * .5f));
                 widgets.Input.text = _gifUseFrameCount ? _gifCountText : _gifFpsText;
                 widgets.Input.onChanged.Add(() => { SaveGifSampleText(); RefreshGifSampling(); });
                 widgets.Min.onClick.Add(() => SetGifSampleValue(1));
@@ -359,7 +374,11 @@ namespace StarCompanion.Features {
             if (_gifSampleMode != null && !_gifSampleMode.isDisposed) {
                 if (_gifSampleModeLabel != null && !_gifSampleModeLabel.isDisposed)
                     _gifSampleModeLabel.text = _gifUseFrameCount ? "总帧数" : "帧率 FPS";
-                _gifSampleMode.touchable = !_gifExporting; _gifSampleMode.grayed = _gifExporting;
+                _gifSampleMode.touchable = true; _gifSampleMode.grayed = false;
+            }
+            if (_gifFacingButton != null && !_gifFacingButton.isDisposed) {
+                SetMenuButtonText(_gifFacingButton, _faceLeft ? "朝向：左  ↔" : "朝向：右  ↔");
+                _gifFacingButton.touchable = !_gifExporting; _gifFacingButton.grayed = _gifExporting;
             }
             int max = GifSampleMaximum();
             int value = 0;
@@ -525,7 +544,7 @@ namespace StarCompanion.Features {
             InvalidateGifSelection(true);
             _gifButtons.Clear();_gifExportButton=null;_gifInput=null;_gifTrack=null;_gifFill=null;_gifProgress=null;
             _gifSampleInput=null;_gifSampleMode=null;_gifSampleModeLabel=null;_gifSamplingHost=null;_gifNumberGroup=null;
-            _gifSampleMin=null;_gifSampleMinus=null;_gifSamplePlus=null;_gifSampleMax=null;_gifSampleInfo=null;
+            _gifSampleMin=null;_gifSampleMinus=null;_gifSamplePlus=null;_gifSampleMax=null;_gifSampleInfo=null;_gifFacingButton=null;
             _gifSamplingAwaitingNative=false;
         }
         private static string GifFilePart(string text){
