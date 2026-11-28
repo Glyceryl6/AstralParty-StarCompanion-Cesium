@@ -16,13 +16,21 @@ using CesiumLoader.SDK.Logging;
 
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
-        private const float GifFooterHeight = 174f;
+        private const float GifSampleRowHeight = 52f;
+        private const float GifSampleRowGap = 12f;
+        private const float GifSampleLabelWidth = 190f;
+        private const float GifFacingWidth = 184f;
+        private const float GifFacingHeight = 64f;
+        private static bool GifFacingBesideRows(float bodyWidth) => bodyWidth >= 800f;
+        private static float GifPathOffset(float bodyWidth) => GifFacingBesideRows(bodyWidth) ? 172f : 206f;
+        private static float GifFooterHeight(float bodyWidth) => GifPathOffset(bodyWidth) + 58f;
         private readonly List<CompanionMenuButton> _gifButtons = new List<CompanionMenuButton>();
         private CompanionMenuButton? _gifExportButton, _gifSelectedButton;
-        private GTextInput? _gifInput, _gifSampleInput;
-        private GComponent? _gifSampleMode, _gifSamplingHost, _gifNumberGroup, _gifFacingButton;
-        private GTextField? _gifSampleModeLabel, _gifSampleInfo;
-        private GButton? _gifSampleMin, _gifSampleMinus, _gifSamplePlus, _gifSampleMax;
+        private GTextInput? _gifInput;
+        private GComponent? _gifFpsHost, _gifCountHost, _gifFacingButton;
+        private GifSampleWidgets? _gifFpsWidgets, _gifCountWidgets;
+        private GTextField? _gifSampleInfo;
+        private bool _gifSyncingSampleText;
         private bool _gifSamplingAwaitingNative;
         private static bool _gifPurchaseUiLoading, _gifPurchaseUiFailed;
         private bool _gifUseFrameCount;
@@ -55,7 +63,7 @@ namespace StarCompanion.Features {
         }
         private void BuildGifFooter(GComponent body, float y) {
             BuildGifSamplingControls(body, y);
-            y += 102f;
+            y += GifPathOffset(body.width);
             const float h=48f;
             float bw=138f, w=Math.Max(80f,body.width-bw-30f);
             _gifTrackWidth=w;
@@ -81,37 +89,30 @@ namespace StarCompanion.Features {
             RefreshGifControls();
         }
         private void BuildGifSamplingControls(GComponent body, float y) {
-            const float h = 64f;
-            float usable = Math.Max(1f, body.width - 10f);
-            // 按最窄弹窗预留朝向按钮，数量控件紧靠左边的文字。
-            float modeWidth = 120f, facingWidth = Math.Min(158f, usable * .27f);
-            // 模式文字仍可点击切换，但只使用透明命中区域，不绘制按钮底图。
-            _gifSampleMode = new GComponent { name = "StarCompanion_GifSampleMode", opaque = true };
-            _gifSampleMode.SetXY(5f, y + 4f); _gifSampleMode.SetSize(modeWidth, h);
-            _gifSampleModeLabel = MakeLabel(_gifUseFrameCount ? "总帧数" : "帧率 FPS", 0f, 0f, modeWidth, h, 26);
-            var modeFormat = _gifSampleModeLabel.textFormat;
-            modeFormat.color = Color.black; _gifSampleModeLabel.textFormat = modeFormat;
-            _gifSampleModeLabel.stroke = 0f;
-            _gifSampleModeLabel.align = AlignType.Left;
-            _gifSampleModeLabel.verticalAlign = VertAlignType.Middle;
-            _gifSampleModeLabel.touchable = false;
-            _gifSampleMode.AddChild(_gifSampleModeLabel);
-            _gifSampleMode.tooltips = "点击文字切换：帧率 FPS / 总帧数";
-            body.AddChild(_gifSampleMode);
-            _gifSampleMode.onClick.Add(ToggleGifSampleMode);
+            bool beside = GifFacingBesideRows(body.width);
+            const float controlsX = 5f + GifSampleLabelWidth + 14f;
+            float facingX = body.width - GifFacingWidth - 5f;
+            float controlsRight = beside ? facingX - 18f : body.width - 5f;
+            float rowWidth = Math.Max(1f, controlsRight - controlsX);
+            float fpsY = y + 4f, countY = fpsY + GifSampleRowHeight + GifSampleRowGap;
+            AddGifSampleLabel(body, "帧率 FPS", fpsY);
+            AddGifSampleLabel(body, "总帧数", countY);
+            _gifFpsHost = CreateGifSamplingHost(body, "StarCompanion_GifFpsControls", controlsX, fpsY, rowWidth);
+            _gifCountHost = CreateGifSamplingHost(body, "StarCompanion_GifFrameCountControls", controlsX, countY, rowWidth);
 
-            _gifSamplingHost = new GComponent { name = "StarCompanion_GifSampleControls" };
-            _gifSamplingHost.SetXY(5f + modeWidth + 6f, y + 4f);
-            _gifSamplingHost.SetSize(Math.Max(1f, usable - modeWidth - facingWidth - 20f), h);
-            body.AddChild(_gifSamplingHost);
-            _gifFacingButton = AddButton(body, _faceLeft ? "朝向：左  ↔" : "朝向：右  ↔",
-                body.width - facingWidth - 5f, y + 10f, facingWidth, 48f, 18);
-            _gifFacingButton.onClick.Add(() => {
-                if (_gifExporting) return;
+            // 通用 AddButton 的字号上限为22；仅此朝向按钮使用更大的同款 GButton，避免影响其它菜单。
+            var facing = new CompanionMenuButton(_faceLeft ? "朝向：左" : "朝向：右",
+                GifFacingWidth, GifFacingHeight, 26);
+            facing.SetXY(facingX, beside ? fpsY + (2f * GifSampleRowHeight + GifSampleRowGap - GifFacingHeight) * .5f : y + 130f);
+            body.AddChild(facing);
+            _gifFacingButton = facing;
+            facing.onClick.Add(() => {
+                if (GifSampleEditingLocked()) return;
                 SetPetFacing(!_faceLeft);
                 RefreshGifSampling();
             });
-            _gifSampleInfo = MakeLabel("", 5f, y + h + 8f, Math.Max(1f, body.width - 15f), 22f, 17);
+            _gifSampleInfo = MakeLabel("", 5f, y + 130f,
+                Math.Max(1f, beside ? body.width - 10f : facingX - 17f), beside ? 30f : GifFacingHeight, 17);
             _gifSampleInfo.autoSize = AutoSizeType.Shrink;
             _gifSampleInfo.align = AlignType.Center;
             _gifSampleInfo.verticalAlign = VertAlignType.Middle;
@@ -120,34 +121,74 @@ namespace StarCompanion.Features {
 
             _gifSamplingAwaitingNative = false;
             bool packageReady = !_gifPurchaseUiLoading && UIPackage.GetByName("Purchase") != null;
-            GifSampleWidgets? widgets = packageReady ? TryCreatePurchaseGifControls() : null;
-            if (widgets == null || !InstallGifSampleWidgets(widgets))
-                InstallGifSampleWidgets(CreateFallbackGifControls());
+            InstallGifSamplingRow(false, packageReady);
+            InstallGifSamplingRow(true, packageReady);
+            RefreshGifSampling();
             if (!packageReady) {
                 _gifSamplingAwaitingNative = true;
                 if (!_gifPurchaseUiLoading) LoadGifPurchaseUiAsync().Forget();
             }
         }
 
-        private void ToggleGifSampleMode() {
-            if (_gifSampleInput == null || _gifSampleInput.isDisposed) return;
-            // 导出已持有不可变的 plan；这里只修改下一次导出的设置。
-            SaveGifSampleText();
-            if (!_gifUseFrameCount && TryGifPlan(out GifExportPlan? current, out _) && current != null)
-                _gifCountText = current.Frames.ToString();
-            _gifUseFrameCount = !_gifUseFrameCount;
-            _gifSampleInput.text = _gifUseFrameCount ? _gifCountText : _gifFpsText;
+        private static void AddGifSampleLabel(GComponent body, string text, float y) {
+            var label = MakeLabel(text, 5f, y, GifSampleLabelWidth, GifSampleRowHeight, 26);
+            var format = label.textFormat;
+            format.color = Color.black;
+            label.textFormat = format;
+            label.autoSize = AutoSizeType.None;
+            label.singleLine = true;
+            label.stroke = 0f;
+            label.align = AlignType.Left;
+            label.verticalAlign = VertAlignType.Middle;
+            label.touchable = false;
+            body.AddChild(label);
+        }
+
+        private static GComponent CreateGifSamplingHost(GComponent body, string name, float x, float y, float width) {
+            var host = new GComponent { name = name };
+            host.SetXY(x, y); host.SetSize(width, GifSampleRowHeight);
+            body.AddChild(host);
+            return host;
+        }
+
+        private bool GifSampleEditingLocked() => _gifExporting || _gifConfirming;
+        private GifSampleWidgets? GetGifSampleWidgets(bool exactFrames) => exactFrames ? _gifCountWidgets : _gifFpsWidgets;
+        private GComponent? GetGifSampleHost(bool exactFrames) => exactFrames ? _gifCountHost : _gifFpsHost;
+        private string GetGifSampleText(bool exactFrames) => exactFrames ? _gifCountText : _gifFpsText;
+        private void StoreGifSampleText(bool exactFrames, string text) {
+            if (exactFrames) _gifCountText = text;
+            else _gifFpsText = text;
+        }
+        private int GifSampleMaximum(bool exactFrames) => _gifSelectedMotion != null
+            ? GifExportPlan.MaximumSampleValue(_gifPreviewLength, exactFrames)
+            : (exactFrames ? GifExportPlan.MaxFrames : GifExportPlan.MaxFps);
+
+        private void SetGifSampleValue(bool exactFrames, int value) {
+            if (GifSampleEditingLocked()) return;
+            var widgets = GetGifSampleWidgets(exactFrames);
+            if (widgets == null || widgets.Input.isDisposed) return;
+            _gifUseFrameCount = exactFrames;
+            WriteGifSampleText(exactFrames, Math.Max(1, Math.Min(GifSampleMaximum(exactFrames), value)).ToString(CultureInfo.InvariantCulture));
             RefreshGifSampling();
         }
 
-        private int GifSampleMaximum() => _gifSelectedMotion != null
-            ? GifExportPlan.MaximumSampleValue(_gifPreviewLength, _gifUseFrameCount)
-            : (_gifUseFrameCount ? GifExportPlan.MaxFrames : GifExportPlan.MaxFps);
+        private void WriteGifSampleText(bool exactFrames, string text) {
+            StoreGifSampleText(exactFrames, text);
+            var widgets = GetGifSampleWidgets(exactFrames);
+            if (widgets == null || widgets.Input.isDisposed || widgets.Input.text == text) return;
+            bool wasSyncing = _gifSyncingSampleText;
+            _gifSyncingSampleText = true;
+            try { widgets.Input.text = text; }
+            finally { _gifSyncingSampleText = wasSyncing; }
+        }
 
-        private void SetGifSampleValue(int value) {
-            if (_gifExporting || _gifSampleInput == null || _gifSampleInput.isDisposed) return;
-            _gifSampleInput.text = Math.Max(1, Math.Min(GifSampleMaximum(), value)).ToString();
-            SaveGifSampleText(); RefreshGifSampling();
+        private void OnGifSampleChanged(bool exactFrames, GifSampleWidgets widgets) {
+            if (_gifSyncingSampleText || GifSampleEditingLocked() || widgets.Input.isDisposed ||
+                !ReferenceEquals(widgets, GetGifSampleWidgets(exactFrames))) return;
+            // 最后一次实际编辑决定导出计划；同步另一行不能反过来改变采样模式。
+            _gifUseFrameCount = exactFrames;
+            StoreGifSampleText(exactFrames, widgets.Input.text);
+            RefreshGifSampling();
         }
 
         private sealed class GifSampleWidgets {
@@ -299,34 +340,37 @@ namespace StarCompanion.Features {
             return new GifSampleWidgets(group, input, min, minus, plus, max);
         }
 
-        private bool InstallGifSampleWidgets(GifSampleWidgets widgets) {
-            if (_gifSamplingHost == null || _gifSamplingHost.isDisposed) { widgets.Group.Dispose(); return false; }
-            SaveGifSampleText();
-            GComponent? old = _gifNumberGroup;
+        private void InstallGifSamplingRow(bool exactFrames, bool packageReady) {
+            GifSampleWidgets? widgets = packageReady ? TryCreatePurchaseGifControls() : null;
+            if (widgets == null || !InstallGifSampleWidgets(exactFrames, widgets))
+                InstallGifSampleWidgets(exactFrames, CreateFallbackGifControls());
+        }
+
+        private bool InstallGifSampleWidgets(bool exactFrames, GifSampleWidgets widgets) {
+            GComponent? host = GetGifSampleHost(exactFrames);
+            if (host == null || host.isDisposed) { widgets.Group.Dispose(); return false; }
+            GifSampleWidgets? old = GetGifSampleWidgets(exactFrames);
             try {
-                // 先完成新控件挂载和事件绑定；失败时旧控件及输入仍可用。
-                float scale = Math.Min(1.16f, Math.Min(_gifSamplingHost.width / widgets.Group.width,
-                    _gifSamplingHost.height / widgets.Group.height));
+                // 恢复 v0.1.46 的比例上限：原版尺寸为1，不再放大，空间不足时才等比缩小。
+                float scale = Math.Min(1f, Math.Min(host.width / widgets.Group.width,
+                    host.height / widgets.Group.height));
                 widgets.Group.SetScale(scale, scale);
-                widgets.Group.SetXY(0f, Math.Max(0f, (_gifSamplingHost.height - widgets.Group.height * scale) * .5f));
-                widgets.Input.text = _gifUseFrameCount ? _gifCountText : _gifFpsText;
-                widgets.Input.onChanged.Add(() => { SaveGifSampleText(); RefreshGifSampling(); });
-                widgets.Min.onClick.Add(() => SetGifSampleValue(1));
-                widgets.Minus.onClick.Add(() => AdjustGifSample(-1));
-                widgets.Plus.onClick.Add(() => AdjustGifSample(1));
-                widgets.Max.onClick.Add(() => SetGifSampleValue(GifSampleMaximum()));
-                _gifSamplingHost.AddChild(widgets.Group);
+                widgets.Group.SetXY(0f, Math.Max(0f, (host.height - widgets.Group.height * scale) * .5f));
+                widgets.Input.text = GetGifSampleText(exactFrames);
+                widgets.Input.onChanged.Add(() => OnGifSampleChanged(exactFrames, widgets));
+                widgets.Min.onClick.Add(() => SetGifSampleValue(exactFrames, 1));
+                widgets.Minus.onClick.Add(() => AdjustGifSample(exactFrames, -1));
+                widgets.Plus.onClick.Add(() => AdjustGifSample(exactFrames, 1));
+                widgets.Max.onClick.Add(() => SetGifSampleValue(exactFrames, GifSampleMaximum(exactFrames)));
+                host.AddChild(widgets.Group);
             } catch (Exception ex) {
                 try { if (!widgets.Group.isDisposed) widgets.Group.Dispose(); } catch (Exception) { }
                 SdkLog.Warn("StarCompanion", "GIF 数量控件挂载失败：" + ex.Message);
                 return false;
             }
-            _gifNumberGroup = widgets.Group;
-            _gifSampleInput = widgets.Input;
-            _gifSampleMin = widgets.Min; _gifSampleMinus = widgets.Minus;
-            _gifSamplePlus = widgets.Plus; _gifSampleMax = widgets.Max;
-            if (old != null && !old.isDisposed) old.Dispose();
-            RefreshGifSampling();
+            if (exactFrames) _gifCountWidgets = widgets;
+            else _gifFpsWidgets = widgets;
+            if (old != null && !old.Group.isDisposed) old.Group.Dispose();
             return true;
         }
 
@@ -345,28 +389,35 @@ namespace StarCompanion.Features {
         }
 
         private void TickGifPurchaseUi() {
-            if (!_gifSamplingAwaitingNative || _gifPurchaseUiLoading || !GifMenuAlive() || _gifExporting ||
-                _gifSamplingHost == null || _gifSamplingHost.isDisposed || _gifSampleInput?.focused == true) return;
+            if (!_gifSamplingAwaitingNative || _gifPurchaseUiLoading || !GifMenuAlive() || GifSampleEditingLocked() ||
+                _gifFpsHost == null || _gifFpsHost.isDisposed || _gifCountHost == null || _gifCountHost.isDisposed ||
+                _gifFpsWidgets?.Input.focused == true || _gifCountWidgets?.Input.focused == true) return;
             _gifSamplingAwaitingNative = false;
             if (_gifPurchaseUiFailed || UIPackage.GetByName("Purchase") == null) return;
-            // 只替换数字控件，不关闭窗口、重置预览或覆盖已输入的数值。
-            GifSampleWidgets? widgets = TryCreatePurchaseGifControls();
-            if (widgets != null) InstallGifSampleWidgets(widgets);
+            // 两排分别实例化；不能把同一个 GButton 同时挂到两个父容器。
+            foreach (bool exactFrames in new[] { false, true }) {
+                GifSampleWidgets? widgets = TryCreatePurchaseGifControls();
+                if (widgets != null) InstallGifSampleWidgets(exactFrames, widgets);
+            }
+            RefreshGifSampling();
         }
         private void SaveGifSampleText() {
-            if (_gifSampleInput == null || _gifSampleInput.isDisposed) return;
-            if (_gifUseFrameCount) _gifCountText = _gifSampleInput.text;
-            else _gifFpsText = _gifSampleInput.text;
+            var widgets = GetGifSampleWidgets(_gifUseFrameCount);
+            if (widgets != null && !widgets.Input.isDisposed)
+                StoreGifSampleText(_gifUseFrameCount, widgets.Input.text);
         }
-        private void AdjustGifSample(int direction) {
-            if (_gifExporting || _gifSampleInput == null || _gifSampleInput.isDisposed) return;
-            int value = int.TryParse(_gifSampleInput.text, out int parsed) ? parsed : (_gifUseFrameCount ? 60 : 20);
-            SetGifSampleValue(value + direction);
+        private void AdjustGifSample(bool exactFrames, int direction) {
+            if (GifSampleEditingLocked()) return;
+            var widgets = GetGifSampleWidgets(exactFrames);
+            if (widgets == null || widgets.Input.isDisposed) return;
+            int value = int.TryParse(widgets.Input.text, out int parsed) ? parsed : (exactFrames ? 60 : 20);
+            SetGifSampleValue(exactFrames, value + direction);
         }
         private bool TryGifPlan(out GifExportPlan? plan, out string reason) {
             plan = null; reason = "请先选择动作";
             if (_gifSelectedMotion == null) return false;
-            if (_gifSampleInput == null || !int.TryParse(_gifSampleInput.text, out int value)) {
+            var widgets = GetGifSampleWidgets(_gifUseFrameCount);
+            if (widgets == null || widgets.Input.isDisposed || !int.TryParse(widgets.Input.text, out int value)) {
                 reason = "请输入有效的整数"; return false;
             }
             try {
@@ -376,37 +427,53 @@ namespace StarCompanion.Features {
         }
         private void RefreshGifSampling() {
             bool valid = TryGifPlan(out GifExportPlan? plan, out string reason);
-            if (_gifSampleInfo != null && !_gifSampleInfo.isDisposed)
-                _gifSampleInfo.text = (_gifExporting ? "下次导出：" : "") + (valid && plan != null ? plan.Frames + " 帧 / " + plan.Duration.ToString("0.##") + " 秒" + _gifPreviewNote : reason);
-            if (_gifSampleMode != null && !_gifSampleMode.isDisposed) {
-                if (_gifSampleModeLabel != null && !_gifSampleModeLabel.isDisposed)
-                    _gifSampleModeLabel.text = _gifUseFrameCount ? "总帧数" : "帧率 FPS";
-                _gifSampleMode.touchable = true; _gifSampleMode.grayed = false;
+            if (_gifSelectedMotion != null) {
+                if (valid && plan != null) {
+                    if (_gifUseFrameCount) {
+                        // FPS 控件只接受整数；实际平均帧率仍由精确总帧数和时长决定，显示在说明中。
+                        int fps = (int)Math.Round(plan.Frames / plan.Duration, MidpointRounding.AwayFromZero);
+                        WriteGifSampleText(false, Math.Max(1, Math.Min(GifSampleMaximum(false), fps)).ToString(CultureInfo.InvariantCulture));
+                    } else WriteGifSampleText(true, plan.Frames.ToString(CultureInfo.InvariantCulture));
+                } else WriteGifSampleText(!_gifUseFrameCount, "");
+            }
+            if (_gifSampleInfo != null && !_gifSampleInfo.isDisposed) {
+                string summary = reason;
+                if (valid && plan != null) {
+                    summary = (_gifUseFrameCount ? "按总帧数 · " : "按帧率 · ") + plan.Frames + " 帧 / " +
+                        plan.Duration.ToString("0.##", CultureInfo.InvariantCulture) + " 秒";
+                    if (_gifUseFrameCount) summary += " · 平均 " + (plan.Frames / plan.Duration).ToString("0.######", CultureInfo.InvariantCulture) + " FPS";
+                    summary += _gifPreviewNote;
+                }
+                _gifSampleInfo.text = summary;
             }
             if (_gifFacingButton != null && !_gifFacingButton.isDisposed) {
-                SetMenuButtonText(_gifFacingButton, _faceLeft ? "朝向：左  ↔" : "朝向：右  ↔");
-                _gifFacingButton.touchable = !_gifExporting; _gifFacingButton.grayed = _gifExporting;
+                SetMenuButtonText(_gifFacingButton, _faceLeft ? "朝向：左" : "朝向：右");
+                _gifFacingButton.touchable = !GifSampleEditingLocked(); _gifFacingButton.grayed = GifSampleEditingLocked();
             }
-            int max = GifSampleMaximum();
-            int value = 0;
-            bool numeric = _gifSampleInput != null && int.TryParse(_gifSampleInput.text, out value);
-            bool inRange = numeric && value >= 1 && value <= max;
-            EnableGifSampleButton(_gifSampleMin, !inRange || value > 1);
-            EnableGifSampleButton(_gifSampleMinus, !inRange || value > 1);
-            EnableGifSampleButton(_gifSamplePlus, !inRange || value < max);
-            EnableGifSampleButton(_gifSampleMax, !inRange || value < max);
-            if (_gifSampleInput != null && !_gifSampleInput.isDisposed) {
-                _gifSampleInput.editable = !_gifExporting; _gifSampleInput.touchable = !_gifExporting;
-            }
+            RefreshGifSampleRow(false);
+            RefreshGifSampleRow(true);
             if (_gifExportButton != null && !_gifExportButton.isDisposed) {
                 bool enabled = _gifExporting ? !_gifCancelRequested : valid && !_gifConfirming;
                 _gifExportButton.touchable = enabled; _gifExportButton.grayed = !enabled;
                 _gifExportButton.SetCaption(_gifExporting ? (_gifCancelRequested ? "取消中…" : "取消导出") : "导出"); _gifExportButton.SetActive(false);
             }
         }
+        private void RefreshGifSampleRow(bool exactFrames) {
+            var widgets = GetGifSampleWidgets(exactFrames);
+            if (widgets == null || widgets.Input.isDisposed) return;
+            int max = GifSampleMaximum(exactFrames);
+            bool numeric = int.TryParse(widgets.Input.text, out int value);
+            bool inRange = numeric && value >= 1 && value <= max;
+            EnableGifSampleButton(widgets.Min, !inRange || value > 1);
+            EnableGifSampleButton(widgets.Minus, !inRange || value > 1);
+            EnableGifSampleButton(widgets.Plus, !inRange || value < max);
+            EnableGifSampleButton(widgets.Max, !inRange || value < max);
+            widgets.Input.editable = !GifSampleEditingLocked();
+            widgets.Input.touchable = !GifSampleEditingLocked();
+        }
         private void EnableGifSampleButton(GButton? button, bool enabled) {
             if (button == null || button.isDisposed) return;
-            button.touchable = !_gifExporting && enabled;
+            button.touchable = !GifSampleEditingLocked() && enabled;
             button.grayed = !button.touchable;
             if (button is CompanionMenuButton fallback) fallback.SetActive(false);
         }
@@ -618,8 +685,8 @@ namespace StarCompanion.Features {
             if(_gifInput!=null&&!_gifInput.isDisposed)_gifPath=_gifInput.text;
             InvalidateGifSelection(true);
             _gifButtons.Clear();_gifExportButton=null;_gifInput=null;_gifTrack=null;_gifFill=null;_gifProgress=null;
-            _gifSampleInput=null;_gifSampleMode=null;_gifSampleModeLabel=null;_gifSamplingHost=null;_gifNumberGroup=null;
-            _gifSampleMin=null;_gifSampleMinus=null;_gifSamplePlus=null;_gifSampleMax=null;_gifSampleInfo=null;_gifFacingButton=null;
+            _gifFpsHost=null;_gifCountHost=null;_gifFpsWidgets=null;_gifCountWidgets=null;
+            _gifSyncingSampleText=false;_gifSampleInfo=null;_gifFacingButton=null;
             _gifSamplingAwaitingNative=false;
         }
         private static string GifFilePart(string text){
@@ -675,7 +742,7 @@ namespace StarCompanion.Features {
                 // 保留导出时间，按角色/皮肤/动作/朝向/帧数/FPS 查重，忽略时间和显示语言。
                 // 总帧数模式以实际平均 FPS 命名，附加帧数避免 FPS 取整后发生冲突。
                 string subject = _monster != null ? "Monster" + _monster.Id : "Character" + (_hero?.HeroId ?? 0);
-                string fps = (_gifUseFrameCount ? plan.Frames / plan.Duration : int.Parse(_gifSampleInput!.text))
+                string fps = (_gifUseFrameCount ? plan.Frames / plan.Duration : int.Parse(_gifFpsText, CultureInfo.InvariantCulture))
                     .ToString("0.######", CultureInfo.InvariantCulture);
                 string identity = "_" + subject + "_Skin" + _skin.ItemID + "_" + GifFilePart(_gifActionName) + "_" +
                     (_faceLeft ? "左" : "右") + "_";
