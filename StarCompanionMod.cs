@@ -11,7 +11,7 @@ namespace StarCompanion {
         private bool _gameReady;
 
         public override string Name => "StarCompanion";
-        public override string Version => "0.1.43";
+        public override string Version => "0.1.44";
         public override string Description => "可交互的首页动态角色和怪物桌宠。";
 
         public override void OnInitialize() {
