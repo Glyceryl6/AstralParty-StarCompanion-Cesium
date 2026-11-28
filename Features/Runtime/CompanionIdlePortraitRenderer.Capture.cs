@@ -143,7 +143,7 @@ namespace StarCompanion.Features {
         }
 
         private static async UniTask<PairResult> ReadPairAsync(Camera camera, RenderTexture target,
-            int width, int height, bool linearProject, bool srgbTarget, Func<bool> stillVisible) {
+            int width, int height, bool linearProject, bool srgbTarget, Func<bool> stillVisible, bool allowEmpty = false, Texture2D? reusableReadback = null) {
             var result = new PairResult();
             RawCameraBackground(camera, Color.black);
             RawCameraEnabled(camera, true);
@@ -151,7 +151,7 @@ namespace StarCompanion.Features {
             await UniTask.NextFrame();
             if (!stillVisible()) return result;
             RawCameraEnabled(camera, false);
-            if (!TryReadFrame(target, width, height, out var black, out string blackError) || black == null) {
+            if (!TryReadFrame(target, width, height, out var black, out string blackError, reusableReadback) || black == null) {
                 result.Reason = "黑底读回 " + blackError; return result;
             }
             RawCameraBackground(camera, Color.white);
@@ -160,10 +160,10 @@ namespace StarCompanion.Features {
             await UniTask.NextFrame();
             if (!stillVisible()) return result;
             RawCameraEnabled(camera, false);
-            if (!TryReadFrame(target, width, height, out var white, out string whiteError) || white == null) {
+            if (!TryReadFrame(target, width, height, out var white, out string whiteError, reusableReadback) || white == null) {
                 result.Reason = "白底读回 " + whiteError; return result;
             }
-            result.Pixels = RecoverAlpha(black, white, linearProject, srgbTarget, out string reason);
+            result.Pixels = RecoverAlpha(black, white, linearProject, srgbTarget, out string reason, allowEmpty);
             result.Reason = reason;
             return result;
         }
@@ -223,7 +223,7 @@ namespace StarCompanion.Features {
         }
 
         private static bool TryReadFrame(RenderTexture target, int width, int height,
-            out MonsterPortraitCache.Pixels? pixels, out string reason) {
+            out MonsterPortraitCache.Pixels? pixels, out string reason, Texture2D? reusableReadback = null) {
             pixels = null; reason = "";
             RenderTexture? previous = null;
             bool saved = false;
@@ -232,7 +232,7 @@ namespace StarCompanion.Features {
                 if (!RawCreated(target)) { reason = "渲染目标未创建"; return false; }
                 previous = RawActive(); saved = true;
                 RawSetActive(target);
-                bitmap = RawNewLinearBitmap(width, height);
+                bitmap = reusableReadback ?? RawNewLinearBitmap(width, height);
                 RawRead(bitmap, width, height);
                 RawApply(bitmap);
                 // 黑/白底图的 Alpha 本身不可靠；先读取 RGB，不用旧透明图判定丢弃它。
@@ -240,7 +240,7 @@ namespace StarCompanion.Features {
             } catch (Exception ex) { reason = ex.Message; return false; }
             finally {
                 if (saved) { try { RawSetActive(previous); } catch (Exception) { } }
-                if (bitmap != null) DestroyTexture(bitmap);
+                if (bitmap != null && reusableReadback == null) DestroyTexture(bitmap);
             }
         }
 
@@ -248,7 +248,7 @@ namespace StarCompanion.Features {
         // 仅当四角有真实黑白背景、至少有 16 个有效前景像素且大部分 RGB
         // 满足普通 Alpha 合成时才接受。避免把清屏、整张不透明图或不同画面误当缓存。
         internal static MonsterPortraitCache.Pixels? RecoverAlpha(MonsterPortraitCache.Pixels black,
-            MonsterPortraitCache.Pixels white, bool linearProject, bool srgbTarget, out string reason) {
+            MonsterPortraitCache.Pixels white, bool linearProject, bool srgbTarget, out string reason, bool allowEmpty = false) {
             reason = "";
             int w = black.Width, h = black.Height;
             if (w != white.Width || h != white.Height || w < 1 || h < 1 ||
@@ -289,7 +289,7 @@ namespace StarCompanion.Features {
             if (inconsistent > Math.Max(16, w * h / 20)) {
                 reason = "黑白底图颜色不一致（" + inconsistent + " 像素）"; return null;
             }
-            if (visible < 16) { reason = "相机仅绘制背景，完整姿态像素=" + visible; return null; }
+            if (visible < 16 && !allowEmpty) { reason = "相机仅绘制背景，完整姿态像素=" + visible; return null; }
             return new MonsterPortraitCache.Pixels(w, h, rgba);
         }
 

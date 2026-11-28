@@ -65,7 +65,7 @@ namespace StarCompanion.Features {
             CloseOtherCompanionMenus();
             CloseMenu();
             // 为最后一项与原版背景底边留出额外空间；向上挪动窗口而非压扁按钮。
-            int menuRows = IsMonster ? 9 : 11;
+            int menuRows = IsMonster ? 10 : 12;
             float menuHeight = PopupHeaderHeight + PopupBottomInset +
                 MenuRowTop + menuRows * MenuRowHeight + 24f;
             var menu = MakePopup(CurrentSubjectName(), RootWidth, menuHeight);
@@ -74,6 +74,7 @@ namespace StarCompanion.Features {
             AddRootCategory(menu, "切换怪物", row++, anchor => ShowMonsterMenu(anchor));
             if (!IsMonster) AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
             AddRootCategory(menu, "播放动作", row++, anchor => ShowActionMenu(anchor));
+            AddRootCategory(menu, "导出动作 GIF", row++, anchor => ShowActionMenu(anchor, true));
             _giftMenuAnchor = null;
             if (!IsMonster) _giftMenuAnchor = AddRootCategory(menu,
                 CanGiveGift(_hero) ? "投喂礼物" : "投喂礼物（友情已满或未解锁）",
@@ -262,10 +263,11 @@ namespace StarCompanion.Features {
             else _actionContent.SetXY(0f, -_actionScroll);
         }
 
-        private void ShowActionMenu(GObject anchor) {
-            if (_submenuKind == "action" && _submenu?.parent != null) return;
+        private void ShowActionMenu(GObject anchor, bool gif = false) {
+            string kind = gif ? "gif" : "action";
+            if (_submenuKind == kind && _submenu?.parent != null) return;
             CloseSubMenu();
-            ExportActionSoundCatalog();
+            if (!gif) ExportActionSoundCatalog();
             List<CompanionAction> actions = AvailableActions();
             // 动作超过两列时使用三列按钮，避免 30+ 个动作纵向排成很长的两列。
             const int columns = 3;
@@ -274,11 +276,12 @@ namespace StarCompanion.Features {
             float width = Math.Min(860f, Math.Max(580f, GetMenuViewport(_home!.UIObject).width - 30f));
             float height = Math.Min(GetMenuViewport(_home.UIObject).height - 12f,
                 PopupHeaderHeight + PopupBottomInset +
-                Math.Max(3, Math.Min(8, rows)) * rowHeight + 40f);
-            var panel = MakePopup("可用动作（" + actions.Count + "）", width, height);
+                Math.Max(3, Math.Min(8, rows)) * rowHeight + 40f + (gif ? GifFooterHeight : 0f));
+            if (gif) height = Math.Max(height, PopupHeaderHeight + PopupBottomInset + 210f);
+            var panel = MakePopup((gif ? "导出动作 GIF（" : "可用动作（") + actions.Count + "）", width, height);
             GComponent body = PopupBody(panel);
             const float actionListTop = 15f;
-            const float actionFooterSpace = 10f;
+            float actionFooterSpace = 10f + (gif ? GifFooterHeight : 0f);
             float viewHeight = Math.Max(90f, body.height - actionListTop - actionFooterSpace);
             float viewWidth = Math.Max(160f, body.width - 12f);
             float columnWidth = (viewWidth - (columns - 1) * 10f - 28f) / columns;
@@ -305,7 +308,8 @@ namespace StarCompanion.Features {
                         columnWidth, rowHeight - 6f, 20);
                     button.tooltips = _config?.GetBool("companion.exportMissingActionTranslations", false) == true
                         ? action.Clip + "\n" + action.TranslationKey : action.Clip;
-                    button.onClick.Add(() => RequestAnimation(action.Clip, action.Duration));
+                    if (gif) BindGifActionButton(button, action);
+                    else button.onClick.Add(() => RequestAnimation(action.Clip, action.Duration));
                 }
                 _actionContent = list;
                 _actionViewport = list;
@@ -328,7 +332,8 @@ namespace StarCompanion.Features {
                         columnWidth, rowHeight - 6f, 20);
                     button.tooltips = _config?.GetBool("companion.exportMissingActionTranslations", false) == true
                         ? action.Clip + "\n" + action.TranslationKey : action.Clip;
-                    button.onClick.Add(() => RequestAnimation(action.Clip, action.Duration));
+                    if (gif) BindGifActionButton(button, action);
+                    else button.onClick.Add(() => RequestAnimation(action.Clip, action.Duration));
                 }
                 _actionContent = content;
                 _actionViewport = viewport;
@@ -345,7 +350,8 @@ namespace StarCompanion.Features {
             }
             _actionScroll = 0f;
             _actionMaxScroll = Math.Max(0f, rows * rowHeight - viewHeight);
-            OpenSubMenu(anchor, panel, "action");
+            if (gif) BuildGifFooter(body, actionListTop + viewHeight + 8f);
+            OpenSubMenu(anchor, panel, kind);
         }
 
         private void ShowCardMenu(GObject anchor, string title, string kind, List<MenuChoice> choices) {
@@ -521,6 +527,7 @@ namespace StarCompanion.Features {
         private void CloseSubMenu() => CloseSubMenuCore(false);
 
         private void CloseSubMenuCore(bool preserveSubjectPreview) {
+            if (_submenuKind == "gif") CloseGifMenu();
             if (!preserveSubjectPreview) CancelSubjectPreview();
             _subjectPreviewHint = null;
             ReleaseMonsterPortraits();

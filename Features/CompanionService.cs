@@ -93,8 +93,10 @@ namespace StarCompanion.Features {
             // 动画末帧与控制器退出过渡可能短于 150ms，不能跟菜单刷新共用节流。
             if (_home != null && _host != null && !_host.isDisposed) {
                 try {
-                    UpdateActionCompletion(now);
-                    UpdateWalkPreview(now);
+                    if (!TickGifPreview(now)) {
+                        UpdateActionCompletion(now);
+                        UpdateWalkPreview(now);
+                    }
                 } catch (Exception ex) { WarnActionProgress("动作进度检查失败：" + ex.Message); }
             }
             try {
