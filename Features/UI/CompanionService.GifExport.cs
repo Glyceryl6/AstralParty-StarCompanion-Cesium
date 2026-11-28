@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using Core;
 using Core.Unit;
 using Cysharp.Threading.Tasks;
@@ -40,7 +41,7 @@ namespace StarCompanion.Features {
         private int _gifProbeStartState;
         private float _gifProbeDeadline;
         private int _gifGeneration;
-        private bool _gifExporting;
+        private bool _gifExporting, _gifCancelRequested, _gifConfirming;
         // 各桌宠共享离屏渲染预算；防止两个导出任务同时抢占截图相机。
         private static bool _gifCaptureInProgress;
 
@@ -70,7 +71,10 @@ namespace StarCompanion.Features {
             _gifProgress.autoSize=AutoSizeType.Shrink;_gifProgress.touchable=false;_gifProgress.visible=false;
             body.AddChild(_gifProgress);
             _gifExportButton=(CompanionMenuButton)AddButton(body,"导出",w+18f,y,bw,h,20);
-            _gifExportButton.onClick.Add(BeginGifExport);
+            _gifExportButton.onClick.Add(() => {
+                if (_gifExporting) CancelGifExport();
+                else BeginGifExport();
+            });
             RefreshGifControls();
         }
         private void BuildGifSamplingControls(GComponent body, float y) {
@@ -392,9 +396,9 @@ namespace StarCompanion.Features {
                 _gifSampleInput.editable = !_gifExporting; _gifSampleInput.touchable = !_gifExporting;
             }
             if (_gifExportButton != null && !_gifExportButton.isDisposed) {
-                bool enabled = !_gifExporting && valid;
+                bool enabled = _gifExporting ? !_gifCancelRequested : valid && !_gifConfirming;
                 _gifExportButton.touchable = enabled; _gifExportButton.grayed = !enabled;
-                _gifExportButton.SetCaption(_gifExporting ? "导出中…" : "导出"); _gifExportButton.SetActive(false);
+                _gifExportButton.SetCaption(_gifExporting ? (_gifCancelRequested ? "取消中…" : "取消导出") : "导出"); _gifExportButton.SetActive(false);
             }
         }
         private void EnableGifSampleButton(GButton? button, bool enabled) {
@@ -421,7 +425,7 @@ namespace StarCompanion.Features {
             if(_gifFill!=null&&!_gifFill.isDisposed)_gifFill.visible=_gifExporting;
         }
         private void ReportGifProgress(float fraction,string text){
-            if(!GifMenuAlive()||_gifFill==null||_gifFill.isDisposed||_gifProgress==null||_gifProgress.isDisposed)return;
+            if(_gifCancelRequested||!GifMenuAlive()||_gifFill==null||_gifFill.isDisposed||_gifProgress==null||_gifProgress.isDisposed)return;
             float width=(_gifTrackWidth-2f)*Math.Max(0f,Math.Min(1f,fraction));
             _gifFill.visible=width>0f;
             if(width>0f)_gifFill.DrawRect(width,46f,0,Color.clear,new Color(.94f,.19f,.52f,1f));
@@ -533,6 +537,8 @@ namespace StarCompanion.Features {
         private void InvalidateGifSelection(bool restore){
             bool had=_gifSelectedClip!=null||_gifPendingAction!=null||_gifEventsAnimator!=null;
             _gifGeneration++;
+            _gifConfirming=false;
+            if (_gifExporting) _gifCancelRequested=true;
             _gifSelectedClip=null;_gifSelectedButton=null;_gifPendingAction=null;_gifPendingButton=null;_gifActionName="";
             if(_gifEventsAnimator!=null){CompanionIdlePortraitRenderer.SetGifAnimationEvents(_gifEventsAnimator,_gifPreviousEvents,out _);_gifEventsAnimator=null;}
             if(had&&restore){_resumeIdleAt=0;_desiredClip="Idle";_animationDirty=false;RestoreControllerPose();}
@@ -561,40 +567,111 @@ namespace StarCompanion.Features {
             if(!Directory.Exists(path))throw new DirectoryNotFoundException("导出目录不存在。");
             return path;
         }
+        private void CancelGifExport() {
+            if (!_gifExporting || _gifCancelRequested) return;
+            _gifCancelRequested = true;
+            if (_gifProgress != null && !_gifProgress.isDisposed) _gifProgress.text = "正在取消并释放资源…";
+            RefreshGifControls();
+        }
+        private bool GifResourcesBusy() {
+            CompanionService root = _rootCompanion ?? this;
+            return _gifCaptureInProgress || root._portraitPreloadBusy || root._portraitPreloadStarted ||
+                root._monsterPortraitBusy || root._otherCompanions.Exists(pet => pet._monsterPortraitBusy);
+        }
+        private static string? FindGifDuplicate(string directory,string identity,string suffix) {
+            string? newest=null, newestStamp=null;
+            foreach(string file in Directory.GetFiles(directory,"*"+identity+"*"+suffix)) {
+                string name=Path.GetFileName(file);
+                if(!name.EndsWith(suffix,StringComparison.OrdinalIgnoreCase))continue;
+                int end=name.Length-suffix.Length, stampStart=end-15, identityStart=stampStart-identity.Length;
+                if(identityStart<0||string.Compare(name,identityStart,identity,0,identity.Length,StringComparison.OrdinalIgnoreCase)!=0)continue;
+                string stamp=name.Substring(stampStart,15);
+                bool valid=stamp[8]=='_';
+                for(int i=0;i<stamp.Length&&valid;i++)if(i!=8&&(stamp[i]<'0'||stamp[i]>'9'))valid=false;
+                if(!valid)continue;
+                if(newestStamp==null||string.CompareOrdinal(stamp,newestStamp)>0){newest=file;newestStamp=stamp;}
+            }
+            return newest;
+        }
         private void BeginGifExport(){
-            if(!GifMenuAlive()||_gifExporting||_gifSelectedClip==null||_skin==null||_gifInput==null)return;
+            if(!GifMenuAlive()||_gifExporting||_gifConfirming||_gifSelectedClip==null||_skin==null||_gifInput==null)return;
             if (!TryGifPlan(out GifExportPlan? plan, out string samplingError) || plan == null) {
                 GifTip(samplingError); return;
             }
             SaveGifSampleText();
             string directory;
             try{directory=GifDirectory(_gifInput.text);}catch(Exception ex){GifTip("路径无效："+ex.Message);return;}
-            CompanionService root=_rootCompanion??this;
-            if(_gifCaptureInProgress||root._portraitPreloadBusy||root._portraitPreloadStarted||root._monsterPortraitBusy||
-                root._otherCompanions.Exists(pet=>pet._monsterPortraitBusy)){
-                GifTip("其它资源正在加载，请稍后导出。");return;
-            }
             try {
                 _gifPath=_gifInput.text;
-                string name=GifFilePart(CurrentSubjectName())+"_"+GifFilePart(_gifActionName)+"_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")+"_"+Guid.NewGuid().ToString("N").Substring(0,8)+".gif";
-                string output=Path.Combine(directory,name);
+                // 保留导出时间，按角色/皮肤/动作/朝向/帧数/FPS 查重，忽略时间和显示语言。
+                // 总帧数模式以实际平均 FPS 命名，附加帧数避免 FPS 取整后发生冲突。
+                string subject = _monster != null ? "Monster" + _monster.Id : "Character" + (_hero?.HeroId ?? 0);
+                string fps = (_gifUseFrameCount ? plan.Frames / plan.Duration : int.Parse(_gifSampleInput!.text))
+                    .ToString("0.######", CultureInfo.InvariantCulture);
+                string identity = "_" + subject + "_Skin" + _skin.ItemID + "_" + GifFilePart(_gifActionName) + "_" +
+                    (_faceLeft ? "左" : "右") + "_";
+                string suffix = "_" + plan.Frames + "帧_" + fps + "FPS.gif";
+                string? existing = FindGifDuplicate(directory,identity,suffix);
+                string output = existing ?? Path.Combine(directory,GifFilePart(CurrentSubjectName()) + identity +
+                    DateTime.Now.ToString("yyyyMMdd_HHmmss",CultureInfo.InvariantCulture) + suffix);
+                int generation = _gifGeneration;
+                SkinStandingPaintingConfigureItem skin = _skin;
+                AnimationClip clip = _gifSelectedClip;
+                bool left = _faceLeft;
+                if (File.Exists(output)) {
+                    _gifConfirming = true;
+                    RefreshGifSampling();
+                    ConfirmGifOverwriteAsync(generation, skin, clip, left, output, plan).Forget();
+                } else StartGifExport(generation, skin, clip, left, output, plan, false);
+            } catch (Exception ex) {
+                _gifConfirming=false;
+                RefreshGifControls(); GifTip("无法开始 GIF 导出："+ex.Message);
+            }
+        }
+        private async UniTaskVoid ConfirmGifOverwriteAsync(int generation, SkinStandingPaintingConfigureItem skin,
+            AnimationClip clip, bool left, string output, GifExportPlan plan) {
+            void Cancel() {
+                if (generation != _gifGeneration) return;
+                _gifConfirming = false;
+                RefreshGifControls();
+            }
+            try {
+                await UIManager.inst.messageBox.ShowOKCancelWithTitle(
+                    "已存在相同导出参数的 GIF：\n" + Path.GetFileName(output) + "\n是否重新导出并覆盖？取消将保留已有文件。",
+                    "重复导出", "重新导出", "取消", false,
+                    () => {
+                        if (generation != _gifGeneration || !GifMenuAlive() || !_gifConfirming) return;
+                        _gifConfirming = false;
+                        StartGifExport(generation, skin, clip, left, output, plan, true);
+                    }, Cancel);
+            } catch (Exception ex) { Cancel(); GifTip("无法显示重复导出确认：" + ex.Message); }
+        }
+        private void StartGifExport(int expectedGeneration, SkinStandingPaintingConfigureItem skin,
+            AnimationClip clip, bool left, string output, GifExportPlan plan, bool overwrite) {
+            if (expectedGeneration != _gifGeneration || !GifMenuAlive() || _gifExporting) return;
+            if (GifResourcesBusy()) {
+                GifTip("其它资源正在加载，请稍后导出。"); RefreshGifControls(); return;
+            }
+            try {
+                if (!overwrite && File.Exists(output)) { GifTip("文件已存在，请重新点击导出以确认。"); RefreshGifControls(); return; }
+                _gifCancelRequested = false;
                 _gifExporting=true;_gifCaptureInProgress=true;
                 int generation=++_gifGeneration;
                 RefreshGifControls();ReportGifProgress(0,"准备导出资源…");
-                ExportGifAsync(generation,_skin,_gifSelectedClip,_faceLeft,output,plan).Forget();
+                ExportGifAsync(generation,skin,clip,left,output,plan,overwrite).Forget();
             } catch (Exception ex) {
-                _gifExporting=false;_gifCaptureInProgress=false;
+                _gifExporting=false;_gifCaptureInProgress=false;_gifCancelRequested=false;
                 RefreshGifControls();GifTip("无法开始 GIF 导出："+ex.Message);
             }
         }
-        private async UniTaskVoid ExportGifAsync(int generation,SkinStandingPaintingConfigureItem skin,AnimationClip clip,bool left,string output,GifExportPlan plan){
+        private async UniTaskVoid ExportGifAsync(int generation,SkinStandingPaintingConfigureItem skin,AnimationClip clip,bool left,string output,GifExportPlan plan,bool overwrite){
             AsyncOperationHandle<UnityEngine.Object> prefab=default;AsyncOperationHandle<object> role=default;
             bool hasPrefab=false,hasRole=false;GameObject? instance=null;
             CompanionIdlePortraitRenderer.FrozenPose? pose=null;
-            string temp=output+".part";bool createdTemp=false;
+            string temp=output+"."+Guid.NewGuid().ToString("N")+".part";bool createdTemp=false;
             DateTime deadline=DateTime.UtcNow.AddMinutes(10);
             bool Active() {
-                try { return DateTime.UtcNow<deadline && generation==_gifGeneration&&GifMenuAlive()&&_gifExporting&&_home!=null&&UIManager.hasInstance&&ReferenceEquals(UIManager.inst.currentPanel,_home); }
+                try { return DateTime.UtcNow<deadline && generation==_gifGeneration&&GifMenuAlive()&&_gifExporting&&!_gifCancelRequested&&_home!=null&&UIManager.hasInstance&&ReferenceEquals(UIManager.inst.currentPanel,_home); }
                 catch (Exception) { return false; }
             }
             try{
@@ -611,7 +688,7 @@ namespace StarCompanion.Features {
                 character.defaultAnimationScale=1f;
                 pose=CompanionIdlePortraitRenderer.CreatePose(instance,character,out string reason);if(pose==null)throw new InvalidOperationException(reason);
                 instance=null;
-                // CreateNew：不覆盖任何已存在文件；仅在完整写出后将临时文件改名。
+                // 无论是否覆盖，都先将完整 GIF 写入独立临时文件；取消不会破坏原 GIF。
                 using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                     createdTemp=true;
                     await CompanionIdlePortraitRenderer.CaptureGifAsync(pose,clip,left,stream,plan,Active,ReportGifProgress);
@@ -620,12 +697,15 @@ namespace StarCompanion.Features {
                     if(!Active())throw new OperationCanceledException();stream.Flush();
                 }
                 if(!Active())throw new OperationCanceledException();
-                File.Move(temp,output);createdTemp=false;
+                // 仅确认覆盖后使用原子替换；若平台不支持 File.Replace，保留旧文件并报告失败。
+                if (overwrite && File.Exists(output)) File.Replace(temp,output,null);
+                else File.Move(temp,output);
+                createdTemp=false;
                 GifTip("GIF 导出完成："+Path.GetFileName(output));
                 SdkLog.Info("StarCompanion","GIF 已保存："+output);
             }catch(OperationCanceledException){
                 // 关闭窗口、换角或离开首页：取消且不保留半成品。
-                if (DateTime.UtcNow>=deadline && generation==_gifGeneration && GifMenuAlive()) GifTip("GIF 导出超时，请重新尝试。");
+                if (generation==_gifGeneration && GifMenuAlive()) GifTip(_gifCancelRequested ? "已取消 GIF 导出。" : "GIF 导出超时，请重新尝试。");
             }
             catch(Exception ex){if(Active())GifTip("GIF 导出失败："+ex.Message);else SdkLog.Warn("StarCompanion","GIF 导出中止："+ex.Message);}
             finally{
@@ -634,7 +714,7 @@ namespace StarCompanion.Features {
                 if(hasRole){try{Addressables.Release(role);}catch(Exception){}}
                 if(hasPrefab){try{Addressables.Release(prefab);}catch(Exception){}}
                 if(createdTemp){try{File.Delete(temp);}catch(Exception ex){SdkLog.Warn("StarCompanion","临时 GIF 清理失败："+ex.Message);}}
-                _gifExporting=false;_gifCaptureInProgress=false;
+                _gifExporting=false;_gifCaptureInProgress=false;_gifCancelRequested=false;
                 try { RefreshGifControls(); } catch (Exception) { /* 页面可能已销毁。 */ }
             }
         }
