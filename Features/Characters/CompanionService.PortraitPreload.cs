@@ -24,7 +24,7 @@ namespace StarCompanion.Features {
         private DateTime _portraitPreloadCloseBy, _portraitPreloadOpenBy;
         // 与原版 BaseWindow.GeneralFadeIn/Out 的时长一致。
         private const float PortraitFadeSeconds = .3f;
-        private const float PortraitPopupWidth = 900f, PortraitPopupHeight = 470f;
+        private const float PortraitPopupWidth = 1060f, PortraitPopupHeight = 470f;
         private const float PortraitProgressHeight = 68f;
         private const int PortraitMessageFontSize = 32;
         private const int PortraitButtonFontSize = 30; // 仅用于缺失原版组件时的备用按钮。
@@ -326,6 +326,7 @@ namespace StarCompanion.Features {
                 frame.btn_Sure_Only.visible = false;
                 frame.btn_Sure.text = "现在加载";
                 frame.btn_Cancel.text = "在游戏内加载";
+                WidenPortraitMessage(native, frame);
                 native.content.text = PortraitPreloadPrompt();
                 native.content.touchable = false;
                 view.AddChild(native);
@@ -347,6 +348,51 @@ namespace StarCompanion.Features {
             } finally {
                 if (shell == null && native != null && !native.isDisposed) { native.RemoveFromParent(); native.Dispose(); }
             }
+        }
+
+        // 原版消息框为全屏模板，实际窗口是 bottom。只扩宽 bottom 和正文，
+        // 不放大整张全屏模板，也不改变原生按钮、标题的字号与高度。
+        private static void WidenPortraitMessage(UIMessageBoxWindow native, UICom_PopUpWindow_Bottom frame) {
+            float oldWidth = frame.width;
+            float oldShellWidth = native.width;
+            float newWidth = Math.Min(Math.Max(oldWidth + 160f, oldShellWidth - 48f),
+                Math.Max(PortraitPopupWidth, oldWidth + 160f));
+            float delta = newWidth - oldWidth;
+            if (delta < 1f) return;
+            float frameLeft = frame.xMin, frameTop = frame.yMin, frameHeight = frame.height;
+            float textLeft = native.content.xMin, textTop = native.content.yMin;
+            float textWidth = native.content.width, textHeight = native.content.height;
+            GTextField? titleField = frame.GetTextField();
+            float titleLeft = titleField?.xMin ?? 0f, titleWidth = titleField?.width ?? 0f;
+            GButton sure = frame.btn_Sure, cancel = frame.btn_Cancel;
+            float sureLeft = sure.xMin, sureTop = sure.yMin, sureWidth = sure.width, sureHeight = sure.height;
+            float cancelLeft = cancel.xMin, cancelTop = cancel.yMin, cancelWidth = cancel.width, cancelHeight = cancel.height;
+            // 少数版本的 native 本身不是全屏模板；必要时扩大它的逻辑画布，再由已有屏幕适配处理。
+            float newShellWidth = Math.Max(oldShellWidth, newWidth + 48f);
+            float shellDelta = newShellWidth - oldShellWidth;
+            if (shellDelta > 0f) {
+                if (native.maxWidth > 0 && native.maxWidth < newShellWidth) native.maxWidth = (int)Math.Ceiling(newShellWidth);
+                native.SetSize(newShellWidth, native.height);
+            }
+            if (frame.maxWidth > 0 && frame.maxWidth < newWidth) frame.maxWidth = (int)Math.Ceiling(newWidth);
+            frame.SetSize(newWidth, frameHeight);
+            frame.xMin = frameLeft + (shellDelta - delta) * .5f; frame.yMin = frameTop;
+            if (native.content.maxWidth > 0 && native.content.maxWidth < textWidth + delta)
+                native.content.maxWidth = (int)Math.Ceiling(textWidth + delta);
+            native.content.autoSize = AutoSizeType.None;
+            native.content.SetSize(textWidth + delta, textHeight);
+            native.content.xMin = textLeft + (shellDelta - delta) * .5f; native.content.yMin = textTop;
+            if (titleField != null && ReferenceEquals(titleField.parent, frame)) {
+                // 宽标题框扩展，窄标题只居中移动；保留原始字号、颜色和高度。
+                if (titleWidth >= oldWidth * .6f) {
+                    titleField.SetSize(titleWidth + delta, titleField.height);
+                    titleField.xMin = titleLeft;
+                } else titleField.xMin = titleLeft + delta * .5f;
+            }
+            // SetSize 可能触发原版关系布局；恢复按钮原尺寸、中心对称位置。
+            sure.SetSize(sureWidth, sureHeight); cancel.SetSize(cancelWidth, cancelHeight);
+            sure.xMin = sureLeft + delta * .5f; sure.yMin = sureTop;
+            cancel.xMin = cancelLeft + delta * .5f; cancel.yMin = cancelTop;
         }
 
         private void CreatePortraitPreloadView() {
