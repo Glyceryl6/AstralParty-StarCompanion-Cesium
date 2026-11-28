@@ -6,6 +6,8 @@ namespace StarCompanion.Features {
     internal sealed class GifExportPlan {
         internal const int MaxFrames = 600;
         internal const int MaxFps = 50;
+        internal const int MaxSide = 4096;
+        internal const int MaxPixels = 4 * 1024 * 1024;
         internal readonly double Duration;
         internal readonly int Frames;
         private readonly int _durationCs;
@@ -36,6 +38,11 @@ namespace StarCompanion.Features {
             int start = (int)((long)index * _durationCs / Frames);
             int end = (int)((long)(index + 1) * _durationCs / Frames);
             return Math.Max(1, end - start);
+        }
+        internal static void CheckDimensions(int width, int height) {
+            if (width < 1 || height < 1 || width > MaxSide || height > MaxSide || (long)width * height > MaxPixels)
+                throw new InvalidOperationException("原始尺寸 " + width + "×" + height +
+                    " 超出安全导出范围（最长边4096、总像素4194304），已停止而不缩放原图");
         }
     }
 }

@@ -12,8 +12,23 @@ namespace StarCompanion.Features {
     internal sealed class LoopingGifWriter : IDisposable {
         private const int HistogramSize = 32768;
         private readonly BinaryWriter _out;
+        // 输入为固定取景画布；输出 GIF 逻辑画布由所有可见帧的像素并集决定。
         private readonly int _width, _height;
+        private readonly long _headerOffset;
+        private readonly List<FrameOffset> _frameOffsets = new List<FrameOffset>();
+        private int _minX, _minY, _maxX = -1, _maxY = -1;
+        internal int OutputWidth { get; private set; }
+        internal int OutputHeight { get; private set; }
         private bool _finished;
+
+        private struct FrameRect {
+            internal int X, Y, Width, Height; // GIF 左上坐标，宽高不含额外边距
+            internal bool Visible;
+        }
+        private struct FrameOffset {
+            internal long Position;
+            internal FrameRect Rect;
+        }
         // 所有量化工作区由编码器持有并复用；不为每个颜色桶、每帧创建大量对象。
         private readonly int[] _count = new int[HistogramSize];
         private readonly int[] _red = new int[HistogramSize];
@@ -24,15 +39,17 @@ namespace StarCompanion.Features {
         private readonly int[] _sortCounts = new int[32], _sortOffsets = new int[32];
         private readonly ColorBox[] _boxes = new ColorBox[255];
         private readonly byte[] _palette = new byte[768], _map = new byte[HistogramSize];
-        private readonly byte[] _indices;
+        private byte[] _indices = Array.Empty<byte>();
         private readonly Dictionary<int,int> _dictionary = new Dictionary<int,int>();
         private readonly byte[] _block = new byte[255];
 
         internal LoopingGifWriter(Stream output, int width, int height) {
-            if (width < 1 || height < 1 || width > 512 || height > 512)
-                throw new ArgumentOutOfRangeException();
+            GifExportPlan.CheckDimensions(width, height);
+            if (!output.CanWrite || !output.CanSeek)
+                throw new ArgumentException("GIF 输出流必须支持写入和定位");
             _width = width; _height = height;
-            _indices = new byte[width * height];
+            _minX = width; _minY = height;
+            _headerOffset = output.Position;
             _out = new BinaryWriter(output, Encoding.UTF8, true);
             _out.Write(Encoding.ASCII.GetBytes("GIF89a"));
             Word(width); Word(height);
@@ -47,17 +64,42 @@ namespace StarCompanion.Features {
         internal bool AddFrame(byte[] rgba, int delayCs) {
             if (_finished || rgba.Length != _width * _height * 4)
                 throw new InvalidOperationException("GIF 帧尺寸不一致");
-            bool visible = Quantize(rgba);
-            // disposal=2，透明索引=0；清除上一帧残影。
+            FrameRect rect = MeasureFrame(rgba);
+            if (rect.Visible) {
+                _minX = Math.Min(_minX, rect.X); _minY = Math.Min(_minY, rect.Y);
+                _maxX = Math.Max(_maxX, rect.X + rect.Width - 1);
+                _maxY = Math.Max(_maxY, rect.Y + rect.Height - 1);
+            }
+            int count = rect.Width * rect.Height;
+            if (_indices.Length < count) _indices = new byte[count];
+            Quantize(rgba, rect);
+            // disposal=2，透明索引=0；每帧只有实际内容矩形，上一帧区域会被清除。
+            // 暂以取景坐标写入，Finish 再统一平移到裁剪后的逻辑画布坐标。
             _out.Write(new byte[] { 0x21, 0xF9, 4, 0x09 });
             Word(Math.Max(1, Math.Min(65535, delayCs)));
             _out.Write(new byte[] { 0, 0, 0x2C });
-            Word(0); Word(0); Word(_width); Word(_height);
+            _frameOffsets.Add(new FrameOffset { Position = _out.BaseStream.Position, Rect = rect });
+            Word(rect.X); Word(rect.Y); Word(rect.Width); Word(rect.Height);
             _out.Write((byte)0x87);
             _out.Write(_palette);
             _out.Write((byte)8);
-            WriteLzw();
-            return visible;
+            WriteLzw(count);
+            return rect.Visible;
+        }
+
+        private FrameRect MeasureFrame(byte[] rgba) {
+            int x0 = _width, y0 = _height, x1 = -1, y1 = -1;
+            // 与量化器使用同一透明阈值，避免把 GIF 无法显示的低 Alpha 噪点算入外框。
+            // Unity 数据从左下起，GIF Image Descriptor 从左上起。
+            for (int y = 0; y < _height; y++) for (int x = 0; x < _width; x++) {
+                if (rgba[(y * _width + x) * 4 + 3] < 128) continue;
+                int top = _height - 1 - y;
+                x0 = Math.Min(x0, x); y0 = Math.Min(y0, top);
+                x1 = Math.Max(x1, x); y1 = Math.Max(y1, top);
+            }
+            // 全透明帧仍然保留其播放时间，用一个透明像素表示，绝不扩大联合边界。
+            return x1 < x0 ? new FrameRect { Width = 1, Height = 1 } :
+                new FrameRect { X = x0, Y = y0, Width = x1 - x0 + 1, Height = y1 - y0 + 1, Visible = true };
         }
 
         private struct ColorBox {
@@ -99,11 +141,12 @@ namespace StarCompanion.Features {
 
         // 加权中位切分：最多 255 个非透明色。GIF 不支持半透明 Alpha，
         // 小于 128 的像素使用透明索引；其他像素保留恢复后的 RGB。
-        private bool Quantize(byte[] rgba) {
+        private void Quantize(byte[] rgba, FrameRect rect) {
             Array.Clear(_count,0,_count.Length);
             int unique=0;
-            for (int p=0;p<rgba.Length;p+=4) {
-                if (rgba[p+3]<128) continue;
+            for (int y=0;y<rect.Height;y++) for (int x=0;x<rect.Width;x++) {
+                int p=((_height-1-rect.Y-y)*_width+rect.X+x)*4;
+                if (!rect.Visible || rgba[p+3]<128) continue;
                 int k=Key(rgba,p);
                 if (_count[k]==0) {
                     _keys[unique++]=k;
@@ -143,16 +186,15 @@ namespace StarCompanion.Features {
                 _palette[p+2]=(byte)(b/box.Weight);
             }
             // Unity 像素从左下开始，GIF 从左上开始。
-            for (int y=0;y<_height;y++) for (int x=0;x<_width;x++) {
-                int p=((_height-1-y)*_width+x)*4;
-                _indices[y*_width+x]=rgba[p+3]<128?(byte)0:_map[Key(rgba,p)];
+            for (int y=0;y<rect.Height;y++) for (int x=0;x<rect.Width;x++) {
+                int p=((_height-1-rect.Y-y)*_width+rect.X+x)*4;
+                _indices[y*rect.Width+x]=!rect.Visible||rgba[p+3]<128?(byte)0:_map[Key(rgba,p)];
             }
-            return unique>0;
         }
 
         // 固定 9 位 LZW：在字典增长至 512 前清空，避免位宽切换边界。
         // 保留前缀压缩，255 字节块直接写入流，不累积全部压缩数据。
-        private void WriteLzw() {
+        private void WriteLzw(int countPixels) {
             _dictionary.Clear();
             int count=0,bits=0,buffer=0;
             void Byte(int b) {
@@ -166,7 +208,7 @@ namespace StarCompanion.Features {
             int next=258;
             Code(256);
             int prefix=_indices[0];
-            for (int i=1;i<_indices.Length;i++) {
+            for (int i=1;i<countPixels;i++) {
                 int value=_indices[i], key=(prefix<<8)|value;
                 if (_dictionary.TryGetValue(key,out int found)) { prefix=found; continue; }
                 Code(prefix);
@@ -182,7 +224,25 @@ namespace StarCompanion.Features {
 
         internal void Finish() {
             if (_finished) return;
-            _out.Write((byte)0x3B); _out.Flush(); _finished=true;
+            if (_maxX < _minX || _maxY < _minY)
+                throw new InvalidOperationException("导出结果全部透明");
+            // 一次性裁剪整段动画共同外框，保留约2%（至少2px）透明边距。
+            // 只回填逻辑画布尺寸与每帧坐标，不重采样、不重复编码、不缓存全帧。
+            int padding = Math.Max(2, (int)Math.Ceiling(Math.Max(_maxX - _minX + 1, _maxY - _minY + 1) * .02));
+            int x = Math.Max(0, _minX - padding), y = Math.Max(0, _minY - padding);
+            int right = Math.Min(_width, _maxX + padding + 1), bottom = Math.Min(_height, _maxY + padding + 1);
+            OutputWidth = right - x; OutputHeight = bottom - y;
+            _out.Write((byte)0x3B); _out.Flush();
+            long end = _out.BaseStream.Position;
+            _out.BaseStream.Position = _headerOffset + 6;
+            Word(OutputWidth); Word(OutputHeight);
+            foreach (FrameOffset frame in _frameOffsets) {
+                _out.BaseStream.Position = frame.Position;
+                Word(frame.Rect.Visible ? frame.Rect.X - x : 0);
+                Word(frame.Rect.Visible ? frame.Rect.Y - y : 0);
+            }
+            _out.Flush(); _out.BaseStream.Position = end;
+            _finished=true;
         }
         public void Dispose() => _out.Dispose();
     }

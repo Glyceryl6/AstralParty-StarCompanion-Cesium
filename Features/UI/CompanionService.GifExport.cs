@@ -344,7 +344,9 @@ namespace StarCompanion.Features {
                 if(!(prefab.Result is GameObject template)||!(role.Result is CharacterAsset))throw new InvalidOperationException("人物动画资源未就绪");
                 instance=CompanionUnityCalls.Instantiate(template);if(instance==null)throw new InvalidOperationException("无法创建导出预览对象");
                 CharacterAnimator? character=CompanionUnityCalls.Character(instance);if(character?.animator==null)throw new InvalidOperationException("导出对象缺少 Animator");
-                character.defaultAnimationScale=skin.SkinScale.Count>0?skin.SkinScale[0]*4f:4f;
+                // 只导出源素材尺度，不套用游戏 UI 的 SkinScale×4 或桌宠大小设置。
+                // 角色动画内的关键帧缩放仍然正常保留。
+                character.defaultAnimationScale=1f;
                 pose=CompanionIdlePortraitRenderer.CreatePose(instance,character,out string reason);if(pose==null)throw new InvalidOperationException(reason);
                 instance=null;
                 // CreateNew：不覆盖任何已存在文件；仅在完整写出后将临时文件改名。
