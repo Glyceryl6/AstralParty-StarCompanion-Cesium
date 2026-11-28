@@ -31,8 +31,11 @@ namespace StarCompanion.Features {
         private GTextField? _gifProgress;
         private float _gifTrackWidth;
         private string _gifPath = "";
-        private AnimationClip? _gifSelectedClip;
-        private string _gifActionName = "";
+        private GifMotionSource? _gifSelectedMotion;
+        private bool _gifPreviewSampleClip;
+        private Animator? _gifFrozenAnimator;
+        private float _gifSavedAnimatorSpeed = 1f;
+        private string _gifActionName = "", _gifPreviewNote = "";
         private float _gifPreviewStart, _gifPreviewLength;
         private Animator? _gifEventsAnimator;
         private bool _gifPreviousEvents;
@@ -137,7 +140,7 @@ namespace StarCompanion.Features {
             RefreshGifSampling();
         }
 
-        private int GifSampleMaximum() => _gifSelectedClip != null
+        private int GifSampleMaximum() => _gifSelectedMotion != null
             ? GifExportPlan.MaximumSampleValue(_gifPreviewLength, _gifUseFrameCount)
             : (_gifUseFrameCount ? GifExportPlan.MaxFrames : GifExportPlan.MaxFps);
 
@@ -362,19 +365,19 @@ namespace StarCompanion.Features {
         }
         private bool TryGifPlan(out GifExportPlan? plan, out string reason) {
             plan = null; reason = "请先选择动作";
-            if (_gifSelectedClip == null) return false;
+            if (_gifSelectedMotion == null) return false;
             if (_gifSampleInput == null || !int.TryParse(_gifSampleInput.text, out int value)) {
                 reason = "请输入有效的整数"; return false;
             }
             try {
-                plan = GifExportPlan.Create(CompanionIdlePortraitRenderer.GifClipLength(_gifSelectedClip), value, _gifUseFrameCount);
+                plan = GifExportPlan.Create(_gifPreviewLength, value, _gifUseFrameCount);
                 reason = ""; return true;
             } catch (ArgumentException ex) { reason = ex.Message; return false; }
         }
         private void RefreshGifSampling() {
             bool valid = TryGifPlan(out GifExportPlan? plan, out string reason);
             if (_gifSampleInfo != null && !_gifSampleInfo.isDisposed)
-                _gifSampleInfo.text = valid && plan != null ? plan.Frames + " 帧 / " + plan.Duration.ToString("0.##") + " 秒" : reason;
+                _gifSampleInfo.text = (_gifExporting ? "下次导出：" : "") + (valid && plan != null ? plan.Frames + " 帧 / " + plan.Duration.ToString("0.##") + " 秒" + _gifPreviewNote : reason);
             if (_gifSampleMode != null && !_gifSampleMode.isDisposed) {
                 if (_gifSampleModeLabel != null && !_gifSampleModeLabel.isDisposed)
                     _gifSampleModeLabel.text = _gifUseFrameCount ? "总帧数" : "帧率 FPS";
@@ -459,9 +462,8 @@ namespace StarCompanion.Features {
         }
 
         private void SelectGifActionCore(CompanionAction action, CompanionMenuButton button) {
-            if(!GifMenuAlive()||_gifExporting||_animationLoading||_previewAnimator?.animator==null)return;
+            if(!GifMenuAlive()||_gifExporting||_gifConfirming||_animationLoading||_previewAnimator?.animator==null)return;
             InvalidateGifSelection(true);
-            // 停止普通动作计时及声音，预览模式只播放人物动画、不循环语音。
             StopOwnVoice();ClearCheerVoice();ClearMappedActionSound();ResetActionProgress();
             _resumeIdleAt=0;_desiredClip="Idle";_animationDirty=false;
             if(_walkActive||_walkPreviewLoading) {
@@ -469,33 +471,78 @@ namespace StarCompanion.Features {
                 if (_animation != null && !_animation.isDisposed) _animation.visible = true;
             }
             RestoreControllerPose();
-            AnimationClip? clip=FindGifClip(action.Clip);
-            if(clip!=null){StartGifPreview(clip,action,button);return;}
-            // 无同名片段的控制器动作：先走原版动作状态，再从实际进入的状态读取主片段。
-            // 禁止把仍在播放的待机片段误当成用户选择的动作。
-            Animator animator=_previewAnimator.animator;
+            Animator animator = _previewAnimator.animator;
+            if(CompanionIdlePortraitRenderer.SetGifAnimationEvents(animator,false,out _gifPreviousEvents))_gifEventsAnimator=animator;
+            ArmUnmatchedAnimationSfxMute(3f);
+            AnimationClip? clip = FindGifClip(action.Clip);
+            // 保留已可用的独立片段预览路径；没有独立片段或求值失败时，走原版控制器。
+            if (clip != null && StartGifClipPreview(clip,action,button)) return;
             _gifProbeStartState=CompanionUnityCalls.CurrentState(animator);
-            _gifPendingAction=action;_gifPendingButton=button;_gifProbeDeadline=Realtime()+2f;
-            if(action.Clip!="Idle"&&!TryPlayControllerAction(action.Clip)){
-                InvalidateGifSelection(true);GifTip("当前动作没有可导出的动画片段。");return;
+            bool started = action.Clip == "Idle";
+            if (!started) {
+                try { started = TryPlayControllerAction(action.Clip); }
+                catch (Exception ex) { SdkLog.Warn("StarCompanion","尝试原版动作状态失败："+ex.Message); }
             }
+            if (_battleClipPlaying && clip != null && StartGifClipPreview(clip,action,button)) return;
+            // 若无法直接启动，则仍尝试从当前真实控制器状态取得可预览的画面。
+            // 不要求动作具有同名独立 Clip，也不要求所有人物部件都存在。
+            _gifPendingAction=action;_gifPendingButton=button;_gifProbeDeadline=Realtime()+(started?2f:.15f);
             RefreshGifControls();
         }
-        private void StartGifPreview(AnimationClip clip,CompanionAction action,CompanionMenuButton button){
+        private void CompleteGifSelection(GifMotionSource motion, CompanionAction action, CompanionMenuButton button) {
             _gifPendingAction=null;_gifPendingButton=null;
-            float length=CompanionIdlePortraitRenderer.GifClipLength(clip);
-            if(!(length>0f)||length>120f||_previewAnimator?.animator==null){
-                RestoreControllerPose();GifTip("无法读取动画时长，或动画超过120秒。");return;
-            }
-            RestoreControllerPose();
-            Animator animator=_previewAnimator.animator;
-            if(CompanionIdlePortraitRenderer.SetGifAnimationEvents(animator,false,out _gifPreviousEvents))_gifEventsAnimator=animator;
-            if(!PlayCharacterClip(clip,action.Clip)||!CompanionUnityCalls.HoldGraph(_battleGraph,0)){
-                InvalidateGifSelection(true);RestoreControllerPose();GifTip("当前动画不支持定时循环预览。");return;
-            }
-            _gifSelectedClip=clip;_gifSelectedButton=button;_gifActionName=action.Clip;
-            _gifPreviewLength=length;_gifPreviewStart=Realtime();_resumeIdleAt=0;_animationDirty=false;
+            _gifSelectedMotion=motion;_gifSelectedButton=button;_gifActionName=action.Clip;
+            _gifPreviewLength=motion.Duration;_gifPreviewStart=Realtime();_resumeIdleAt=0;_animationDirty=false;
+            CompanionUnityCalls.SetFacing(_previewObject,_faceLeft);
             RefreshGifControls();
+        }
+        private bool StartGifClipPreview(AnimationClip clip, CompanionAction action, CompanionMenuButton button) {
+            if (_previewAnimator?.animator == null) return false;
+            GifMotionSource motion = GifMotionSource.FromClip(clip,action.Duration);
+            _gifPreviewNote="";
+            RestoreControllerPose();
+            Animator animator = _previewAnimator.animator;
+            ArmUnmatchedAnimationSfxMute(3f);
+            if (PlayCharacterClip(clip,action.Clip) && CompanionUnityCalls.HoldGraph(_battleGraph,0)) {
+                _gifPreviewSampleClip=false;
+                CompleteGifSelection(motion,action,button); return true;
+            }
+            StopBattleClip();
+            // 某些片段不支持 PlayableGraph 定时求值，尝试原生 SampleAnimation；仍使用相同片段导出。
+            if (FreezeGifPreview(animator)) {
+                if (CompanionIdlePortraitRenderer.TryGifSampleClip(animator,clip,0)) {
+                    _gifPreviewSampleClip=true;
+                    motion.PreferDirectSample=true;
+                    CompleteGifSelection(motion,action,button); return true;
+                }
+                UnfreezeGifPreview();
+            }
+            return false;
+        }
+        private bool FreezeGifPreview(Animator animator) {
+            if (_gifFrozenAnimator != null) UnfreezeGifPreview();
+            if (!CompanionUnityCalls.TryFreezeAnimator(animator,out _gifSavedAnimatorSpeed)) return false;
+            _gifFrozenAnimator = animator;
+            return true;
+        }
+        private void UnfreezeGifPreview() {
+            if (_gifFrozenAnimator != null) CompanionUnityCalls.RestoreAnimatorSpeed(_gifFrozenAnimator,_gifSavedAnimatorSpeed);
+            _gifFrozenAnimator=null;
+        }
+        private bool StartGifControllerPreview(CompanionUnityCalls.MotionState state, CompanionAction action,
+            CompanionMenuButton button, bool fallback = false) {
+            if (_previewAnimator?.animator == null) return false;
+            Animator animator = _previewAnimator.animator;
+            GifMotionSource? motion = GifMotionSource.FromController(animator,state,action.Duration);
+            if (motion == null) return false;
+            StopBattleClip();
+            if (!FreezeGifPreview(animator)) return false;
+            if (!motion.PrepareController(animator,false)) { UnfreezeGifPreview(); return false; }
+            // 关闭菜单时复用正常恢复待机路径。
+            _directState=true;_gifPreviewSampleClip=false;
+            _gifPreviewNote=fallback ? " · 当前画面（未取得同名动作）" : " · 原版动画状态";
+            CompleteGifSelection(motion,action,button);
+            return true;
         }
         private bool TickGifPreview(float now) {
             try { TickGifPurchaseUi(); }
@@ -512,36 +559,58 @@ namespace StarCompanion.Features {
         }
 
         private bool TickGifPreviewCore(float now){
-            if(_gifPendingAction==null&&_gifSelectedClip==null)return false;
+            if(_gifPendingAction==null&&_gifSelectedMotion==null)return false;
             if(!GifMenuAlive()||_previewAnimator?.animator==null){InvalidateGifSelection(true);return false;}
+            Animator animator = _previewAnimator.animator;
+            // 动画事件与状态行为是不同入口；沿用桌宠已有的动画音效过滤，避免循环预览重复播放语音。
+            ArmUnmatchedAnimationSfxMute(.5f);
             if(_gifPendingAction!=null){
                 CompanionAction action=_gifPendingAction;
-                if(CompanionUnityCalls.TryMotionStates(_previewAnimator.animator,_runningClip,out var current,out var next)){
+                CompanionMenuButton? button=_gifPendingButton;
+                if(button!=null && CompanionUnityCalls.TryMotionStates(animator,_runningClip,out var current,out var next)){
                     bool Matches(CompanionUnityCalls.MotionState state)=>state.Hash!=0&&
-                        (action.Clip=="Idle"?state.Hash==_baseStateHash:
+                        (action.Clip=="Idle" ? state.Hash==_baseStateHash || state.Matches :
                          state.Hash!=_baseStateHash&&(state.Matches||state.Hash!=_gifProbeStartState));
-                    bool useNext=Matches(next);bool useCurrent=Matches(current);
+                    bool useNext=Matches(next), useCurrent=Matches(current);
                     if(useNext||useCurrent){
-                        AnimationClip? clip=CompanionUnityCalls.MotionClip(_previewAnimator.animator,useNext);
-                        if(clip!=null&&_gifPendingButton!=null){StartGifPreview(clip,action,_gifPendingButton);return true;}
+                        var state=useNext?next:current;
+                        if(StartGifControllerPreview(state,action,button))return true;
+                        AnimationClip? clip=CompanionUnityCalls.MotionClip(animator,useNext)??FindGifClip(action.Clip);
+                        if(clip!=null&&StartGifClipPreview(clip,action,button))return true;
+                    }
+                    if(now>=_gifProbeDeadline){
+                        // 无法取得同名动作时，允许导出确实存在的当前状态；先提示用户预览结果，
+                        // 不把未出现的动作硬说成完整动作。导出和预览会使用同一个状态来源。
+                        AnimationClip? clip=FindGifClip(action.Clip);
+                        if(clip!=null&&StartGifClipPreview(clip,action,button))return true;
+                        if(StartGifControllerPreview(current,action,button,true)){
+                            GifTip("未取得独立动作，已使用当前实际动画状态；请确认预览后导出。");return true;
+                        }
                     }
                 }
-                if(now>=_gifProbeDeadline){InvalidateGifSelection(true);GifTip("未找到该动作的独立人物动画片段。");}
+                if(now>=_gifProbeDeadline){InvalidateGifSelection(true);GifTip("当前动作无法求值，没有可采集的动画状态。");}
                 return true;
             }
-            if(!_battleClipPlaying||!CompanionUnityCalls.SeekGraph(_battleGraph,Math.Max(0,now-_gifPreviewStart)%_gifPreviewLength)){
-                InvalidateGifSelection(true);GifTip("循环预览已停止：动画求值失败。");return false;
-            }
+            GifMotionSource motion=_gifSelectedMotion!;
+            double time=Math.Max(0,now-_gifPreviewStart)%_gifPreviewLength;
+            bool sampled=motion.IsController?motion.SampleController(animator,time):
+                _gifPreviewSampleClip && motion.Clip!=null?CompanionIdlePortraitRenderer.TryGifSampleClip(animator,motion.Clip,time):
+                _battleClipPlaying&&CompanionUnityCalls.SeekGraph(_battleGraph,time);
+            if(!sampled){InvalidateGifSelection(true);GifTip("循环预览已停止：动画求值失败。");return false;}
+            CompanionUnityCalls.SetFacing(_previewObject,_faceLeft);
             return true;
         }
         private void InvalidateGifSelection(bool restore){
-            bool had=_gifSelectedClip!=null||_gifPendingAction!=null||_gifEventsAnimator!=null;
+            bool had=_gifSelectedMotion!=null||_gifPendingAction!=null||_gifEventsAnimator!=null||_gifFrozenAnimator!=null;
             _gifGeneration++;
             _gifConfirming=false;
             if (_gifExporting) _gifCancelRequested=true;
-            _gifSelectedClip=null;_gifSelectedButton=null;_gifPendingAction=null;_gifPendingButton=null;_gifActionName="";
+            _gifSelectedMotion=null;_gifSelectedButton=null;_gifPendingAction=null;_gifPendingButton=null;_gifActionName="";
+            _gifPreviewSampleClip=false;_gifPreviewNote="";
+            UnfreezeGifPreview();
             if(_gifEventsAnimator!=null){CompanionIdlePortraitRenderer.SetGifAnimationEvents(_gifEventsAnimator,_gifPreviousEvents,out _);_gifEventsAnimator=null;}
             if(had&&restore){_resumeIdleAt=0;_desiredClip="Idle";_animationDirty=false;RestoreControllerPose();}
+            if(had)ClearUnmatchedAnimationSfxMute();
             RefreshGifControls();
         }
         private void CloseGifMenu(){
@@ -594,7 +663,7 @@ namespace StarCompanion.Features {
             return newest;
         }
         private void BeginGifExport(){
-            if(!GifMenuAlive()||_gifExporting||_gifConfirming||_gifSelectedClip==null||_skin==null||_gifInput==null)return;
+            if(!GifMenuAlive()||_gifExporting||_gifConfirming||_gifSelectedMotion==null||_skin==null||_gifInput==null)return;
             if (!TryGifPlan(out GifExportPlan? plan, out string samplingError) || plan == null) {
                 GifTip(samplingError); return;
             }
@@ -616,20 +685,20 @@ namespace StarCompanion.Features {
                     DateTime.Now.ToString("yyyyMMdd_HHmmss",CultureInfo.InvariantCulture) + suffix);
                 int generation = _gifGeneration;
                 SkinStandingPaintingConfigureItem skin = _skin;
-                AnimationClip clip = _gifSelectedClip;
+                GifMotionSource motion = _gifSelectedMotion;
                 bool left = _faceLeft;
                 if (File.Exists(output)) {
                     _gifConfirming = true;
                     RefreshGifSampling();
-                    ConfirmGifOverwriteAsync(generation, skin, clip, left, output, plan).Forget();
-                } else StartGifExport(generation, skin, clip, left, output, plan, false);
+                    ConfirmGifOverwriteAsync(generation, skin, motion, left, output, plan).Forget();
+                } else StartGifExport(generation, skin, motion, left, output, plan, false);
             } catch (Exception ex) {
                 _gifConfirming=false;
                 RefreshGifControls(); GifTip("无法开始 GIF 导出："+ex.Message);
             }
         }
         private async UniTaskVoid ConfirmGifOverwriteAsync(int generation, SkinStandingPaintingConfigureItem skin,
-            AnimationClip clip, bool left, string output, GifExportPlan plan) {
+            GifMotionSource motion, bool left, string output, GifExportPlan plan) {
             void Cancel() {
                 if (generation != _gifGeneration) return;
                 _gifConfirming = false;
@@ -642,12 +711,12 @@ namespace StarCompanion.Features {
                     () => {
                         if (generation != _gifGeneration || !GifMenuAlive() || !_gifConfirming) return;
                         _gifConfirming = false;
-                        StartGifExport(generation, skin, clip, left, output, plan, true);
+                        StartGifExport(generation, skin, motion, left, output, plan, true);
                     }, Cancel);
             } catch (Exception ex) { Cancel(); GifTip("无法显示重复导出确认：" + ex.Message); }
         }
         private void StartGifExport(int expectedGeneration, SkinStandingPaintingConfigureItem skin,
-            AnimationClip clip, bool left, string output, GifExportPlan plan, bool overwrite) {
+            GifMotionSource motion, bool left, string output, GifExportPlan plan, bool overwrite) {
             if (expectedGeneration != _gifGeneration || !GifMenuAlive() || _gifExporting) return;
             if (GifResourcesBusy()) {
                 GifTip("其它资源正在加载，请稍后导出。"); RefreshGifControls(); return;
@@ -658,13 +727,13 @@ namespace StarCompanion.Features {
                 _gifExporting=true;_gifCaptureInProgress=true;
                 int generation=++_gifGeneration;
                 RefreshGifControls();ReportGifProgress(0,"准备导出资源…");
-                ExportGifAsync(generation,skin,clip,left,output,plan,overwrite).Forget();
+                ExportGifAsync(generation,skin,motion,left,output,plan,overwrite).Forget();
             } catch (Exception ex) {
                 _gifExporting=false;_gifCaptureInProgress=false;_gifCancelRequested=false;
                 RefreshGifControls();GifTip("无法开始 GIF 导出："+ex.Message);
             }
         }
-        private async UniTaskVoid ExportGifAsync(int generation,SkinStandingPaintingConfigureItem skin,AnimationClip clip,bool left,string output,GifExportPlan plan,bool overwrite){
+        private async UniTaskVoid ExportGifAsync(int generation,SkinStandingPaintingConfigureItem skin,GifMotionSource motion,bool left,string output,GifExportPlan plan,bool overwrite){
             AsyncOperationHandle<UnityEngine.Object> prefab=default;AsyncOperationHandle<object> role=default;
             bool hasPrefab=false,hasRole=false;GameObject? instance=null;
             CompanionIdlePortraitRenderer.FrozenPose? pose=null;
@@ -691,7 +760,7 @@ namespace StarCompanion.Features {
                 // 无论是否覆盖，都先将完整 GIF 写入独立临时文件；取消不会破坏原 GIF。
                 using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                     createdTemp=true;
-                    await CompanionIdlePortraitRenderer.CaptureGifAsync(pose,clip,left,stream,plan,Active,ReportGifProgress);
+                    await CompanionIdlePortraitRenderer.CaptureGifAsync(pose,motion,left,stream,plan,Active,ReportGifProgress);
                     if(!Active())throw new OperationCanceledException();
                     ReportGifProgress(1,"正在保存 GIF…");await UniTask.NextFrame();
                     if(!Active())throw new OperationCanceledException();stream.Flush();

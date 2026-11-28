@@ -66,7 +66,7 @@ namespace StarCompanion.Features {
 
         private void RequestAnimation(string clip, float seconds, bool automaticEntrance = false) {
             if (_skin == null) return;
-            if (_gifSelectedClip != null || _gifPendingAction != null) InvalidateGifSelection(true);
+            if (_gifSelectedMotion != null || _gifPendingAction != null) InvalidateGifSelection(true);
             // 不同动画资源可能将死亡命名为 Die、Dead 或 Death，统一按游戏
             // CharacterAnimator.Die 的状态驱动，避免选中别名却播放其它动作。
             string originalClip = clip;

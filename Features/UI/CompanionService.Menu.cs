@@ -268,12 +268,12 @@ namespace StarCompanion.Features {
             if (_submenuKind == kind && _submenu?.parent != null) return;
             CloseSubMenu();
             if (!gif) ExportActionSoundCatalog();
-            List<CompanionAction> actions = AvailableActions();
+            List<CompanionAction> actions = AvailableActions(gif);
             // 动作超过两列时使用三列按钮，避免 30+ 个动作纵向排成很长的两列。
             const int columns = 3;
             const float rowHeight = 56f;
             int rows = (actions.Count + columns - 1) / columns;
-            float width = Math.Min(860f, Math.Max(580f, GetMenuViewport(_home!.UIObject).width - 30f));
+            float width = Math.Min(gif ? 980f : 860f, Math.Max(580f, GetMenuViewport(_home!.UIObject).width - 30f));
             float height = Math.Min(GetMenuViewport(_home.UIObject).height - 12f,
                 PopupHeaderHeight + PopupBottomInset +
                 Math.Max(3, Math.Min(8, rows)) * rowHeight + 40f + (gif ? GifFooterHeight : 0f));
@@ -608,7 +608,7 @@ namespace StarCompanion.Features {
             internal float Duration;
         }
 
-        private List<CompanionAction> AvailableActions() {
+        private List<CompanionAction> AvailableActions(bool forGif = false) {
             var list = new List<CompanionAction>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Animator? animator = _previewAnimator?.animator;
@@ -635,9 +635,9 @@ namespace StarCompanion.Features {
             void Add(string name, float defaultDuration = 1.8f, bool force = false) {
                 // 睡眠仅从确切的动画片段中识别：某些通用控制器虽含 Sleep
                 // 参数，但该角色实际并未配置专属睡眠片段。
-                if (name.Equals("Vomit", StringComparison.OrdinalIgnoreCase) ||
-                    name.IndexOf("Vomit", StringComparison.OrdinalIgnoreCase) >= 0) return;
-                if (name == "Sleep") {
+                if (!forGif && (name.Equals("Vomit", StringComparison.OrdinalIgnoreCase) ||
+                    name.IndexOf("Vomit", StringComparison.OrdinalIgnoreCase) >= 0)) return;
+                if (!forGif && name == "Sleep") {
                     bool hasSleepClip = false;
                     foreach (string assetName in clips.Keys) {
                         if (assetName.IndexOf("Sleep", StringComparison.OrdinalIgnoreCase) >= 0) {
@@ -665,7 +665,7 @@ namespace StarCompanion.Features {
             Add("Walk", 2f);
             string[] known = { "Walk-Back", "Attack", "Dodge", "Hit", "Hit_01", "Hit_02",
                 "Die", "Dead", "Talent", "Talenting", "Cheer", "Eat", "Cry", "Lose",
-                "Hospitalized", "Sleep", "Electricshock" };
+                "Hospitalized", "Sleep", "Electricshock", "Vomit" };
             foreach (string name in known) {
                 bool battle = (name == "Attack" || name == "Dodge" || name == "Hit" ||
                     name == "Die") && FindBattleAnimation(name) != null;
@@ -681,7 +681,7 @@ namespace StarCompanion.Features {
             // 对应角色本身的 Bool/Trigger 动作；排除引擎默认的基础状态控制参数。
             foreach (string name in paramsByName) {
                 if (name == "Speed" || name == "Moving" || name == "IsGrounded" ||
-                    name.IndexOf("Vomit", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    (!forGif && name.IndexOf("Vomit", StringComparison.OrdinalIgnoreCase) >= 0)) continue;
                 Add(name);
             }
             // 可选导出只记录实际访问的动作，不扫描或提前加载全部角色资源。
