@@ -273,17 +273,22 @@ namespace StarCompanion.Features {
             const int columns = 3;
             const float rowHeight = 56f;
             int rows = (actions.Count + columns - 1) / columns;
-            float width = Math.Min(gif ? 980f : 860f, Math.Max(580f, GetMenuViewport(_home!.UIObject).width - 30f));
-            float gifFooter = gif ? GifFooterHeight(Math.Max(1f, width - PopupSideInset * 2f)) : 0f;
-            float height = Math.Min(GetMenuViewport(_home.UIObject).height - 12f,
-                PopupHeaderHeight + PopupBottomInset +
-                Math.Max(3, Math.Min(8, rows)) * rowHeight + 40f + gifFooter);
-            if (gif) height = Math.Max(height, PopupHeaderHeight + PopupBottomInset + 90f + gifFooter + 25f);
+            Rect usable = GetMenuViewport(_home!.UIObject);
+            float minWidth = gif ? GifMinimumBodyWidth + PopupSideInset * 2f : 580f;
+            float width = Math.Min(gif ? 980f : 860f, Math.Max(minWidth, usable.width - 30f));
+            const float actionListTop = 15f;
+            const float actionFooterBottom = 10f;
+            float actionFooterGap = gif ? 8f : 0f;
+            float footerHeight = gif ? GifFooterHeight : 0f;
+            float fixedHeight = PopupHeaderHeight + PopupBottomInset + actionListTop +
+                actionFooterGap + footerHeight + actionFooterBottom;
+            // 列表只占实际需要的高度；高度不足时由列表滚动和整窗缩放处理，不裁切底部控件。
+            float desiredViewHeight = gif ? Math.Max(90f, Math.Min(8, rows) * rowHeight + 4f)
+                : Math.Max(3, Math.Min(8, rows)) * rowHeight + 15f;
+            float viewHeight = Math.Max(90f, Math.Min(desiredViewHeight, usable.height - 12f - fixedHeight));
+            float height = fixedHeight + viewHeight;
             var panel = MakePopup((gif ? "导出动作 GIF（" : "可用动作（") + actions.Count + "）", width, height);
             GComponent body = PopupBody(panel);
-            const float actionListTop = 15f;
-            float actionFooterSpace = 10f + gifFooter;
-            float viewHeight = Math.Max(90f, body.height - actionListTop - actionFooterSpace);
             float viewWidth = Math.Max(160f, body.width - 12f);
             float columnWidth = (viewWidth - (columns - 1) * 10f - 28f) / columns;
             GList? list = CreateNativeChoiceList(false);
@@ -351,7 +356,7 @@ namespace StarCompanion.Features {
             }
             _actionScroll = 0f;
             _actionMaxScroll = Math.Max(0f, rows * rowHeight - viewHeight);
-            if (gif) BuildGifFooter(body, actionListTop + viewHeight + 8f);
+            if (gif) BuildGifFooter(body, actionListTop + viewHeight + actionFooterGap);
             OpenSubMenu(anchor, panel, kind);
         }
 

@@ -20,10 +20,17 @@ namespace StarCompanion.Features {
         private const float GifSampleRowGap = 12f;
         private const float GifSampleLabelWidth = 190f;
         private const float GifFacingWidth = 184f;
-        private const float GifFacingHeight = 64f;
-        private static bool GifFacingBesideRows(float bodyWidth) => bodyWidth >= 800f;
-        private static float GifPathOffset(float bodyWidth) => GifFacingBesideRows(bodyWidth) ? 172f : 206f;
-        private static float GifFooterHeight(float bodyWidth) => GifPathOffset(bodyWidth) + 58f;
+        // 数量控件保持原来的大小；朝向按钮正好跨越两行及其中间的间距。
+        private const float GifSampleRowsHeight = GifSampleRowHeight * 2f + GifSampleRowGap;
+        private const float GifFacingHeight = GifSampleRowsHeight;
+        private const float GifSampleInfoGap = 2f;
+        private const float GifSampleInfoHeight = 20f;
+        private const float GifPathGap = 4f;
+        private const float GifPathHeight = 48f;
+        private const float GifPathOffset = GifSampleRowsHeight + GifSampleInfoGap + GifSampleInfoHeight + GifPathGap;
+        private const float GifFooterHeight = GifPathOffset + GifPathHeight;
+        // 窄屏统一缩放整个窗口，而不是将朝向按钮挤到额外一行。
+        private const float GifMinimumBodyWidth = 800f;
         private readonly List<CompanionMenuButton> _gifButtons = new List<CompanionMenuButton>();
         private CompanionMenuButton? _gifExportButton, _gifSelectedButton;
         private GTextInput? _gifInput;
@@ -63,8 +70,8 @@ namespace StarCompanion.Features {
         }
         private void BuildGifFooter(GComponent body, float y) {
             BuildGifSamplingControls(body, y);
-            y += GifPathOffset(body.width);
-            const float h=48f;
+            y += GifPathOffset;
+            const float h = GifPathHeight;
             float bw=138f, w=Math.Max(80f,body.width-bw-30f);
             _gifTrackWidth=w;
             _gifTrack=new GGraph{touchable=false};
@@ -89,12 +96,11 @@ namespace StarCompanion.Features {
             RefreshGifControls();
         }
         private void BuildGifSamplingControls(GComponent body, float y) {
-            bool beside = GifFacingBesideRows(body.width);
             const float controlsX = 5f + GifSampleLabelWidth + 14f;
             float facingX = body.width - GifFacingWidth - 5f;
-            float controlsRight = beside ? facingX - 18f : body.width - 5f;
+            float controlsRight = facingX - 18f;
             float rowWidth = Math.Max(1f, controlsRight - controlsX);
-            float fpsY = y + 4f, countY = fpsY + GifSampleRowHeight + GifSampleRowGap;
+            float fpsY = y, countY = fpsY + GifSampleRowHeight + GifSampleRowGap;
             AddGifSampleLabel(body, "帧率 FPS", fpsY);
             AddGifSampleLabel(body, "总帧数", countY);
             _gifFpsHost = CreateGifSamplingHost(body, "StarCompanion_GifFpsControls", controlsX, fpsY, rowWidth);
@@ -102,8 +108,8 @@ namespace StarCompanion.Features {
 
             // 通用 AddButton 的字号上限为22；仅此朝向按钮使用更大的同款 GButton，避免影响其它菜单。
             var facing = new CompanionMenuButton(_faceLeft ? "朝向：左" : "朝向：右",
-                GifFacingWidth, GifFacingHeight, 26);
-            facing.SetXY(facingX, beside ? fpsY + (2f * GifSampleRowHeight + GifSampleRowGap - GifFacingHeight) * .5f : y + 130f);
+                GifFacingWidth, GifFacingHeight, 30);
+            facing.SetXY(facingX, fpsY);
             body.AddChild(facing);
             _gifFacingButton = facing;
             facing.onClick.Add(() => {
@@ -111,8 +117,8 @@ namespace StarCompanion.Features {
                 SetPetFacing(!_faceLeft);
                 RefreshGifSampling();
             });
-            _gifSampleInfo = MakeLabel("", 5f, y + 130f,
-                Math.Max(1f, beside ? body.width - 10f : facingX - 17f), beside ? 30f : GifFacingHeight, 17);
+            _gifSampleInfo = MakeLabel("", 5f, y + GifSampleRowsHeight + GifSampleInfoGap,
+                Math.Max(1f, body.width - 10f), GifSampleInfoHeight, 17);
             _gifSampleInfo.autoSize = AutoSizeType.Shrink;
             _gifSampleInfo.align = AlignType.Center;
             _gifSampleInfo.verticalAlign = VertAlignType.Middle;
