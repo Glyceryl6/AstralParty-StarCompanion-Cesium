@@ -65,7 +65,7 @@ namespace StarCompanion.Features {
             CloseOtherCompanionMenus();
             CloseMenu();
             // 为最后一项与原版背景底边留出额外空间；向上挪动窗口而非压扁按钮。
-            int menuRows = IsMonster ? 10 : 12;
+            int menuRows = IsMonster ? 9 : 11;
             float menuHeight = PopupHeaderHeight + PopupBottomInset +
                 MenuRowTop + menuRows * MenuRowHeight + 24f;
             var menu = MakePopup(CurrentSubjectName(), RootWidth, menuHeight);
@@ -89,7 +89,6 @@ namespace StarCompanion.Features {
                     () => ChangeCompanionCount(-1), _companionCount > 1);
             }
             AddRootCommand(menu, "重置桌宠位置", row++, ResetPosition);
-            AddRootCategory(menu, "大小与朝向", row++, anchor => ShowAppearanceMenu(anchor));
             // 空白处点击即可关闭，不再占用一行专门的关闭按钮。
             GComponent page = _home.UIObject;
             // 完全透明，但可接收点击：单击首页空白处关闭菜单。放在菜单后面。
@@ -278,8 +277,9 @@ namespace StarCompanion.Features {
             float width = Math.Min(gif ? 980f : 860f, Math.Max(minWidth, usable.width - 30f));
             const float actionListTop = 15f;
             const float actionFooterBottom = 10f;
-            float actionFooterGap = gif ? 8f : 0f;
-            float footerHeight = gif ? GifFooterHeight : 0f;
+            const float actionFooterGap = 8f;
+            float bodyWidth = width - PopupSideInset * 2f;
+            float footerHeight = gif ? GifFooterHeight : ActionAppearanceFooterHeight(bodyWidth);
             float fixedHeight = PopupHeaderHeight + PopupBottomInset + actionListTop +
                 actionFooterGap + footerHeight + actionFooterBottom;
             // 列表只占实际需要的高度；高度不足时由列表滚动和整窗缩放处理，不裁切底部控件。
@@ -356,7 +356,9 @@ namespace StarCompanion.Features {
             }
             _actionScroll = 0f;
             _actionMaxScroll = Math.Max(0f, rows * rowHeight - viewHeight);
-            if (gif) BuildGifFooter(body, actionListTop + viewHeight + actionFooterGap);
+            float footerY = actionListTop + viewHeight + actionFooterGap;
+            if (gif) BuildGifFooter(body, footerY);
+            else BuildActionAppearanceFooter(body, footerY);
             OpenSubMenu(anchor, panel, kind);
         }
 
