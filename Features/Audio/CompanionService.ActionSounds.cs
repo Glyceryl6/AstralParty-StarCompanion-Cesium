@@ -1,178 +1,335 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
-using System.Text;
-using CesiumLoader.SDK.Configuration;
-using CesiumLoader.SDK.Logging;
 using Core;
+using Cysharp.Threading.Tasks;
+using CesiumLoader.SDK.Logging;
+using FairyGUI;
+using Tools;
 using UI;
+using UnityEngine;
 
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
-        // 文件与 config.json 同目录，读取时机是动作请求，不进行逐帧磁盘访问。
-        private string? _actionSoundText;
-        private Dictionary<string, object> _actionSoundMap = new Dictionary<string, object>(StringComparer.Ordinal);
-        private string? _actionSoundError;
-        private int _mappedActionEvent, _mappedActionBank;
-        private bool _mappedSoundArmed;
-        private readonly HashSet<int> _mappedNativeSoundIds = new HashSet<int>();
-        private readonly HashSet<string> _invalidSoundRules = new HashSet<string>(StringComparer.Ordinal);
+        private const int RefereeMonsterId = 1061;
+        private static readonly int[] RefereeSkillIds = { 106101, 106102, 106112 };
+        private const float RefereeBankTimeout = 20f;
+        private const float RefereeEffectTimeout = 15f;
+        private readonly HashSet<string> _refereeBanks = new HashSet<string>(StringComparer.Ordinal);
+        private int _refereeBankGeneration;
+        private bool _refereeBanksLoading;
+        private bool _refereeBanksReady;
+        private float _refereeBankDeadline;
+        private readonly List<RefereeAudioPlan.Cue> _refereeCues = new List<RefereeAudioPlan.Cue>();
+        private readonly List<ActionVoicePlayback> _refereeEffects = new List<ActionVoicePlayback>();
+        private readonly HashSet<int> _refereeNativeSoundIds = new HashSet<int>();
+        private readonly HashSet<string> _refereeAudioWarnings = new HashSet<string>(StringComparer.Ordinal);
+        private bool _refereeHasVoice;
+        private bool _refereeActionActive;
+        private float _refereeActionStart;
+        private int _refereeNextCue;
 
-        private string? ActionSoundMapPath() {
-            string? configPath = (_rootCompanion ?? this)._config?.Path;
-            string? directory = string.IsNullOrEmpty(configPath) ? null : Path.GetDirectoryName(configPath);
-            return string.IsNullOrEmpty(directory) ? null : Path.Combine(directory, "action_sounds.json");
-        }
+        private bool IsReferee => _monster?.Id == RefereeMonsterId;
 
-        private void EnsureActionSoundMap() {
-            if (_slotIndex != 0) return;
-            try {
-                string? path = ActionSoundMapPath();
-                if (path == null || File.Exists(path)) return;
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, "{}\n", new UTF8Encoding(false));
-            } catch (Exception ex) { WarnActionSoundMap(ex.Message); }
-        }
-
-        private void WarnActionSoundMap(string message) {
-            if (_actionSoundError == message) return;
-            _actionSoundError = message;
-            SdkLog.Warn("StarCompanion", "动作音效映射：" + message);
-        }
-
-        private Dictionary<string, object> ReadActionSoundMap() {
-            CompanionService root = _rootCompanion ?? this;
-            try {
-                string? path = root.ActionSoundMapPath();
-                if (path == null || !File.Exists(path)) {
-                    root._actionSoundText = null;
-                    root._actionSoundMap.Clear();
-                    return root._actionSoundMap;
-                }
-                string text = File.ReadAllText(path, Encoding.UTF8);
-                if (text == root._actionSoundText) return root._actionSoundMap;
-                root._actionSoundText = text;
-                if (!CesiumJson.TryDeserialize(text, out object parsed) || !(parsed is Dictionary<string, object> map)) {
-                    root.WarnActionSoundMap("JSON 无效，保留上次成功读取的映射");
-                    return root._actionSoundMap;
-                }
-                root._actionSoundMap = map;
-                root._actionSoundError = null;
-                root._invalidSoundRules.Clear();
-            } catch (Exception ex) { root.WarnActionSoundMap(ex.Message); }
-            return root._actionSoundMap;
-        }
-
-        private static bool TryPositiveId(object? raw, out int id) {
-            // CesiumJson 的数字节点为 double；拒绝小数、负数和越界值。
-            id = 0;
-            if (raw is double n && n >= 0 && n <= int.MaxValue && Math.Floor(n) == n) { id = (int)n; return true; }
-            return raw is string text && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id >= 0;
-        }
-
-        private bool TryReadSoundRule(object rule, out int eventId, out int bankId) {
-            eventId = bankId = 0;
-            object? eventValue = rule;
-            string? eventName = null;
-            if (rule is Dictionary<string, object> map) {
-                map.TryGetValue("eventId", out eventValue);
-                if (map.TryGetValue("eventName", out object name)) eventName = name as string;
-                if (map.TryGetValue("bankId", out object bank) && !TryPositiveId(bank, out bankId)) return false;
+        // BattleSceneController.LoadAudioBank 加载 NPC 和通用战斗音效 Bank；
+        // 首页不一定加载这些资源。仅裁判需要补充，绝不加载战斗 BGM。
+        private bool EnsureRefereeBanks() {
+            if (!IsReferee || !CanPlayIndividualVoice() || _refereeBanksReady) return true;
+            if (_refereeBanksLoading) {
+                if (Realtime() < _refereeBankDeadline) return false;
+                ReleaseRefereeBanks();
+                _refereeBanksReady = true;
+                WarnRefereeAudio("裁判音频资源加载超时，继续播放动作。");
+                return true;
             }
-            if (!TryPositiveId(eventValue, out eventId)) {
-                if (eventValue != null && !(eventValue is string)) return false;
-                eventName = eventName ?? eventValue as string;
-                if (string.IsNullOrWhiteSpace(eventName)) return false;
-                // 名称必须唯一对应配表事件，不猜测 Wwise 哈希或 Bank。
-                foreach (var pair in StaticConfigure.Audio.EventDict) {
-                    if (!string.Equals(pair.Value.EventName, eventName, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (eventId != 0 && eventId != pair.Key) return false;
-                    eventId = pair.Key;
+            try {
+                var keys = new HashSet<string>(StringComparer.Ordinal);
+                AddRefereeBankKey(keys, StaticGlobalData.AUDIO_BANK_Npc_01);
+                AddRefereeBankKey(keys, StaticGlobalData.AUDIO_BANK_BGM_ROLE_COMMON);
+                if (_skin != null && _skin.Voice > 0) {
+                    CharacterVoiceConfigure? voice = _skin.Voice.GetVoiceConfigure();
+                    if (voice != null) AddRefereeBankKey(keys, voice.SoundBank);
+                }
+                if (keys.Count == 0) WarnRefereeAudio("未找到裁判音频 Bank 配置，继续尝试原生声音。");
+                _refereeBanksLoading = true;
+                _refereeBankDeadline = Realtime() + RefereeBankTimeout;
+                LoadRefereeBanksAsync(++_refereeBankGeneration, keys).Forget();
+                return _refereeBanksReady;
+            } catch (Exception ex) {
+                _refereeBanksLoading = false;
+                _refereeBanksReady = true;
+                WarnRefereeAudio("读取裁判音频资源失败：" + ex.Message);
+                return true;
+            }
+        }
+
+        private static void AddRefereeBankKey(HashSet<string> keys, int bankId) {
+            if (bankId > 0 && StaticConfigure.Audio.BankDict.TryGetValue(bankId, out var bank) &&
+                bank != null && !string.IsNullOrWhiteSpace(bank.LoadKey)) {
+                keys.Add(bank.LoadKey);
+            }
+        }
+
+        private async UniTaskVoid LoadRefereeBanksAsync(int generation, HashSet<string> keys) {
+            try {
+                foreach (string key in keys) {
+                    if (generation != _refereeBankGeneration || !IsReferee || _home == null ||
+                        !CanPlayIndividualVoice()) return;
+                    bool acquired = false;
+                    try {
+                        await SimpleSingletonProvider<Core.AudioManager>.inst.LoadBank(key);
+                        acquired = true;
+                        if (generation != _refereeBankGeneration || !IsReferee || _home == null ||
+                            !CanPlayIndividualVoice()) return;
+                        _refereeBanks.Add(key);
+                        acquired = false; // 引用由本桌宠持有，换角或关闭时释放。
+                    } catch (Exception ex) {
+                        WarnRefereeAudio("裁判音频 Bank 加载失败：" + key + "，" + ex.Message);
+                    } finally {
+                        if (acquired) ReleaseRefereeBank(key);
+                    }
+                }
+            } finally {
+                if (generation == _refereeBankGeneration) {
+                    _refereeBanksLoading = false;
+                    _refereeBanksReady = true;
                 }
             }
-            if (eventId <= 0 || !StaticConfigure.Audio.EventDict.TryGetValue(eventId, out var entry) || entry.EventID == 0u)
-                return false;
-            if (bankId != 0 && !StaticConfigure.Audio.BankDict.ContainsKey(bankId)) return false;
+        }
+
+        private void ReleaseRefereeBanks() {
+            _refereeBankGeneration++;
+            _refereeBanksLoading = false;
+            _refereeBanksReady = false;
+            _refereeBankDeadline = 0f;
+            foreach (string key in _refereeBanks) ReleaseRefereeBank(key);
+            _refereeBanks.Clear();
+        }
+
+        private void ReleaseRefereeBank(string key) {
+            try { SimpleSingletonProvider<Core.AudioManager>.inst.UnloadBank(key); }
+            catch (Exception ex) { WarnRefereeAudio("释放裁判音频 Bank 失败：" + ex.Message); }
+        }
+
+        private static string RefereeActionKey(string name) {
+            string key = ActionLocalization.Normalize(name).Replace("_", "");
+            return key == "dead" || key == "death" ? "die" : key;
+        }
+
+        private static bool TryRefereeAnimation(PerformInfoConfigure perform, string action,
+            out int start, out int end, out bool first) {
+            start = int.MaxValue;
+            end = int.MaxValue;
+            first = true;
+            if (perform.Animations == null) return false;
+            foreach (var pair in perform.Animations) {
+                if (RefereeActionKey(pair.Key) == action) start = Math.Min(start, pair.Value);
+            }
+            if (start == int.MaxValue) return false;
+            foreach (var pair in perform.Animations) {
+                if (pair.Value < start) first = false;
+                if (pair.Value > start) end = Math.Min(end, pair.Value);
+            }
             return true;
         }
 
-        private void ResolveMappedActionSound(string originalClip, string actualClip) {
-            ClearMappedActionSound();
-            if (!CanPlayIndividualVoice()) return;
+        // AudioEvent 没有 Voice/SFX 类型字段。RefereeCall.Audio 是裁判解说的候选来源，
+        // Skill.PerformSelf.Audio 是技能声音来源；名称中明确的标记优先，未知分类不跨动作猜测。
+        private static bool RefereeEffectName(string name) {
+            string key = "_" + ActionLocalization.Normalize(name) + "_";
+            return key.Contains("_sfx_") || key.Contains("_se_") || key.Contains("_fx_") ||
+                key.Contains("_effect_") || key.Contains("_sound_effect_");
+        }
+
+        private static bool RefereeVoiceName(string name) {
+            string key = "_" + ActionLocalization.Normalize(name) + "_";
+            return !RefereeEffectName(name) && (key.Contains("_voice_") || key.Contains("_vo_") ||
+                key.Contains("_dialog_") || key.Contains("_dialogue_") || key.Contains("_commentary_"));
+        }
+
+        private static bool TryRefereeEvent(int id, out AudioEventConfigure audio) {
+            if (!StaticConfigure.Audio.EventDict.TryGetValue(id, out audio) || audio == null ||
+                audio.EventID == 0u || (GameSettings.angelMode && audio.IsBlock)) return false;
+            string name = "_" + ActionLocalization.Normalize(audio.EventName) + "_";
+            return !name.Contains("_stop_") && !name.Contains("_bgm_") && !name.Contains("_music_");
+        }
+
+        private static float RefereeDelay(int time, long animationStart) =>
+            (float)Math.Max(0L, (long)time - animationStart) / 1000f;
+
+        private void AddRefereePerformAudio(RefereeAudioPlan plan, PerformInfoConfigure perform,
+            string action, bool skill) {
+            if (!TryRefereeAnimation(perform, action, out int start, out int end, out bool first) ||
+                perform.Audio == null) return;
+            foreach (var pair in perform.Audio) {
+                if ((!first && pair.Value < start) || pair.Value >= end ||
+                    !TryRefereeEvent(pair.Key, out var audio)) continue;
+                bool voice = RefereeVoiceName(audio.EventName);
+                // 非技能演出的明确语音也可作为候选；不把其他解说演出的未知音效叠加到预览。
+                if (voice || skill) {
+                    plan.Add(pair.Key, audio.EventID, RefereeDelay(pair.Value, start), voice);
+                }
+            }
+        }
+
+        private void PrepareRefereeActionAudio(string clip) {
+            ClearRefereeActionAudio();
+            if (!IsReferee || !CanPlayIndividualVoice() || _home == null || clip == "Idle" ||
+                (clip == "Show" && _automaticEntranceAction && IsMultipleCompanionsVisible())) return;
             try {
-                var map = ReadActionSoundMap();
-                string? subject = _monster != null ? "Monster" + _monster.Id.ToString(CultureInfo.InvariantCulture) :
-                    _hero != null ? "Character" + _hero.HeroId.ToString(CultureInfo.InvariantCulture) : null;
-                if (subject == null) return;
-                string[] actions = { ActionLocalization.Normalize(originalClip), ActionLocalization.Normalize(actualClip) };
-                foreach (string action in actions) {
-                    var keys = new List<string>();
-                    if (_hero != null && _skin != null)
-                        keys.Add(subject + ".Skin" + _skin.ItemID.ToString(CultureInfo.InvariantCulture) + "." + action);
-                    keys.Add(subject + "." + action);
-                    foreach (string key in keys) {
-                        if (!map.TryGetValue(key, out object rule)) continue;
-                        if (TryReadSoundRule(rule, out int eventId, out int bankId)) {
-                            // 遵循原游戏和谐模式；禁止该映射事件，保留原来的合法播放逻辑。
-                            if (!GameSettings.angelMode || !StaticConfigure.Audio.EventDict[eventId].IsBlock) {
-                                _mappedActionEvent = eventId; _mappedActionBank = bankId;
-                            }
-                            return;
+                string action = RefereeActionKey(clip);
+                var plan = new RefereeAudioPlan();
+                foreach (var pair in StaticConfigure.Perform.TriggerDict) {
+                    var trigger = pair.Value;
+                    if (trigger == null || trigger.PerformTriggerActionType != PerformTriggerActionType.RefereeCall ||
+                        trigger.PerformTriggerActionParams == null || trigger.PerformTriggerActionParams.Count <= 1 ||
+                        !StaticConfigure.Perform.InfoDict.TryGetValue(trigger.PerformTriggerActionParams[0], out var perform) ||
+                        perform == null || !TryRefereeAnimation(perform, action, out int start, out _, out _)) continue;
+                    if (trigger.Audio != null) {
+                        foreach (var entry in trigger.Audio) {
+                            if (!TryRefereeEvent(entry.Key, out var audio) || RefereeEffectName(audio.EventName)) continue;
+                            // 原版 Audio 在 TimeDelay 之前安排；桌宠以动作开始为零点，提前的台词立即播放。
+                            plan.Add(entry.Key, audio.EventID,
+                                RefereeDelay(entry.Value, (long)trigger.TimeDelay + start), true);
                         }
-                        CompanionService root = _rootCompanion ?? this;
-                        if (root._invalidSoundRules.Add(key))
-                            SdkLog.Warn("StarCompanion", "动作音效映射无效：" + key + "（检查 Audio.Event / Audio.Bank 配表）");
-                        return; // 配错时保留原动作音效及默认语音，不使用其他角色映射。
+                    }
+                    AddRefereePerformAudio(plan, perform, action, false);
+                }
+                foreach (int skillId in RefereeSkillIds) {
+                    if (StaticConfigure.Skill.InfoDict.TryGetValue(skillId, out var skill) && skill != null &&
+                        StaticConfigure.Perform.InfoDict.TryGetValue(skill.PerformSelf, out var perform) && perform != null) {
+                        AddRefereePerformAudio(plan, perform, action, true);
                     }
                 }
-            } catch (Exception ex) { (_rootCompanion ?? this).WarnActionSoundMap(ex.Message); }
-        }
-
-        private void ArmMappedActionSound(string clip) {
-            _mappedNativeSoundIds.Clear();
-            _mappedSoundArmed = _mappedActionEvent > 0;
-            if (!_mappedSoundArmed || clip == "Idle") return;
-            try {
-                var animator = _previewAnimator?.animator;
-                if (animator == null || !StaticConfigure.Audio.EventDict.TryGetValue(_mappedActionEvent, out var mapped)) return;
-                int hash = CompanionUnityCalls.FindState(animator, clip);
-                foreach (CharacterAnimationAudio audio in CompanionUnityCalls.StateAnimationSounds(animator, hash)) {
-                    if (audio != null && !audio.Debut && StaticConfigure.Audio.EventDict.TryGetValue(audio.audioEventID, out var native) &&
-                        native.EventID == mapped.EventID) _mappedNativeSoundIds.Add(audio.audioEventID);
+                // 死亡等动作可能只在 Animator 的 CharacterAnimationAudio 中绑定语音。
+                // CharacterShowComponent_1061.Dead 本身没有指定事件 ID，不凭空构造死亡语音。
+                Animator? animator = _previewAnimator?.animator;
+                if (animator != null) {
+                    int hash = CompanionUnityCalls.FindState(animator, clip);
+                    foreach (CharacterAnimationAudio native in CompanionUnityCalls.StateAnimationSounds(animator, hash)) {
+                        if (native == null || native.Debut || !TryRefereeEvent(native.audioEventID, out var audio) ||
+                            !RefereeVoiceName(audio.EventName)) continue;
+                        plan.Add(native.audioEventID, audio.EventID, 0f, true);
+                    }
+                }
+                _refereeHasVoice = plan.VoiceCount > 0;
+                _refereeCues.AddRange(plan.Select(_voiceRandom, out var replacedEvents));
+                if (_refereeCues.Count > 0) {
+                    SdkLog.Info("StarCompanion", "裁判动作音频：" + clip + "，语音候选 " + plan.VoiceCount +
+                        "，技能音效 " + (_refereeCues.Count - (_refereeHasVoice ? 1 : 0)));
+                }
+                foreach (int id in _ownAnimationSfxIds) {
+                    if (StaticConfigure.Audio.EventDict.TryGetValue(id, out var native) && native != null &&
+                        replacedEvents.Contains(native.EventID)) _refereeNativeSoundIds.Add(id);
                 }
                 SyncAnimationSoundFilter();
-            } catch (Exception ex) { WarnActionSoundMap("重复事件检查失败：" + ex.Message); }
+                if (_refereeCues.Count == 0 && (action.StartsWith("commentary", StringComparison.Ordinal) ||
+                    action == "showred" || action == "showyellow")) {
+                    WarnRefereeAudio("裁判动作未匹配到演出声音：" + clip + "，保留原生音效。");
+                }
+            } catch (Exception ex) {
+                ClearRefereeActionAudio();
+                WarnRefereeAudio("读取裁判动作声音失败：" + ex.Message);
+            }
         }
 
-        private void ClearMappedActionSound() {
-            bool hadHook = _mappedNativeSoundIds.Count > 0;
-            _mappedNativeSoundIds.Clear();
-            _mappedActionEvent = _mappedActionBank = 0;
-            _mappedSoundArmed = false;
-            if (hadHook) SyncAnimationSoundFilter();
+        private void BeginRefereeActionAudio(float now) {
+            if (_refereeCues.Count == 0) return;
+            _refereeActionStart = now;
+            _refereeNextCue = 0;
+            _refereeActionActive = true;
+            UpdateRefereeActionAudio(now);
         }
 
-        // 可选开发导出：只读游戏配表，不扫描音频资源、不播放声音。
-        private void ExportActionSoundCatalog() {
-            CompanionService root = _rootCompanion ?? this;
-            if (root._config?.GetBool("companion.exportActionSoundCatalog", false) != true) return;
+        private bool UpdateRefereeActionAudio(float now) {
+            if (!_refereeActionActive) return false;
+            if (!IsReferee || !CanPlayIndividualVoice() || _home == null) {
+                ClearRefereeActionAudio();
+                return false;
+            }
+            while (_refereeNextCue < _refereeCues.Count &&
+                now >= _refereeActionStart + _refereeCues[_refereeNextCue].Delay) {
+                RefereeAudioPlan.Cue cue = _refereeCues[_refereeNextCue++];
+                if (cue.Voice) {
+                    _voicePendingEvent = cue.ConfigId;
+                    AwaitActionVoice();
+                    _actionVoice!.Special = true;
+                    PlayPendingVoice();
+                    if (_voicePlayingId == 0u) {
+                        WarnRefereeAudio("裁判动作语音未能播放，事件 ID：" + cue.ConfigId);
+                    }
+                } else {
+                    PlayRefereeEffect(cue.ConfigId, now);
+                }
+            }
+            for (int i = _refereeEffects.Count - 1; i >= 0; i--) {
+                ActionVoicePlayback effect = _refereeEffects[i];
+                if (effect.Ended) {
+                    _refereeEffects.RemoveAt(i);
+                    continue;
+                }
+                if (!effect.QueryUnavailable && now >= effect.NextQueryAt) {
+                    effect.NextQueryAt = now + .2f;
+                    try {
+                        if (RawPlayingEvent(effect.PlayingId) != 0u) {
+                            effect.SawPlaying = true;
+                            effect.MissingQueries = 0;
+                        } else if (++effect.MissingQueries >= 2 && (effect.SawPlaying ||
+                            (effect.EstimatedSeconds > 0f && now >= effect.PostedAt + effect.EstimatedSeconds + .5f))) {
+                            _refereeEffects.RemoveAt(i);
+                            continue;
+                        }
+                    } catch (Exception) { effect.QueryUnavailable = true; }
+                }
+                if (now >= effect.PostedAt + Math.Max(RefereeEffectTimeout, effect.EstimatedSeconds + 2f)) {
+                    StopRefereeEffect(effect.PlayingId);
+                    _refereeEffects.RemoveAt(i);
+                }
+            }
+            return _refereeNextCue < _refereeCues.Count || _refereeEffects.Count > 0;
+        }
+
+        private void PlayRefereeEffect(int eventId, float now) {
             try {
-                string? path = root.ActionSoundMapPath();
-                if (path == null) return;
-                string output = Path.Combine(Path.GetDirectoryName(path)!, "action_sound_catalog.json");
-                var events = new Dictionary<string, object>();
-                foreach (var pair in StaticConfigure.Audio.EventDict)
-                    events[pair.Key.ToString(CultureInfo.InvariantCulture)] = pair.Value.EventName;
-                var banks = new Dictionary<string, object>();
-                foreach (var pair in StaticConfigure.Audio.BankDict)
-                    banks[pair.Key.ToString(CultureInfo.InvariantCulture)] = pair.Value.BankName;
-                var catalog = new Dictionary<string, object> { ["events"] = events, ["banks"] = banks };
-                string json = CesiumJson.SerializePretty(catalog);
-                if (!File.Exists(output) || File.ReadAllText(output, Encoding.UTF8) != json)
-                    File.WriteAllText(output, json, new UTF8Encoding(false));
-            } catch (Exception ex) { root.WarnActionSoundMap("导出音效目录失败：" + ex.Message); }
+                GameObject target = _previewObject ?? Stage.inst.gameObject;
+                var playback = new ActionVoicePlayback { PostedAt = now, NextQueryAt = now + .5f };
+                uint id = PostActionVoice(eventId, target, playback);
+                if (id == 0u && target != Stage.inst.gameObject) {
+                    playback = new ActionVoicePlayback { PostedAt = now, NextQueryAt = now + .5f };
+                    id = PostActionVoice(eventId, Stage.inst.gameObject, playback);
+                }
+                if (id == 0u) {
+                    WarnRefereeAudio("裁判技能音效未能播放，事件 ID：" + eventId);
+                    return;
+                }
+                playback.PlayingId = id;
+                _refereeEffects.Add(playback);
+            } catch (Exception ex) { WarnRefereeAudio("播放裁判技能音效失败：" + ex.Message); }
+        }
+
+        private void StopRefereeEffect(uint playingId) {
+            if (playingId == 0u) return;
+            try { SimpleSingletonProvider<Core.AudioManager>.inst.StopPlayingBGM(playingId); }
+            catch (Exception ex) { WarnRefereeAudio("停止裁判技能音效失败：" + ex.Message); }
+        }
+
+        private void ClearRefereeActionAudio() {
+            bool hadFilter = _refereeNativeSoundIds.Count > 0;
+            _refereeNativeSoundIds.Clear();
+            _refereeActionActive = false;
+            _refereeHasVoice = false;
+            _refereeCues.Clear();
+            _refereeNextCue = 0;
+            if (_actionVoice?.Special == true) StopOwnVoice();
+            foreach (var effect in _refereeEffects) {
+                if (!effect.Ended) StopRefereeEffect(effect.PlayingId);
+            }
+            _refereeEffects.Clear();
+            if (hadFilter) SyncAnimationSoundFilter();
+        }
+
+        private void WarnRefereeAudio(string message) {
+            if (_refereeAudioWarnings.Add(message)) SdkLog.Warn("StarCompanion", message);
         }
     }
 }

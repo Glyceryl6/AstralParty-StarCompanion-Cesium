@@ -537,7 +537,10 @@ namespace StarCompanion.Features {
         private void SelectGifActionCore(CompanionAction action, CompanionMenuButton button) {
             if(!GifMenuAlive()||_gifExporting||_gifConfirming||_animationLoading||_previewAnimator?.animator==null)return;
             InvalidateGifSelection(true);
-            StopOwnVoice();ClearCheerVoice();ClearMappedActionSound();ResetActionProgress();
+            StopOwnVoice();
+            ClearCheerVoice();
+            ClearRefereeActionAudio();
+            ResetActionProgress();
             _resumeIdleAt=0;_desiredClip="Idle";_animationDirty=false;
             if(_walkActive||_walkPreviewLoading) {
                 ReleaseWalkPreview();

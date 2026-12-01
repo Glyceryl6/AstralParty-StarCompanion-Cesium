@@ -54,7 +54,7 @@ namespace StarCompanion.Features {
             internal int MissingQueries;
             internal bool QueryUnavailable;
             internal bool DurationLogged;
-            internal bool Mapped;
+            internal bool Special;
         }
         private ActionVoicePlayback? _actionVoice;
         private float _voiceBankDeadline;
@@ -109,7 +109,7 @@ namespace StarCompanion.Features {
             }
             // 只有结束通知和查询均无法确认时才使用看门狗；不把估算时长当作结束通知。
             // 已确认仍在播放的长语音继续等待，未知事件则在异常超时后停止自己的 ID。
-            if (voice.Mapped && now >= voice.PostedAt + Math.Max(VoiceCallbackTimeout, duration + 10f)) {
+            if (voice.Special && now >= voice.PostedAt + Math.Max(VoiceCallbackTimeout, duration + 10f)) {
                 StopOwnVoice();
                 return false;
             }
@@ -181,7 +181,8 @@ namespace StarCompanion.Features {
         private void ResetVoiceForSelection() {
             _voiceGeneration++;
             StopOwnVoice();
-            ClearMappedActionSound();
+            ClearRefereeActionAudio();
+            ReleaseRefereeBanks();
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
             _voiceLoadingBank = 0;
@@ -220,10 +221,6 @@ namespace StarCompanion.Features {
             // 怪物也可能在其 StandingPainting.Voice 中配置 Wwise 台词。
             // 有明确事件时按与角色相同的规则加载，没有事件则保持安静。
             if (!CanPlayIndividualVoice() || _skin == null || clip == "Idle") return;
-            if (_mappedActionEvent > 0) {
-                PlayMappedSound(_mappedActionEvent, _mappedActionBank);
-                return;
-            }
             try {
                 int voiceId = _skin.Voice;
                 CharacterVoiceConfigure? config = voiceId.GetVoiceConfigure();
@@ -244,19 +241,6 @@ namespace StarCompanion.Features {
                 _voicePendingEvent = 0;
                 _actionVoice = null;
                 WarnVoiceOnce("读取角色语音失败：" + ex.Message);
-            }
-        }
-
-        private void PlayMappedSound(int eventId, int bankId) {
-            if (!CanPlayIndividualVoice() || eventId <= 0 || _home == null) return;
-            StopOwnVoice();
-            _voicePendingEvent = eventId;
-            AwaitActionVoice();
-            _actionVoice!.Mapped = true;
-            if (bankId == 0 || bankId == _voiceLoadedBank) PlayPendingVoice();
-            else {
-                _voiceLoadingBank = bankId;
-                LoadVoiceBankAsync(_voiceGeneration, bankId).Forget();
             }
         }
 
@@ -361,7 +345,7 @@ namespace StarCompanion.Features {
                     id = PostActionVoice(eventId, target, voice);
                     if (id == 0u && target != Stage.inst.gameObject) {
                         // 上次失败的回调对象不能被复用。
-                        voice = new ActionVoicePlayback { PostedAt = Realtime(), NextQueryAt = Realtime() + .5f, Mapped = voice.Mapped };
+                        voice = new ActionVoicePlayback { PostedAt = Realtime(), NextQueryAt = Realtime() + .5f, Special = voice.Special };
                         _actionVoice = voice;
                         id = PostActionVoice(eventId, Stage.inst.gameObject, voice);
                     }

@@ -154,7 +154,6 @@ namespace StarCompanion.Features {
                 config.SetDefault("companion.linkageVoiceEnabled", true, ConfigDoc.All("是否允许联动角色语音"));
                 config.SetDefault("companion.playLinkageOnHomeEnter", false, ConfigDoc.All("多桌宠登录后首次进入首页是否播放联动语音，默认关闭以保持安静"));
                 config.SetDefault("companion.exportMissingActionTranslations", false, ConfigDoc.All("开发用：打开动作列表时导出尚未本地化的实际动作键名（不作为运行时语言文件）"));
-                config.SetDefault("companion.exportActionSoundCatalog", false, ConfigDoc.All("开发用：打开动作列表时导出游戏音效和 Bank 配表 ID"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
                 config.SetDefault("companion.heroSortAscending", false, ConfigDoc.All("角色列表是否升序（默认降序）"));
                 config.SetDefault("companion.preloadMonsterPortraits", true, ConfigDoc.All("静态缩略图模式：登录前询问是否加载缺失的怪物资源；选择游戏内加载或关闭本项可按需缓存；SDK 延迟初始化时在首页询问"));
@@ -187,7 +186,6 @@ namespace StarCompanion.Features {
                 _linkageVoiceEnabled = config.GetBool("companion.linkageVoiceEnabled", true);
                 _playLinkageOnHomeEnter = config.GetBool("companion.playLinkageOnHomeEnter", false);
                 _config = config;
-                EnsureActionSoundMap();
             } catch (Exception ex) { SdkLog.Warn("StarCompanion", "读取配置失败：" + ex.Message); }
         }
 
