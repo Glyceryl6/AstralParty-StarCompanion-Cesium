@@ -332,7 +332,7 @@ namespace StarCompanion.Features {
                 // 原版 HeroVoiceType 没有死亡/闪避专用 Voice 项；
                 // 不能以 KillVoice、DefVoice 或通用 EventVoice 冒充。
                 case "Die": case "Dead": case "Dodge": return 0;
-                default: return 0;
+                default: return ResolveBattleVoiceEvent(config, clip);
             }
         }
 
@@ -415,6 +415,10 @@ namespace StarCompanion.Features {
                     if (id == 0u) _actionVoice = null;
                 }
                 _voicePlayingId = id;
+                if (id != 0u && voice != null && !voice.Special && _hero != null && LogActionVoiceIds) {
+                    SdkLog.Info("StarCompanion", "角色动作语音已提交：动作=" + _runningClip + "，" +
+                        DescribeAudioEvent(eventId) + "，PlayingID=" + id);
+                }
             } catch (Exception ex) {
                 _actionVoice = null;
                 WarnVoiceOnce("播放角色语音失败：" + ex.Message);
