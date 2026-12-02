@@ -40,6 +40,8 @@ namespace StarCompanion.Features {
         private int _voiceGeneration;
         private int _voiceLoadedBank;
         private int _voiceLoadingBank;
+        private bool _nativeVoiceBankAttempted;
+        private float _nativeVoiceBankDeadline;
         private int _voicePendingEvent;
         private bool _voicePendingAutomaticEntrance;
         private uint _voicePlayingId;
@@ -279,6 +281,8 @@ namespace StarCompanion.Features {
             if (_actionVoice != null) LogVoiceMedia(_actionVoice);
             _actionVoice = null;
             _voiceBankDeadline = 0f;
+            _nativeVoiceBankAttempted = false;
+            _nativeVoiceBankDeadline = 0f;
             _voiceGeneration++;
             _voiceLoadingBank = 0;
             _voicePendingEvent = 0;
@@ -291,6 +295,34 @@ namespace StarCompanion.Features {
                 // 对单个声音实例生效，不会停止背景音乐或其他事件。
                 SimpleSingletonProvider<Core.AudioManager>.inst.StopPlayingBGM(id);
             } catch (Exception ex) { WarnVoiceOnce("停止角色语音失败：" + ex.Message); }
+        }
+
+        // 受伤、死亡等声音由 CharacterAnimationAudio.OnStateEnter 直接播放，
+        // 不一定经过 RequestActionVoice。必须在进入状态前准备当前角色的语音 Bank。
+        private bool EnsureNativeCharacterVoiceBank(float now) {
+            if (_hero == null || _skin == null || !CanPlayIndividualVoice() || _home == null) return true;
+            try {
+                CharacterVoiceConfigure? config = _skin.Voice.GetVoiceConfigure();
+                int bank = config?.SoundBank ?? 0;
+                if (bank <= 0 || _voiceLoadedBank == bank) return true;
+                if (_nativeVoiceBankAttempted) {
+                    if (_voiceLoadingBank != bank) return true;
+                    if (now < _nativeVoiceBankDeadline) return false;
+                    // 超时后让动作继续；迟到的旧加载任务自行释放其引用。
+                    _voiceGeneration++;
+                    _voiceLoadingBank = 0;
+                    WarnVoiceOnce("预加载角色语音资源超时，保留原版动作。");
+                    return true;
+                }
+                _nativeVoiceBankAttempted = true;
+                _nativeVoiceBankDeadline = now + VoiceBankTimeout;
+                _voiceLoadingBank = bank;
+                LoadVoiceBankAsync(_voiceGeneration, bank, preloadOnly: true).Forget();
+                return _voiceLoadedBank == bank || _voiceLoadingBank != bank;
+            } catch (Exception ex) {
+                WarnVoiceOnce("预加载角色语音资源失败：" + ex.Message);
+                return true;
+            }
         }
 
         private void RequestActionVoice(string clip) {
@@ -370,7 +402,7 @@ namespace StarCompanion.Features {
                 ? eventId : 0;
         }
 
-        private async UniTaskVoid LoadVoiceBankAsync(int generation, int bankId) {
+        private async UniTaskVoid LoadVoiceBankAsync(int generation, int bankId, bool preloadOnly = false) {
             bool acquired = false;
             try {
                 await SimpleSingletonProvider<Core.AudioManager>.inst.LoadBank(bankId);
@@ -386,7 +418,11 @@ namespace StarCompanion.Features {
                     catch (Exception) { }
                 }
                 acquired = false; // 转交给服务持有，Detach/换角时再释放。
-                PlayPendingVoice();
+                if (!preloadOnly) {
+                    PlayPendingVoice();
+                } else if (LogActionVoiceIds) {
+                    SdkLog.Info("StarCompanion", "角色语音资源预加载请求已完成：Bank=" + bankId);
+                }
             } catch (Exception ex) {
                 if (generation == _voiceGeneration && _voiceLoadingBank == bankId) {
                     _voiceLoadingBank = 0;

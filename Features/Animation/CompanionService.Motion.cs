@@ -121,6 +121,7 @@ namespace StarCompanion.Features {
             if (!_animationDirty) return;
             // 裁判的语音和技能音效需要战斗 Bank；只在实际请求动作时等待资源。
             if (_desiredClip != "Idle" && !EnsureRefereeBanks()) return;
+            if (_desiredClip != "Idle" && !EnsureNativeCharacterVoiceBank(now)) return;
             if (_desiredClip != "Idle" && !PrepareBattleEffectAudio(_desiredClip)) return;
             _animationDirty = false;
             if (_desiredClip == "Idle") {
