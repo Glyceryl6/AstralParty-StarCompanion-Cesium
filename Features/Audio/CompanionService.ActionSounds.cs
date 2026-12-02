@@ -241,17 +241,19 @@ namespace StarCompanion.Features {
                         if (_loggedRefereeCandidates.Add(line)) SdkLog.Info("StarCompanion", line);
                     }
                 }
-                IReadOnlyList<RefereeVoiceLists.Entry>? entries = RefereeVoiceLists.Read(action);
-                var descriptions = new Dictionary<int, string>();
+                IReadOnlyList<string>? entries = RefereeVoiceLists.Read(action);
                 var ids = new List<int>();
                 if (entries != null) {
-                    foreach (var entry in entries) {
-                        ids.Add(entry.Id);
-                        descriptions[entry.Id] = entry.Description;
+                    foreach (string eventName in entries) {
+                        if (RefereeVoiceLists.TryResolveConfigId(eventName, out int id)) {
+                            ids.Add(id);
+                        } else {
+                            WarnRefereeAudio("裁判名单事件不存在或不唯一：动作=" + action + "，EventName=" + eventName);
+                        }
                     }
                 } else {
                     ids.AddRange(defaults);
-                    if (LogActionVoiceIds && defaults.Count > 0) {
+                    if (LogActionVoiceIds && defaults.Count > 0 && action != "show_red" && action != "show_yellow") {
                         string draft = "裁判内嵌名单候选（动作事件，台词另按素材编号维护）：" + RefereeVoiceLists.FormatCandidates(action, defaults);
                         if (_loggedRefereeCandidates.Add(draft)) SdkLog.Info("StarCompanion", draft);
                     }
@@ -278,9 +280,7 @@ namespace StarCompanion.Features {
                     foreach (var cue in _refereeCues) {
                         if (cue.Voice) {
                             SdkLog.Info("StarCompanion", "裁判本次选中语音：动作=" + clip + "，" +
-                                DescribeAudioEvent(cue.ConfigId) + "，内容=" +
-                                (descriptions.TryGetValue(cue.ConfigId, out string description) &&
-                                    !string.IsNullOrWhiteSpace(description) ? description : "待试听确认"));
+                                DescribeAudioEvent(cue.ConfigId));
                         }
                     }
                 }

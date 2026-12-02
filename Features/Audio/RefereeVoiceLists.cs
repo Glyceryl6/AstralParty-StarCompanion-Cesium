@@ -5,24 +5,13 @@ using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Logging;
 
 namespace StarCompanion.Features {
-    // 名单由开发者在源码中维护，编译后随 DLL 分发，不读写外部 JSON。
+    // 动作只维护原版 EventName，配置 ID 由游戏配表解析。
     internal static class RefereeVoiceLists {
-        internal sealed class Entry {
-            internal readonly int Id;
-            internal readonly string Description;
-
-            internal Entry(int id, string description) {
-                Id = id;
-                Description = description;
-            }
-        }
-
-        private static Dictionary<string, List<Entry>>? _lists;
+        private static Dictionary<string, List<string>>? _lists;
         private static readonly HashSet<string> Warnings = new HashSet<string>(StringComparer.Ordinal);
 
         internal static string ActionKey(string name) {
             string key = ActionLocalization.Normalize(name);
-            // 配表也可能使用全小写、不带分隔符的旧名称。
             switch (key.Replace("_", "")) {
                 case "commentarynormal": return "commentary_normal";
                 case "commentaryhappy": return "commentary_happy";
@@ -36,23 +25,48 @@ namespace StarCompanion.Features {
             }
         }
 
-        // null / 未配置 = 配表候选；[] = 明确不主动播放名单语音；其他为经维护的白名单。
-        internal static IReadOnlyList<Entry>? Read(string action) {
+        private static bool UsesOriginalCandidates(string action) => action == "show_red" || action == "show_yellow";
+
+        // null / 未配置 = 配表候选；[] = 不主动播放名单语音。
+        internal static IReadOnlyList<string>? Read(string action) {
+            string key = ActionKey(action);
+            if (UsesOriginalCandidates(key)) return null;
             if (_lists == null) _lists = Parse(CompiledRefereeVoices.Json);
-            return _lists.TryGetValue(ActionKey(action), out var entries) ? entries : null;
+            return _lists.TryGetValue(key, out var entries) ? entries : null;
+        }
+
+        internal static bool TryResolveConfigId(string eventName, out int configId) {
+            configId = 0;
+            var events = StaticConfigure.Audio?.EventDict;
+            if (events == null) return false;
+            foreach (var pair in events) {
+                var audio = pair.Value;
+                if (audio == null || !string.Equals(audio.EventName, eventName, StringComparison.Ordinal)) continue;
+                if (pair.Key <= 0 || audio.Id != pair.Key || audio.EventID == 0u || configId != 0) {
+                    configId = 0;
+                    return false;
+                }
+                configId = pair.Key;
+            }
+            return configId > 0;
         }
 
         internal static IEnumerable<int> ConfigIds() {
             if (_lists == null) _lists = Parse(CompiledRefereeVoices.Json);
+            var seen = new HashSet<int>();
             foreach (var list in _lists.Values) {
-                foreach (Entry entry in list) {
-                    yield return entry.Id;
+                foreach (string eventName in list) {
+                    if (TryResolveConfigId(eventName, out int id)) {
+                        if (seen.Add(id)) yield return id;
+                    } else {
+                        Warn("裁判名单事件不存在或不唯一：" + eventName);
+                    }
                 }
             }
         }
 
-        private static Dictionary<string, List<Entry>> Parse(string json) {
-            var result = new Dictionary<string, List<Entry>>(StringComparer.Ordinal);
+        private static Dictionary<string, List<string>> Parse(string json) {
+            var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             try {
                 if (!CesiumJson.TryDeserialize(json, out object parsed) ||
                     !(parsed is Dictionary<string, object> source)) {
@@ -60,34 +74,30 @@ namespace StarCompanion.Features {
                     return result;
                 }
                 foreach (var pair in source) {
-                    if (pair.Value == null) continue;
                     string action = ActionKey(pair.Key);
-                    if (!(pair.Value is List<object> raw)) {
-                        Warn("内嵌裁判语音名单格式错误：" + action);
+                    if (UsesOriginalCandidates(action) || pair.Value == null) continue;
+                    if (!(pair.Value is List<object> raw) || result.ContainsKey(action)) {
+                        Warn("内嵌裁判语音名单格式错误或动作重复：" + action);
                         continue;
                     }
-                    if (result.ContainsKey(action)) {
-                        Warn("内嵌裁判语音名单存在重复动作：" + action);
-                        continue;
-                    }
-                    var entries = new List<Entry>();
-                    var seen = new HashSet<int>();
-                    bool invalid = false;
+                    var entries = new List<string>();
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
                     foreach (object value in raw) {
-                        if (!(value is Dictionary<string, object> item) ||
-                            !item.TryGetValue("id", out object id) || !(id is double n) ||
-                            n < 1 || n > int.MaxValue || n != Math.Floor(n)) {
-                            invalid = true;
+                        string? eventName = value as string;
+                        // 兼容尚未迁移的旧版 { id, description }，不再需要维护说明字段。
+                        if (value is Dictionary<string, object> old && old.TryGetValue("id", out object id) &&
+                            id is double n && n >= 1 && n <= int.MaxValue && n == Math.Floor(n) &&
+                            StaticConfigure.Audio.EventDict.TryGetValue((int)n, out var audio) && audio != null) {
+                            eventName = audio.EventName;
+                        }
+                        if (string.IsNullOrWhiteSpace(eventName)) {
+                            Warn("内嵌裁判语音名单含无效事件：" + action);
                             continue;
                         }
-                        int configId = (int)n;
-                        string note = item.TryGetValue("description", out object description) && description is string text
-                            ? text : "";
-                        if (seen.Add(configId)) entries.Add(new Entry(configId, note));
+                        if (seen.Add(eventName!)) entries.Add(eventName!);
                     }
-                    if (invalid) Warn("内嵌裁判语音名单含无效条目：" + action);
-                    // 非空但全无效的条目不要误当作人工设置的空名单。
-                    if (raw.Count == 0 || entries.Count > 0) result.Add(action, entries);
+                    // 明确设置的名单不能因无效事件而扩大到其他自动候选。
+                    result.Add(action, entries);
                 }
             } catch (Exception ex) {
                 Warn("解析内嵌裁判语音名单失败：" + ex.Message);
@@ -95,13 +105,16 @@ namespace StarCompanion.Features {
             return result;
         }
 
-        // 仅供开发者从日志复制到源码清单；不在玩家的本地数据目录生成文件。
         internal static string FormatCandidates(string action, List<int> ids) {
-            var entries = new List<object>();
+            var names = new List<object>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (int id in ids) {
-                entries.Add(new Dictionary<string, object> { { "id", id } });
+                if (StaticConfigure.Audio.EventDict.TryGetValue(id, out var audio) && audio != null &&
+                    !string.IsNullOrWhiteSpace(audio.EventName) && seen.Add(audio.EventName)) {
+                    names.Add(audio.EventName);
+                }
             }
-            return CesiumJson.SerializePretty(new Dictionary<string, object> { { ActionKey(action), entries } });
+            return CesiumJson.SerializePretty(new Dictionary<string, object> { { ActionKey(action), names } });
         }
 
         private static void Warn(string message) {
