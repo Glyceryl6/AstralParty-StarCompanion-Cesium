@@ -55,6 +55,12 @@ namespace StarCompanion.Features {
             _caption.autoSize = AutoSizeType.Shrink;
         }
 
+        internal void WrapCaption() {
+            // 仅长台词使用，按钮和点击区域高度由调用方按文字实际高度计算。
+            _caption.singleLine = false;
+            _caption.autoSize = AutoSizeType.None;
+        }
+
         internal void SetCaption(string value) {
             title = value;
             _caption.text = value;
