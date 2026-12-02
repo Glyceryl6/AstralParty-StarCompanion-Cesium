@@ -93,6 +93,7 @@ namespace StarCompanion.Features {
             // 动画末帧与控制器退出过渡可能短于 150ms，不能跟菜单刷新共用节流。
             if (_home != null && _host != null && !_host.isDisposed) {
                 try {
+                    TickRefereeAudition(now);
                     if (!TickGifPreview(now)) {
                         UpdateActionCompletion(now);
                         UpdateWalkPreview(now);
@@ -125,6 +126,7 @@ namespace StarCompanion.Features {
                 RememberIdleVisualSize();
                 RefreshPetHitArea();
                 CleanupDismissedMenu();
+                RefreshRefereeVoiceMenu();
                 RefreshGiftInventoryIfNeeded();
                 RefreshHeroGridAfterSort();
                 RefreshSubjectMenuAfterSelection();

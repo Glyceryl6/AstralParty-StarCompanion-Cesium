@@ -51,6 +51,10 @@ namespace StarCompanion.Features {
             onRollOut.Add(() => { _hovered = false; Draw(); });
         }
 
+        internal void FitCaption() {
+            _caption.autoSize = AutoSizeType.Shrink;
+        }
+
         internal void SetCaption(string value) {
             title = value;
             _caption.text = value;

@@ -174,6 +174,55 @@ namespace StarCompanion.Features {
             }
         }
 
+        // 仅收集配表及原生动画语音，不开始播放、不修改动作状态。
+        private RefereeAudioPlan CollectRefereeAudioPlan(string clip, bool logUnclassified = false) {
+            string action = RefereeActionKey(clip);
+            var plan = new RefereeAudioPlan();
+            foreach (var pair in StaticConfigure.Perform.TriggerDict) {
+                var trigger = pair.Value;
+                if (trigger == null || trigger.PerformTriggerActionType != PerformTriggerActionType.RefereeCall ||
+                    trigger.PerformTriggerActionParams == null || trigger.PerformTriggerActionParams.Count <= 1 ||
+                    !StaticConfigure.Perform.InfoDict.TryGetValue(trigger.PerformTriggerActionParams[0], out var perform) ||
+                    perform == null || !TryRefereeAnimation(perform, action, out int start, out _, out _)) continue;
+                if (trigger.Audio != null) {
+                    foreach (var entry in trigger.Audio) {
+                        if (!TryRefereeEvent(entry.Key, out var audio, includeBlocked: true) || RefereeEffectName(audio.EventName)) continue;
+                        // 原版 Audio 在 TimeDelay 之前安排；桌宠以动作开始为零点，提前的台词立即播放。
+                        plan.Add(entry.Key, audio.EventID,
+                            RefereeDelay(entry.Value, (long)trigger.TimeDelay + start), true,
+                            "Trigger:" + pair.Key + "/Perform:" + perform.Id);
+                    }
+                }
+                AddRefereePerformAudio(plan, perform, action, false,
+                    "Trigger:" + pair.Key + "/Perform:" + perform.Id);
+            }
+            foreach (int skillId in RefereeSkillIds) {
+                if (StaticConfigure.Skill.InfoDict.TryGetValue(skillId, out var skill) && skill != null &&
+                    StaticConfigure.Perform.InfoDict.TryGetValue(skill.PerformSelf, out var perform) && perform != null) {
+                    AddRefereePerformAudio(plan, perform, action, true,
+                        "Skill:" + skillId + "/Perform:" + skill.PerformSelf);
+                }
+            }
+            // 死亡等动作可能只在 Animator 的 CharacterAnimationAudio 中绑定语音。
+            // CharacterShowComponent_1061.Dead 本身没有指定事件 ID，不凭空构造死亡语音。
+            Animator? animator = _previewAnimator?.animator;
+            if (animator != null) {
+                int hash = CompanionUnityCalls.FindState(animator, clip);
+                foreach (CharacterAnimationAudio native in CompanionUnityCalls.StateAnimationSounds(animator, hash)) {
+                    if (native == null || native.Debut ||
+                        !TryRefereeEvent(native.audioEventID, out var audio, includeBlocked: true)) continue;
+                    if (RefereeVoiceName(audio.EventName)) {
+                        plan.Add(native.audioEventID, audio.EventID, 0f, true, "Animator:" + clip);
+                    } else if (logUnclassified && LogActionVoiceIds) {
+                        string line = "裁判原生动作音频（未分类）：动作=" + clip + "，名单键=" + action +
+                            "，" + DescribeAudioEvent(native.audioEventID);
+                        if (_loggedRefereeCandidates.Add(line)) SdkLog.Info("StarCompanion", line);
+                    }
+                }
+            }
+            return plan;
+        }
+
         private void PrepareRefereeActionAudio(string clip) {
             ClearRefereeActionAudio();
             if (!IsReferee || !CanPlayIndividualVoice() || _home == null || clip == "Idle" ||
@@ -181,49 +230,7 @@ namespace StarCompanion.Features {
             try {
                 string action = RefereeActionKey(clip);
                 _refereeAudioClip = clip;
-                var plan = new RefereeAudioPlan();
-                foreach (var pair in StaticConfigure.Perform.TriggerDict) {
-                    var trigger = pair.Value;
-                    if (trigger == null || trigger.PerformTriggerActionType != PerformTriggerActionType.RefereeCall ||
-                        trigger.PerformTriggerActionParams == null || trigger.PerformTriggerActionParams.Count <= 1 ||
-                        !StaticConfigure.Perform.InfoDict.TryGetValue(trigger.PerformTriggerActionParams[0], out var perform) ||
-                        perform == null || !TryRefereeAnimation(perform, action, out int start, out _, out _)) continue;
-                    if (trigger.Audio != null) {
-                        foreach (var entry in trigger.Audio) {
-                            if (!TryRefereeEvent(entry.Key, out var audio, includeBlocked: true) || RefereeEffectName(audio.EventName)) continue;
-                            // 原版 Audio 在 TimeDelay 之前安排；桌宠以动作开始为零点，提前的台词立即播放。
-                            plan.Add(entry.Key, audio.EventID,
-                                RefereeDelay(entry.Value, (long)trigger.TimeDelay + start), true,
-                                "Trigger:" + pair.Key + "/Perform:" + perform.Id);
-                        }
-                    }
-                    AddRefereePerformAudio(plan, perform, action, false,
-                        "Trigger:" + pair.Key + "/Perform:" + perform.Id);
-                }
-                foreach (int skillId in RefereeSkillIds) {
-                    if (StaticConfigure.Skill.InfoDict.TryGetValue(skillId, out var skill) && skill != null &&
-                        StaticConfigure.Perform.InfoDict.TryGetValue(skill.PerformSelf, out var perform) && perform != null) {
-                        AddRefereePerformAudio(plan, perform, action, true,
-                            "Skill:" + skillId + "/Perform:" + skill.PerformSelf);
-                    }
-                }
-                // 死亡等动作可能只在 Animator 的 CharacterAnimationAudio 中绑定语音。
-                // CharacterShowComponent_1061.Dead 本身没有指定事件 ID，不凭空构造死亡语音。
-                Animator? animator = _previewAnimator?.animator;
-                if (animator != null) {
-                    int hash = CompanionUnityCalls.FindState(animator, clip);
-                    foreach (CharacterAnimationAudio native in CompanionUnityCalls.StateAnimationSounds(animator, hash)) {
-                        if (native == null || native.Debut ||
-                            !TryRefereeEvent(native.audioEventID, out var audio, includeBlocked: true)) continue;
-                        if (RefereeVoiceName(audio.EventName)) {
-                            plan.Add(native.audioEventID, audio.EventID, 0f, true, "Animator:" + clip);
-                        } else if (LogActionVoiceIds) {
-                            string line = "裁判原生动作音频（未分类）：动作=" + clip + "，名单键=" + action +
-                                "，" + DescribeAudioEvent(native.audioEventID);
-                            if (_loggedRefereeCandidates.Add(line)) SdkLog.Info("StarCompanion", line);
-                        }
-                    }
-                }
+                RefereeAudioPlan plan = CollectRefereeAudioPlan(clip, true);
                 // 名单键与匹配动作使用相同的标准化规则，具体键名也会写入日志。
                 List<int> defaults = plan.DefaultVoiceIds();
                 if (LogActionVoiceIds) {
@@ -245,7 +252,7 @@ namespace StarCompanion.Features {
                 } else {
                     ids.AddRange(defaults);
                     if (LogActionVoiceIds && defaults.Count > 0) {
-                        string draft = "裁判内嵌名单候选（待试听填写 description）：" + RefereeVoiceLists.FormatCandidates(action, defaults);
+                        string draft = "裁判内嵌名单候选（动作事件，台词另按素材编号维护）：" + RefereeVoiceLists.FormatCandidates(action, defaults);
                         if (_loggedRefereeCandidates.Add(draft)) SdkLog.Info("StarCompanion", draft);
                     }
                 }
@@ -313,7 +320,7 @@ namespace StarCompanion.Features {
                     _voicePendingEvent = cue.ConfigId;
                     AwaitActionVoice();
                     _actionVoice!.Special = true;
-                    _actionVoice.TraceMedia = LogActionVoiceIds;
+                    _actionVoice.TraceMedia = true;
                     _actionVoice.TraceConfigId = cue.ConfigId;
                     _actionVoice.TraceClip = _refereeAudioClip;
                     PlayPendingVoice();

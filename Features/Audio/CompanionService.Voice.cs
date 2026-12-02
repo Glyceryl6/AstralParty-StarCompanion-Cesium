@@ -58,6 +58,7 @@ namespace StarCompanion.Features {
             // 只有裁判诊断需要区分同一 Wwise 事件中的不同音频素材。
             internal bool TraceMedia;
             internal int TraceConfigId;
+            internal uint TraceEventId;
             internal string TraceClip = "";
             internal readonly object MediaGate = new object();
             internal List<ulong>? MediaPairs;
@@ -172,7 +173,7 @@ namespace StarCompanion.Features {
         }
 
         private void LogVoiceMedia(ActionVoicePlayback voice) {
-            if (!voice.TraceMedia || !LogActionVoiceIds || voice.PlayingId == 0u) return;
+            if (!voice.TraceMedia || voice.PlayingId == 0u) return;
             List<ulong>? pending = null;
             lock (voice.MediaGate) {
                 if (voice.MediaPairs != null && voice.MediaLogged < voice.MediaPairs.Count) {
@@ -182,9 +183,15 @@ namespace StarCompanion.Features {
             }
             if (pending == null) return;
             foreach (ulong pair in pending) {
-                SdkLog.Info("StarCompanion", "裁判实际音频素材：动作=" + voice.TraceClip + "，" +
-                    DescribeAudioEvent(voice.TraceConfigId) + "，PlayingID=" + voice.PlayingId +
-                    "，AudioNodeID=" + (uint)(pair >> 32) + "，MediaID=" + (uint)(pair & uint.MaxValue));
+                uint node = (uint)(pair >> 32);
+                uint media = (uint)(pair & uint.MaxValue);
+                RefereeMediaCatalog.Observe(new RefereeMediaCatalog.Line(voice.TraceConfigId,
+                    voice.TraceEventId, node, media), LogActionVoiceIds);
+                if (LogActionVoiceIds) {
+                    SdkLog.Info("StarCompanion", "裁判实际音频素材：动作=" + voice.TraceClip + "，" +
+                        DescribeAudioEvent(voice.TraceConfigId) + "，PlayingID=" + voice.PlayingId +
+                        "，AudioNodeID=" + node + "，MediaID=" + media);
+                }
             }
         }
 
@@ -198,6 +205,7 @@ namespace StarCompanion.Features {
             // 所以只有这里需要直接使用相同的 Wwise PostEvent 重载。
             if (!StaticConfigure.Audio.EventDict.TryGetValue(configId, out var config) ||
                 (GameSettings.angelMode && config.IsBlock)) return 0u;
+            if (voice.TraceMedia) voice.TraceEventId = config.EventID;
             try { return RawPostTimedVoice(config.EventID, target, voice); }
             catch (Exception) {
                 // 部分 HybridCLR 版本可能不支持时长回调，优先保留原版结束回调。
@@ -255,6 +263,7 @@ namespace StarCompanion.Features {
         }
 
         private void StopOwnVoice() {
+            StopRefereeAudition();
             // 停止旧声后其迟到的结束回调不得完成新动作的等待。
             if (_actionVoice != null) LogVoiceMedia(_actionVoice);
             _actionVoice = null;
@@ -291,6 +300,11 @@ namespace StarCompanion.Features {
                 _voicePendingEvent = eventId;
                 _voicePendingAutomaticEntrance = clip == "Show" && _automaticEntranceAction;
                 AwaitActionVoice();
+                if (IsReferee) {
+                    _actionVoice!.TraceMedia = true;
+                    _actionVoice.TraceConfigId = eventId;
+                    _actionVoice.TraceClip = clip;
+                }
                 int bank = config.SoundBank;
                 if (bank == 0 || bank == _voiceLoadedBank) {
                     PlayPendingVoice();

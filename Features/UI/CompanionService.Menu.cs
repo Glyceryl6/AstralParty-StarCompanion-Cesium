@@ -65,7 +65,7 @@ namespace StarCompanion.Features {
             CloseOtherCompanionMenus();
             CloseMenu();
             // 为最后一项与原版背景底边留出额外空间；向上挪动窗口而非压扁按钮。
-            int menuRows = IsMonster ? 9 : 11;
+            int menuRows = IsMonster ? (IsReferee ? 10 : 9) : 11;
             float menuHeight = PopupHeaderHeight + PopupBottomInset +
                 MenuRowTop + menuRows * MenuRowHeight + 24f;
             var menu = MakePopup(CurrentSubjectName(), RootWidth, menuHeight);
@@ -74,6 +74,7 @@ namespace StarCompanion.Features {
             AddRootCategory(menu, "切换怪物", row++, anchor => ShowMonsterMenu(anchor));
             if (!IsMonster) AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
             AddRootCategory(menu, "播放动作", row++, anchor => ShowActionMenu(anchor));
+            if (IsReferee) AddRootCategory(menu, "播放语音", row++, ShowRefereeVoiceMenu);
             AddRootCategory(menu, "导出动作 GIF", row++, anchor => ShowActionMenu(anchor, true));
             _giftMenuAnchor = null;
             if (!IsMonster) _giftMenuAnchor = AddRootCategory(menu,
@@ -535,6 +536,7 @@ namespace StarCompanion.Features {
 
         private void CloseSubMenuCore(bool preserveSubjectPreview) {
             if (_submenuKind == "gif") CloseGifMenu();
+            if (_submenuKind == "referee_voice") CloseRefereeVoiceMenu();
             if (!preserveSubjectPreview) CancelSubjectPreview();
             _subjectPreviewHint = null;
             ReleaseMonsterPortraits();
