@@ -26,20 +26,23 @@ namespace StarCompanion.Features {
             }
         }
 
-        private int PickPartnerShowVoice(CharacterVoiceConfigure voice) {
+        private bool TryPickPartnerShowVoice(CharacterVoiceConfigure voice, out LinkageVoiceCandidate chosen) {
+            chosen = default;
             CompanionService root = _rootCompanion ?? this;
-            if (_hero == null || !root._linkageVoiceEnabled || voice.ShowVoice == null || root._rosterStore == null) return 0;
-            voice.ShowVoice.TryGetValue(0, out int ordinary);
+            if (_hero == null || _skin == null || !root._linkageVoiceEnabled || root._rosterStore == null) return false;
             var partners = new HashSet<int>();
-            var candidates = new List<int>();
+            var candidates = new List<LinkageVoiceCandidate>();
             foreach (var profile in root._rosterStore.Profiles) {
                 int partner = profile.HeroId;
-                if (profile.Kind != "hero" || !HeroLinkageCatalog.Allows(_hero.HeroId, partner) || !partners.Add(partner)) continue;
-                if (voice.ShowVoice.TryGetValue(partner, out int special) && special > 0 && special != ordinary)
-                    candidates.Add(special);
+                if (profile.Kind != "hero" || !partners.Add(partner)) continue;
+                if (HeroLinkageCatalog.TryResolve(_hero.HeroId, partner, _skin.Voice, voice,
+                    out int eventId, out int bankId))
+                    candidates.Add(new LinkageVoiceCandidate(this, eventId, bankId));
             }
-            // 每个对象等概率，即使两个对象引用同一语音也不去重事件。
-            return candidates.Count > 0 ? candidates[_voiceRandom.Next(candidates.Count)] : 0;
+            // 每个对象等概率，即使两个对象使用同一语音也不合并候选。
+            if (candidates.Count == 0) return false;
+            chosen = candidates[_voiceRandom.Next(candidates.Count)];
+            return true;
         }
 
         private void TryPlayHomeLinkageVoice() {
@@ -69,9 +72,8 @@ namespace StarCompanion.Features {
             foreach (CompanionService speaker in members) {
                 if (!speaker.CanPlayIndividualVoice()) continue;
                 CharacterVoiceConfigure? voice = speaker._skin!.Voice.GetVoiceConfigure();
-                if (voice == null || voice.ShowVoice == null) continue;
-                int specialEvent = speaker.PickPartnerShowVoice(voice);
-                if (specialEvent > 0) matches.Add(new LinkageVoiceCandidate(speaker, specialEvent, voice.SoundBank));
+                if (voice != null && speaker.TryPickPartnerShowVoice(voice, out var candidate))
+                    matches.Add(candidate);
             }
             if (matches.Count == 0) return; // 没有可靠联动配置时，保持完全安静。
 

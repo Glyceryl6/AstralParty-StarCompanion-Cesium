@@ -338,7 +338,7 @@ namespace StarCompanion.Features {
                 int voiceId = _skin.Voice;
                 CharacterVoiceConfigure? config = voiceId.GetVoiceConfigure();
                 if (config == null) return;
-                int eventId = ResolveVoiceEvent(config, clip);
+                int eventId = ResolveVoiceEvent(config, clip, out int bank);
                 if (eventId <= 0) return;
                 _voicePendingEvent = eventId;
                 _voicePendingAutomaticEntrance = clip == "Show" && _automaticEntranceAction;
@@ -348,7 +348,6 @@ namespace StarCompanion.Features {
                     _actionVoice.TraceConfigId = eventId;
                     _actionVoice.TraceClip = clip;
                 }
-                int bank = config.SoundBank;
                 if (bank == 0 || bank == _voiceLoadedBank) {
                     PlayPendingVoice();
                 } else if (_voiceLoadingBank != bank) {
@@ -377,12 +376,16 @@ namespace StarCompanion.Features {
             }
         }
 
-        private int ResolveVoiceEvent(CharacterVoiceConfigure config, string clip) {
+        private int ResolveVoiceEvent(CharacterVoiceConfigure config, string clip) =>
+            ResolveVoiceEvent(config, clip, out _);
+
+        private int ResolveVoiceEvent(CharacterVoiceConfigure config, string clip, out int bank) {
+            bank = config.SoundBank;
             // 仅使用动作本身有明确游戏语音含义的字段，不再将通用事件音效
             // EventVoice、商店问候 ShopVoice 或防御语音 DefVoice 误当作受伤、
             // 吃礼物、闪避、死亡等动作的语音。没有专用语音的动作保持安静。
             switch (clip) {
-                case "Show": return PickRandomShowVoice(config);
+                case "Show": return PickRandomShowVoice(config, out bank);
                 case "Walk":
                 case "Walk-Back": return config.MoveVoice;
                 case "Attack": return config.AtkVoice;
@@ -395,10 +398,13 @@ namespace StarCompanion.Features {
             }
         }
 
-        private int PickRandomShowVoice(CharacterVoiceConfigure config) {
+        private int PickRandomShowVoice(CharacterVoiceConfigure config, out int bank) {
             // 先按在场对象选择联动语音；无匹配或禁用联动时回退普通入场。
-            int special = PickPartnerShowVoice(config);
-            if (special > 0) return special;
+            bank = config.SoundBank;
+            if (TryPickPartnerShowVoice(config, out var chosen)) {
+                bank = chosen.BankId;
+                return chosen.EventId;
+            }
             return config.ShowVoice != null && config.ShowVoice.TryGetValue(0, out int eventId)
                 ? eventId : 0;
         }
