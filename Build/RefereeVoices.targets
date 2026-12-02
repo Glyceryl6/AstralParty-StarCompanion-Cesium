@@ -31,14 +31,10 @@
     <PropertyGroup>
       <_RefereeVoiceFile>$(IntermediateOutputPath)CompiledRefereeVoices.g.cs</_RefereeVoiceFile>
       <_RefereeVoiceMediaFile>$(IntermediateOutputPath)CompiledRefereeVoiceMedia.g.cs</_RefereeVoiceMediaFile>
-      <_HeroLinkageFile>$(IntermediateOutputPath)CompiledHeroLinkage.g.cs</_HeroLinkageFile>
     </PropertyGroup>
     <GenerateStarCompanionRefereeVoices SourceFile="$(MSBuildProjectDirectory)/Resources/referee_voices.json" OutputFile="$(_RefereeVoiceFile)" ClassName="CompiledRefereeVoices" />
     <GenerateStarCompanionRefereeVoices SourceFile="$(MSBuildProjectDirectory)/Resources/referee_voice_media.json" OutputFile="$(_RefereeVoiceMediaFile)" ClassName="CompiledRefereeVoiceMedia" />
-    <GenerateStarCompanionRefereeVoices SourceFile="$(MSBuildProjectDirectory)/Resources/hero_linkage.json" OutputFile="$(_HeroLinkageFile)" ClassName="CompiledHeroLinkage" />
     <ItemGroup>
-      <Compile Include="$(_HeroLinkageFile)" />
-      <FileWrites Include="$(_HeroLinkageFile)" />
       <Compile Include="$(_RefereeVoiceFile)" />
       <FileWrites Include="$(_RefereeVoiceFile)" />
       <Compile Include="$(_RefereeVoiceMediaFile)" />

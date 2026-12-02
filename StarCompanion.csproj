@@ -60,8 +60,9 @@
     <Compile Remove="Features\Companion\CompanionService.SkinScrollbar.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 兼容直接覆盖旧版源码的升级方式；旧联动名单及导出源码不再参与构建。 -->
+    <Compile Remove="Features/Audio/HeroLinkageCatalog.cs;Features/Audio/CompanionService.LinkageExport.cs" />
     <None Remove="Resources/hero_linkage.json" />
-    <EmbeddedResource Include="Resources/hero_linkage.json" LogicalName="StarCompanion.Resources.hero_linkage.json" />
     <None Remove="Resources/referee_voices.json" />
     <EmbeddedResource Include="Resources/referee_voices.json" LogicalName="StarCompanion.Resources.referee_voices.json" />
     <None Remove="Resources/referee_voice_media.json" />

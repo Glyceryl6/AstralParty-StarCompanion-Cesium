@@ -6,9 +6,8 @@ using UI;
 
 namespace StarCompanion.Features {
     internal sealed partial class CompanionService {
-        // 联动判断只由主桌宠执行，单次进入首页至多选出一条台词。
-        // 对局 BattleLogic.GetHeroShowVoice 使用 ShowVoice[其他角色ID] 找特殊入场语音，
-        // ShowVoice[0] 则是普通入场语音。本初版不假定任何角色的具体 ID。
+        // 登录首页联动由主桌宠协调；新增桌宠和手动入场共用原版语音表。
+        // ShowVoice[其他角色ID] 为联动语音，ShowVoice[0] 为普通入场语音。
         private bool _linkageVoiceEnabled = true;
         private bool _playLinkageOnHomeEnter;
         private bool _homeLinkageEvaluated;
@@ -30,14 +29,22 @@ namespace StarCompanion.Features {
             chosen = default;
             CompanionService root = _rootCompanion ?? this;
             if (_hero == null || _skin == null || !root._linkageVoiceEnabled || root._rosterStore == null) return false;
+            // 直接使用当前皮肤的 Character.VoiceDict 配置（与完整语音数据导出同源）。
+            var showVoices = voice.ShowVoice;
+            var audio = StaticConfigure.Audio;
+            int bankId = voice.SoundBank;
+            if (showVoices == null || showVoices.Count == 0 || audio == null || bankId < 0 ||
+                (bankId != 0 && (!audio.BankDict.TryGetValue(bankId, out var bank) || bank == null))) return false;
+
             var partners = new HashSet<int>();
             var candidates = new List<LinkageVoiceCandidate>();
             foreach (var profile in root._rosterStore.Profiles) {
                 int partner = profile.HeroId;
-                if (profile.Kind != "hero" || !partners.Add(partner)) continue;
-                if (HeroLinkageCatalog.TryResolve(_hero.HeroId, partner, _skin.Voice, voice,
-                    out int eventId, out int bankId))
-                    candidates.Add(new LinkageVoiceCandidate(this, eventId, bankId));
+                // 0 是默认语音键；怪物、说话者自身和重复角色不参与匹配。
+                if (profile.Kind != "hero" || partner <= 0 || partner == _hero.HeroId || !partners.Add(partner)) continue;
+                if (!showVoices.TryGetValue(partner, out int eventId) || eventId <= 0 ||
+                    !audio.EventDict.TryGetValue(eventId, out var evt) || evt == null || evt.EventID == 0u) continue;
+                candidates.Add(new LinkageVoiceCandidate(this, eventId, bankId));
             }
             // 每个对象等概率，即使两个对象使用同一语音也不合并候选。
             if (candidates.Count == 0) return false;
