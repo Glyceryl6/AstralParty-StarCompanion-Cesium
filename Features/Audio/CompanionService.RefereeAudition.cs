@@ -30,6 +30,7 @@ namespace StarCompanion.Features {
                 return;
             }
             if (!TryRefereeEvent(line.ConfigId, out var audio) || audio.EventID != line.EventId ||
+                (!string.IsNullOrWhiteSpace(line.EventName) && !string.Equals(audio.EventName, line.EventName, StringComparison.Ordinal)) ||
                 RefereeEffectName(audio.EventName)) {
                 SetRefereeVoiceStatus("语音配置不可用或已被游戏设置过滤。", true);
                 return;
@@ -139,13 +140,14 @@ namespace StarCompanion.Features {
 
         private void StartRefereeAudition(RefereeMediaCatalog.Line line, float now) {
             if (!TryRefereeEvent(line.ConfigId, out var audio) || audio.EventID != line.EventId ||
+                (!string.IsNullOrWhiteSpace(line.EventName) && !string.Equals(audio.EventName, line.EventName, StringComparison.Ordinal)) ||
                 RefereeEffectName(audio.EventName)) {
                 SetRefereeVoiceStatus("音频配置已变化，未播放。", true);
                 return;
             }
             var voice = new ActionVoicePlayback {
                 PostedAt = now, NextQueryAt = now + .5f, TraceMedia = true, TraceConfigId = line.ConfigId,
-                TraceEventId = line.EventId, TraceClip = "voice_menu"
+                TraceEventId = line.EventId, TraceEventName = audio.EventName, TraceClip = "voice_menu"
             };
             GameObject target = _previewObject ?? Stage.inst.gameObject;
             if (line.MediaId == 0u) {
@@ -154,7 +156,7 @@ namespace StarCompanion.Features {
                 if (voice.PlayingId == 0u && target != Stage.inst.gameObject) {
                     voice = new ActionVoicePlayback {
                         PostedAt = now, NextQueryAt = now + .5f, TraceMedia = true,
-                        TraceConfigId = line.ConfigId, TraceEventId = line.EventId, TraceClip = "voice_menu"
+                        TraceConfigId = line.ConfigId, TraceEventId = line.EventId, TraceEventName = audio.EventName, TraceClip = "voice_menu"
                     };
                     voice.PlayingId = PostActionVoice(line.ConfigId, Stage.inst.gameObject, voice);
                 }

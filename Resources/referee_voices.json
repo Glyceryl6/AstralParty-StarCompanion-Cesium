@@ -1,7 +1,9 @@
 {
-  "commentary_normal": null,
-  "commentary_happy": null,
-  "commentary_angry": null,
-  "commentary_sad": null,
-  "die": null
+    "commentary_normal": null,
+    "commentary_happy": null,
+    "commentary_angry": null,
+    "commentary_sad": null,
+    "die": [
+        "Voice_1061_selfBeenKo"
+    ]
 }

@@ -193,7 +193,7 @@ namespace StarCompanion.Features {
             float longest = 0f;
             foreach (AudioEventConfigure group in groups) {
                 longest = Math.Max(longest, MeasureRefereeVoiceText(RefereeVoiceTitle(group), 19, false).x);
-                foreach (var line in RefereeMediaCatalog.GetLines(group.Id, group.EventID)) {
+                foreach (var line in RefereeMediaCatalog.GetLines(group.Id, group.EventID, group.EventName)) {
                     longest = Math.Max(longest, MeasureRefereeVoiceText(RefereeVoiceCaption(group, line), 18, true).x);
                 }
             }
@@ -310,14 +310,14 @@ namespace StarCompanion.Features {
             if (groups.Count == 0) Header("暂无语音事件，请在模型加载后重新打开。", 50f, 17);
             foreach (AudioEventConfigure group in groups) {
                 Header(RefereeVoiceTitle(group), 36f, 19);
-                List<RefereeMediaCatalog.Line> lines = RefereeMediaCatalog.GetLines(group.Id, group.EventID);
+                List<RefereeMediaCatalog.Line> lines = RefereeMediaCatalog.GetLines(group.Id, group.EventID, group.EventName);
                 foreach (var line in lines) {
                     string key = line.TranslationKey(group.EventName);
                     string label = RefereeVoiceCaption(group, line);
                     Row(label, line, label + "\nAudioNodeID=" + line.AudioNodeId + "\n" + key);
                 }
                 if (lines.Count == 0) Header("尚未收集到素材编号", 28f, 16);
-                Row("随机试听", new RefereeMediaCatalog.Line(group.Id, group.EventID, 0u, 0u),
+                Row("随机试听", new RefereeMediaCatalog.Line(group.Id, group.EventID, 0u, 0u, group.EventName),
                     "此按钮提交原版事件，由 Wwise 随机选择素材，不指定 MediaID。开启收集配置后自动保存新编号。");
             }
             _actionMaxScroll = Math.Max(0f, y - _actionViewport.height);

@@ -41,6 +41,8 @@ namespace StarCompanion.Features {
         private static int _savedRevision = -1;
         private static bool _collectionFailed;
         private static bool _capacityWarned;
+        private static bool _embeddedInvalid;
+        private static readonly HashSet<string> MappingWarnings = new HashSet<string>(StringComparer.Ordinal);
         internal static int Revision {
             get {
                 EnsureLoaded();
@@ -55,11 +57,12 @@ namespace StarCompanion.Features {
             }
         }
 
-        internal static List<Line> GetLines(int configId, uint eventId) {
+        internal static List<Line> GetLines(int configId, uint eventId, string eventName) {
             EnsureLoaded();
             var unique = new Dictionary<uint, Line>();
             foreach (Line line in Records) {
-                if (line.ConfigId != configId || line.EventId != eventId) continue;
+                if (line.ConfigId != configId || line.EventId != eventId ||
+                    !string.Equals(line.EventName, eventName, StringComparison.Ordinal)) continue;
                 if (!unique.TryGetValue(line.MediaId, out Line previous) ||
                     (!CanSelect(previous) && CanSelect(line)) ||
                     (previous.AudioNodeId == 0u && line.AudioNodeId != 0u)) {
@@ -87,14 +90,20 @@ namespace StarCompanion.Features {
         internal static bool Observe(Line line, string eventName, bool log) {
             EnsureLoaded();
             if (!Valid(line)) return false;
-            line = new Line(line.ConfigId, line.EventId, line.AudioNodeId, line.MediaId, eventName);
+            try {
+                line = WithEventName(new Line(line.ConfigId, line.EventId, line.AudioNodeId, line.MediaId, eventName));
+                ValidateMapping(line, Records);
+            } catch (Exception ex) {
+                if (MappingWarnings.Add(ex.Message)) {
+                    SdkLog.Warn("StarCompanion", "裁判素材映射不一致，未收集：" + ex.Message);
+                }
+                return false;
+            }
             bool added = Add(line);
             if (added && log) {
                 try {
-                    SdkLog.Info("StarCompanion", "裁判语音素材名单条目：" + CesiumJson.SerializePretty(ToJson(line)));
-                    if (!string.IsNullOrWhiteSpace(eventName)) {
-                        SdkLog.Info("StarCompanion", "裁判台词本地化键：" + line.TranslationKey(eventName));
-                    }
+                    SdkLog.Info("StarCompanion", "裁判语音素材名单条目：" + CesiumJson.SerializePretty(GroupCatalog(new List<Line> { line })));
+                    SdkLog.Info("StarCompanion", "裁判台词本地化键：" + line.TranslationKey(line.EventName));
                 } catch (Exception) { /* 诊断输出失败不影响已收集素材。 */ }
             }
             // 与日志开关无关；重复回调不增加记录，也不重复写入已保存的清单。
@@ -130,13 +139,57 @@ namespace StarCompanion.Features {
             return true;
         }
 
-        private static Dictionary<string, object> ToJson(Line line) {
-            var item = new Dictionary<string, object> {
-                { "config_id", line.ConfigId }, { "event_id", (double)line.EventId },
-                { "audio_node_id", (double)line.AudioNodeId }, { "media_id", (double)line.MediaId }
-            };
-            if (!string.IsNullOrWhiteSpace(line.EventName)) item["event_name"] = line.EventName;
-            return item;
+        // EventName、配置 ID、事件 ID 必须对应同一事件；冲突不能静默合并。
+        private static void ValidateMapping(Line line, List<Line> known) {
+            foreach (Line previous in known) {
+                bool sameName = string.Equals(line.EventName, previous.EventName, StringComparison.Ordinal);
+                bool sameConfig = line.ConfigId == previous.ConfigId;
+                bool sameEvent = line.EventId == previous.EventId;
+                if ((sameName || sameConfig || sameEvent) && !(sameName && sameConfig && sameEvent)) {
+                    throw new FormatException("事件名称与 ID 不再一一对应：" + line.EventName + " / " + previous.EventName);
+                }
+            }
+        }
+
+        private static Line WithEventName(Line line) {
+            if (!string.IsNullOrWhiteSpace(line.EventName)) return line;
+            // 旧版清单可能没有 event_name。仅在当前配表同时匹配两个 ID 时补全。
+            var events = StaticConfigure.Audio?.EventDict;
+            if (events != null && events.TryGetValue(line.ConfigId, out var audio) && audio != null &&
+                audio.EventID == line.EventId && !string.IsNullOrWhiteSpace(audio.EventName)) {
+                return new Line(line.ConfigId, line.EventId, line.AudioNodeId, line.MediaId, audio.EventName);
+            }
+            throw new FormatException("无法确定配置 " + line.ConfigId + " 的 EventName");
+        }
+
+        private static Dictionary<string, object> GroupCatalog(List<Line> records) {
+            var sorted = new List<Line>(records);
+            sorted.Sort((a, b) => {
+                int result = StringComparer.Ordinal.Compare(a.EventName, b.EventName);
+                if (result != 0) return result;
+                result = a.MediaId.CompareTo(b.MediaId);
+                return result != 0 ? result : a.AudioNodeId.CompareTo(b.AudioNodeId);
+            });
+            var groups = new Dictionary<string, object>(StringComparer.Ordinal);
+            var known = new List<Line>();
+            foreach (Line raw in sorted) {
+                Line line = WithEventName(raw);
+                ValidateMapping(line, known);
+                if (known.Exists(previous => SameRecord(previous, line))) continue;
+                known.Add(line);
+                if (!groups.TryGetValue(line.EventName, out object value)) {
+                    value = new Dictionary<string, object> {
+                        { "config_id", line.ConfigId }, { "event_id", (double)line.EventId },
+                        { "audio_node_id", new List<object>() }, { "media_id", new List<object>() }
+                    };
+                    groups.Add(line.EventName, value);
+                }
+                var group = (Dictionary<string, object>)value;
+                // 两个数组必须成对追加；不能各自去重或排序。
+                ((List<object>)group["audio_node_id"]).Add((double)line.AudioNodeId);
+                ((List<object>)group["media_id"]).Add((double)line.MediaId);
+            }
+            return groups;
         }
 
         // 收集文件仅开发模式读取和写入。关闭配置时不再访问文件，不清空本次已发现的按钮。
@@ -152,10 +205,11 @@ namespace StarCompanion.Features {
             try {
                 if (!File.Exists(path)) return;
                 // 先验证整个旧文件再合并；损坏或超过容量时保留旧文件，不写入截断结果。
-                List<Line> existing = ParseCatalog(File.ReadAllText(path, Encoding.UTF8), strict: true);
+                List<Line> existing = ParseCatalog(File.ReadAllText(path, Encoding.UTF8), out bool legacy);
                 var merged = new List<Line>(Records);
                 foreach (Line line in existing) {
                     int index = merged.FindIndex(previous => SameRecord(previous, line));
+                    ValidateMapping(line, merged);
                     if (index < 0) {
                         merged.Add(line);
                     } else if (string.IsNullOrWhiteSpace(merged[index].EventName) && !string.IsNullOrWhiteSpace(line.EventName)) {
@@ -164,7 +218,7 @@ namespace StarCompanion.Features {
                     if (merged.Count > MaxRecords) throw new FormatException("收集名单超过容量上限");
                 }
                 foreach (Line line in merged) Add(line);
-                if (existing.Count == Records.Count && Records.TrueForAll(line => existing.Exists(x =>
+                if (!legacy && existing.Count == Records.Count && Records.TrueForAll(line => existing.Exists(x =>
                     SameRecord(x, line) && string.Equals(x.EventName, line.EventName, StringComparison.Ordinal)))) {
                     _savedRevision = _revision;
                 }
@@ -176,20 +230,9 @@ namespace StarCompanion.Features {
 
         private static void SaveCollection() {
             string? path = _collectionPath;
-            if (path == null || _collectionFailed || _savedRevision == _revision) return;
+            if (path == null || _collectionFailed || _embeddedInvalid || _savedRevision == _revision) return;
             try {
-                var sorted = new List<Line>(Records);
-                sorted.Sort((a, b) => {
-                    int result = a.ConfigId.CompareTo(b.ConfigId);
-                    if (result != 0) return result;
-                    result = a.EventId.CompareTo(b.EventId);
-                    if (result != 0) return result;
-                    result = a.MediaId.CompareTo(b.MediaId);
-                    return result != 0 ? result : a.AudioNodeId.CompareTo(b.AudioNodeId);
-                });
-                var items = new List<object>();
-                foreach (Line line in sorted) items.Add(ToJson(line));
-                string json = CesiumJson.SerializePretty(new Dictionary<string, object> { { "media_catalog", items } });
+                string json = CesiumJson.SerializePretty(GroupCatalog(Records));
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 string temp = path + ".tmp";
                 File.WriteAllText(temp, json, new UTF8Encoding(false));
@@ -213,37 +256,63 @@ namespace StarCompanion.Features {
             }
         }
 
-        private static bool ReadUInt(Dictionary<string, object> item, string key, out uint value) {
+        private static bool ReadUInt(object raw, out uint value) {
             value = 0u;
-            if (!item.TryGetValue(key, out object raw) || !(raw is double number) ||
-                double.IsNaN(number) || number < 0 || number > uint.MaxValue || number != Math.Floor(number)) return false;
+            if (raw is string text) return uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+            if (!(raw is double number) || double.IsNaN(number) || number < 0 || number > uint.MaxValue ||
+                number != Math.Floor(number)) return false;
             value = (uint)number;
             return true;
         }
 
-        private static List<Line> ParseCatalog(string json, bool strict) {
-            if (!CesiumJson.TryDeserialize(json, out object parsed) ||
-                !(parsed is Dictionary<string, object> source) ||
-                !source.TryGetValue("media_catalog", out object catalog) || !(catalog is List<object> items)) {
-                throw new FormatException("语音名单格式错误：media_catalog 应为数组");
+        private static bool ReadUInt(Dictionary<string, object> item, string key, out uint value) {
+            value = 0u;
+            return item.TryGetValue(key, out object raw) && ReadUInt(raw, out value);
+        }
+
+        private static List<Line> ParseCatalog(string json, out bool legacy) {
+            if (!CesiumJson.TryDeserialize(json, out object parsed) || !(parsed is Dictionary<string, object> source)) {
+                throw new FormatException("语音素材名单应为 JSON 对象");
             }
             var result = new List<Line>();
-            bool invalid = false;
-            foreach (object value in items) {
-                if (!(value is Dictionary<string, object> item) ||
-                    !ReadUInt(item, "config_id", out uint config) || config == 0u || config > int.MaxValue ||
-                    !ReadUInt(item, "event_id", out uint evt) || evt == 0u ||
-                    !ReadUInt(item, "audio_node_id", out uint node) ||
-                    !ReadUInt(item, "media_id", out uint media) || media == 0u) {
-                    invalid = true;
-                    continue;
-                }
-                string eventName = item.TryGetValue("event_name", out object rawName) && rawName is string name ? name : "";
-                result.Add(new Line((int)config, evt, node, media, eventName));
+            void Append(Line line) {
+                line = WithEventName(line);
+                ValidateMapping(line, result);
+                if (result.Exists(previous => SameRecord(previous, line))) return;
+                if (result.Count >= MaxRecords) throw new FormatException("素材名单超过容量上限");
+                result.Add(line);
             }
-            if (invalid) {
-                if (strict) throw new FormatException("收集名单存在无效条目");
-                SdkLog.Warn("StarCompanion", "裁判素材名单存在无效条目，已忽略。");
+            legacy = source.TryGetValue("media_catalog", out object catalog) && catalog is List<object>;
+            if (legacy) {
+                if (source.Count != 1) throw new FormatException("旧名单包含意外字段");
+                foreach (object value in (List<object>)catalog) {
+                    if (!(value is Dictionary<string, object> item) ||
+                        !ReadUInt(item, "config_id", out uint config) || config == 0u || config > int.MaxValue ||
+                        !ReadUInt(item, "event_id", out uint evt) || evt == 0u ||
+                        !ReadUInt(item, "audio_node_id", out uint node) ||
+                        !ReadUInt(item, "media_id", out uint media) || media == 0u) {
+                        throw new FormatException("旧素材名单存在无效条目");
+                    }
+                    string name = item.TryGetValue("event_name", out object rawName) && rawName is string text ? text : "";
+                    Append(new Line((int)config, evt, node, media, name));
+                }
+                return result;
+            }
+            foreach (var pair in source) {
+                if (string.IsNullOrWhiteSpace(pair.Key) || !(pair.Value is Dictionary<string, object> group) ||
+                    !ReadUInt(group, "config_id", out uint config) || config == 0u || config > int.MaxValue ||
+                    !ReadUInt(group, "event_id", out uint evt) || evt == 0u ||
+                    !group.TryGetValue("audio_node_id", out object rawNodes) || !(rawNodes is List<object> nodes) ||
+                    !group.TryGetValue("media_id", out object rawMedia) || !(rawMedia is List<object> media) ||
+                    nodes.Count != media.Count) {
+                    throw new FormatException("事件组格式错误或节点、素材数组长度不一致：" + pair.Key);
+                }
+                for (int i = 0; i < nodes.Count; i++) {
+                    if (!ReadUInt(nodes[i], out uint node) || !ReadUInt(media[i], out uint id) || id == 0u) {
+                        throw new FormatException("事件组包含无效编号：" + pair.Key);
+                    }
+                    Append(new Line((int)config, evt, node, id, pair.Key));
+                }
             }
             return result;
         }
@@ -252,9 +321,10 @@ namespace StarCompanion.Features {
             if (_loaded) return;
             _loaded = true;
             try {
-                foreach (Line line in ParseCatalog(CompiledRefereeVoiceMedia.Json, strict: false)) Add(line);
+                foreach (Line line in ParseCatalog(CompiledRefereeVoiceMedia.Json, out _)) Add(line);
             } catch (Exception ex) {
-                SdkLog.Warn("StarCompanion", "读取裁判素材名单失败：" + ex.Message);
+                _embeddedInvalid = true;
+                SdkLog.Warn("StarCompanion", "读取裁判素材名单失败，暂停保存收集文件：" + ex.Message);
             }
         }
     }

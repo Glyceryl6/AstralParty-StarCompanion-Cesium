@@ -1,3 +1,244 @@
 {
-  "media_catalog": []
+	"Voice_1061_BeforeAttk": {
+		"config_id": 10610103,
+		"event_id": 2394752846,
+		"audio_node_id": [
+			324243816
+		],
+		"media_id": [
+			956251291
+		]
+	},
+	"Voice_1061_BossHp50": {
+		"config_id": 10610801,
+		"event_id": 3880366363,
+		"audio_node_id": [
+			289135043,
+			442239922,
+			357331408,
+			786677823
+		],
+		"media_id": [
+			192352141,
+			788826993,
+			845946764,
+			1024775747
+		]
+	},
+	"Voice_1061_JoinBattle": {
+		"config_id": 10610810,
+		"event_id": 203111809,
+		"audio_node_id": [
+			1024725177,
+			324243816
+		],
+		"media_id": [
+			355845154,
+			956251291
+		]
+	},
+	"Voice_1061_MonsterSpawn": {
+		"config_id": 10610811,
+		"event_id": 2783029916,
+		"audio_node_id": [
+			540725319,
+			785564217,
+			1057172020,
+			54970410
+		],
+		"media_id": [
+			274795363,
+			318484034,
+			321231885,
+			1019073245
+		]
+	},
+	"Voice_1061_NoVoice": {
+		"config_id": 10610101,
+		"event_id": 4129511004,
+		"audio_node_id": [
+			336171134
+		],
+		"media_id": [
+			471844794
+		]
+	},
+	"Voice_1061_Show": {
+		"config_id": 10610102,
+		"event_id": 2616769324,
+		"audio_node_id": [
+			264126637,
+			862100543
+		],
+		"media_id": [
+			332773846,
+			337207470
+		]
+	},
+	"Voice_1061_charAtkHigh": {
+		"config_id": 10610802,
+		"event_id": 3091078883,
+		"audio_node_id": [
+			434362977,
+			779826870
+		],
+		"media_id": [
+			651867276,
+			989998618
+		]
+	},
+	"Voice_1061_charAtkLow": {
+		"config_id": 10610803,
+		"event_id": 1937242791,
+		"audio_node_id": [
+			944729574,
+			391321503
+		],
+		"media_id": [
+			248987822,
+			318099064
+		]
+	},
+	"Voice_1061_charBeenAtk": {
+		"config_id": 10610804,
+		"event_id": 834132493,
+		"audio_node_id": [
+			577476799,
+			452465453
+		],
+		"media_id": [
+			290517025,
+			500448321
+		]
+	},
+	"Voice_1061_charBeenKo": {
+		"config_id": 10610805,
+		"event_id": 712793415,
+		"audio_node_id": [
+			816804559,
+			474638122
+		],
+		"media_id": [
+			86298190,
+			744941827
+		]
+	},
+	"Voice_1061_charKo": {
+		"config_id": 10610806,
+		"event_id": 969580469,
+		"audio_node_id": [
+			24686898,
+			953743708
+		],
+		"media_id": [
+			157089416,
+			532778691
+		]
+	},
+	"Voice_1061_charLevelUp": {
+		"config_id": 10610807,
+		"event_id": 2021507576,
+		"audio_node_id": [
+			3771973,
+			249925382
+		],
+		"media_id": [
+			358124915,
+			544900618
+		]
+	},
+	"Voice_1061_charMove1": {
+		"config_id": 10610808,
+		"event_id": 127667765,
+		"audio_node_id": [
+			851248164,
+			561290134
+		],
+		"media_id": [
+			647358093,
+			790513252
+		]
+	},
+	"Voice_1061_charMove10": {
+		"config_id": 10610809,
+		"event_id": 799694175,
+		"audio_node_id": [
+			581425589,
+			218700708
+		],
+		"media_id": [
+			49669551,
+			654407449
+		]
+	},
+	"Voice_1061_selfAtkHigh": {
+		"config_id": 10610812,
+		"event_id": 2435184565,
+		"audio_node_id": [
+			325241755
+		],
+		"media_id": [
+			197325842
+		]
+	},
+	"Voice_1061_selfBeenKo": {
+		"config_id": 10610814,
+		"event_id": 1958853797,
+		"audio_node_id": [
+			528966047,
+			821116016
+		],
+		"media_id": [
+			502391212,
+			728697820
+		]
+	},
+	"Voice_1061_selfHurt1": {
+		"config_id": 10610815,
+		"event_id": 1143203719,
+		"audio_node_id": [
+			715852896,
+			442325407
+		],
+		"media_id": [
+			84500223,
+			887344365
+		]
+	},
+	"Voice_1061_selfHurtCard": {
+		"config_id": 10610816,
+		"event_id": 3098186156,
+		"audio_node_id": [
+			39045909,
+			587711192
+		],
+		"media_id": [
+			470864347,
+			534911637
+		]
+	},
+	"Voice_1061_selfHurtHigh": {
+		"config_id": 10610817,
+		"event_id": 2165922018,
+		"audio_node_id": [
+			809889919,
+			457343973
+		],
+		"media_id": [
+			470864347,
+			948556566
+		]
+	},
+	"Voice_1061_selfKo": {
+		"config_id": 10610818,
+		"event_id": 2142365283,
+		"audio_node_id": [
+			406686108,
+			787445675
+		],
+		"media_id": [
+			647358093,
+			790513252
+		]
+	}
 }
