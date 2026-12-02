@@ -268,6 +268,7 @@ namespace StarCompanion.Features {
             if (_submenuKind == kind && _submenu?.parent != null) return;
             CloseSubMenu();
             List<CompanionAction> actions = AvailableActions(gif);
+            if (!gif) ExportRefereeVoiceCandidates(actions);
             // 动作超过两列时使用三列按钮，避免 30+ 个动作纵向排成很长的两列。
             const int columns = 3;
             const float rowHeight = 56f;

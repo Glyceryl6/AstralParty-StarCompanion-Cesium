@@ -10,29 +10,25 @@ namespace StarCompanion.Features {
         private static Dictionary<string, List<string>>? _lists;
         private static readonly HashSet<string> Warnings = new HashSet<string>(StringComparer.Ordinal);
 
-        internal static string ActionKey(string name) {
-            string key = ActionLocalization.Normalize(name);
-            switch (key.Replace("_", "")) {
-                case "commentarynormal": return "commentary_normal";
-                case "commentaryhappy": return "commentary_happy";
-                case "commentaryangry": return "commentary_angry";
-                case "commentarysad": return "commentary_sad";
-                case "showyellow": return "show_yellow";
-                case "showred": return "show_red";
-                case "dead":
-                case "death": return "die";
-                default: return key;
-            }
-        }
+        internal const string DeathEventName = "Voice_1061_selfBeenKo";
+        private static readonly string[] DeathVoice = { DeathEventName };
 
-        private static bool UsesOriginalCandidates(string action) => action == "show_red" || action == "show_yellow";
+        private static bool IsDeathAction(string action) =>
+            action == "Die" || action == "Dead" || action == "Death";
 
+        internal static bool UsesOriginalCandidates(string action) =>
+            action == "ShowRed" || action == "ShowYellow";
+
+        internal static bool IsFixedAction(string action) =>
+            IsDeathAction(action) || UsesOriginalCandidates(action);
+
+        // 名单使用原始动作名，不再从本地化键推导。
         // null / 未配置 = 配表候选；[] = 不主动播放名单语音。
         internal static IReadOnlyList<string>? Read(string action) {
-            string key = ActionKey(action);
-            if (UsesOriginalCandidates(key)) return null;
+            if (IsDeathAction(action)) return DeathVoice;
+            if (UsesOriginalCandidates(action)) return null;
             if (_lists == null) _lists = Parse(CompiledRefereeVoices.Json);
-            return _lists.TryGetValue(key, out var entries) ? entries : null;
+            return _lists.TryGetValue(action, out var entries) ? entries : null;
         }
 
         internal static bool TryResolveConfigId(string eventName, out int configId) {
@@ -54,6 +50,7 @@ namespace StarCompanion.Features {
         internal static IEnumerable<int> ConfigIds() {
             if (_lists == null) _lists = Parse(CompiledRefereeVoices.Json);
             var seen = new HashSet<int>();
+            if (TryResolveConfigId(DeathEventName, out int deathId) && seen.Add(deathId)) yield return deathId;
             foreach (var list in _lists.Values) {
                 foreach (string eventName in list) {
                     if (TryResolveConfigId(eventName, out int id)) {
@@ -74,8 +71,8 @@ namespace StarCompanion.Features {
                     return result;
                 }
                 foreach (var pair in source) {
-                    string action = ActionKey(pair.Key);
-                    if (UsesOriginalCandidates(action) || pair.Value == null) continue;
+                    string action = pair.Key;
+                    if (IsFixedAction(action) || pair.Value == null) continue;
                     if (!(pair.Value is List<object> raw) || result.ContainsKey(action)) {
                         Warn("内嵌裁判语音名单格式错误或动作重复：" + action);
                         continue;
@@ -105,7 +102,7 @@ namespace StarCompanion.Features {
             return result;
         }
 
-        internal static string FormatCandidates(string action, List<int> ids) {
+        internal static List<object> CandidateNames(List<int> ids) {
             var names = new List<object>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (int id in ids) {
@@ -114,7 +111,11 @@ namespace StarCompanion.Features {
                     names.Add(audio.EventName);
                 }
             }
-            return CesiumJson.SerializePretty(new Dictionary<string, object> { { ActionKey(action), names } });
+            return names;
+        }
+
+        internal static string FormatCandidates(string action, List<int> ids) {
+            return CesiumJson.SerializePretty(new Dictionary<string, object> { { action, CandidateNames(ids) } });
         }
 
         private static void Warn(string message) {

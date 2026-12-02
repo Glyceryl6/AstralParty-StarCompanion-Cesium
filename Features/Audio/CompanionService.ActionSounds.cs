@@ -1,6 +1,9 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using CesiumLoader.SDK.Configuration;
 using Core;
 using Cysharp.Threading.Tasks;
 using CesiumLoader.SDK.Logging;
@@ -114,10 +117,6 @@ namespace StarCompanion.Features {
             catch (Exception ex) { WarnRefereeAudio("释放裁判音频 Bank 失败：" + ex.Message); }
         }
 
-        private static string RefereeActionKey(string name) {
-            return RefereeVoiceLists.ActionKey(name);
-        }
-
         private static bool TryRefereeAnimation(PerformInfoConfigure perform, string action,
             out int start, out int end, out bool first) {
             start = int.MaxValue;
@@ -125,7 +124,11 @@ namespace StarCompanion.Features {
             first = true;
             if (perform.Animations == null) return false;
             foreach (var pair in perform.Animations) {
-                if (RefereeActionKey(pair.Key).Replace("_", "") == action.Replace("_", "")) start = Math.Min(start, pair.Value);
+                if (string.Equals(pair.Key, action, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ActionLocalization.Normalize(pair.Key).Replace("_", ""),
+                        ActionLocalization.Normalize(action).Replace("_", ""), StringComparison.Ordinal)) {
+                    start = Math.Min(start, pair.Value);
+                }
             }
             if (start == int.MaxValue) return false;
             foreach (var pair in perform.Animations) {
@@ -176,7 +179,7 @@ namespace StarCompanion.Features {
 
         // 仅收集配表及原生动画语音，不开始播放、不修改动作状态。
         private RefereeAudioPlan CollectRefereeAudioPlan(string clip, bool logUnclassified = false) {
-            string action = RefereeActionKey(clip);
+            string action = clip;
             var plan = new RefereeAudioPlan();
             foreach (var pair in StaticConfigure.Perform.TriggerDict) {
                 var trigger = pair.Value;
@@ -204,7 +207,7 @@ namespace StarCompanion.Features {
                 }
             }
             // 死亡等动作可能只在 Animator 的 CharacterAnimationAudio 中绑定语音。
-            // CharacterShowComponent_1061.Dead 本身没有指定事件 ID，不凭空构造死亡语音。
+            // 已明确的死亡语音由 RefereeVoiceLists 固定选择；这里仍收集原生候选用于去重。
             Animator? animator = _previewAnimator?.animator;
             if (animator != null) {
                 int hash = CompanionUnityCalls.FindState(animator, clip);
@@ -223,15 +226,44 @@ namespace StarCompanion.Features {
             return plan;
         }
 
+        // 开发用：导出实际动作的配表候选，不覆盖随 DLL 内嵌的人工名单。
+        private void ExportRefereeVoiceCandidates(List<CompanionAction> actions) {
+            CompanionService root = _rootCompanion ?? this;
+            if (!IsReferee || actions.Count == 0 ||
+                root._config?.GetBool("companion.exportRefereeVoiceLists", false) != true) return;
+            try {
+                string? rosterPath = root._rosterStore?.FilePath;
+                if (string.IsNullOrEmpty(rosterPath)) return;
+                string? directory = Path.GetDirectoryName(rosterPath);
+                if (string.IsNullOrEmpty(directory)) return;
+                var entries = new Dictionary<string, object>(StringComparer.Ordinal);
+                var clips = new SortedSet<string>(StringComparer.Ordinal);
+                foreach (var action in actions) {
+                    if (action.Clip != "Idle" && !RefereeVoiceLists.IsFixedAction(action.Clip)) clips.Add(action.Clip);
+                }
+                foreach (string clip in clips) {
+                    List<object> names = RefereeVoiceLists.CandidateNames(CollectRefereeAudioPlan(clip).DefaultVoiceIds());
+                    entries.Add(clip, names.Count == 0 ? null! : names);
+                }
+                string json = CesiumJson.SerializePretty(entries);
+                Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, "referee_voices_export.json");
+                File.WriteAllText(path, json, new UTF8Encoding(false));
+                SdkLog.Info("StarCompanion", "裁判原名语音候选已导出：" + path + "\n" + json);
+            } catch (Exception ex) {
+                WarnRefereeAudio("导出裁判原名语音候选失败：" + ex.Message);
+            }
+        }
+
         private void PrepareRefereeActionAudio(string clip) {
             ClearRefereeActionAudio();
             if (!IsReferee || !CanPlayIndividualVoice() || _home == null || clip == "Idle" ||
                 (clip == "Show" && _automaticEntranceAction && IsMultipleCompanionsVisible())) return;
             try {
-                string action = RefereeActionKey(clip);
+                string action = clip;
                 _refereeAudioClip = clip;
                 RefereeAudioPlan plan = CollectRefereeAudioPlan(clip, true);
-                // 名单键与匹配动作使用相同的标准化规则，具体键名也会写入日志。
+                // 动作名单使用原始动作名，和实际预览选择一致。
                 List<int> defaults = plan.DefaultVoiceIds();
                 if (LogActionVoiceIds) {
                     foreach (var cue in plan.Discovered) {
@@ -253,7 +285,7 @@ namespace StarCompanion.Features {
                     }
                 } else {
                     ids.AddRange(defaults);
-                    if (LogActionVoiceIds && defaults.Count > 0 && action != "show_red" && action != "show_yellow") {
+                    if (LogActionVoiceIds && defaults.Count > 0 && !RefereeVoiceLists.IsFixedAction(action)) {
                         string draft = "裁判内嵌名单候选（动作事件，台词另按素材编号维护）：" + RefereeVoiceLists.FormatCandidates(action, defaults);
                         if (_loggedRefereeCandidates.Add(draft)) SdkLog.Info("StarCompanion", draft);
                     }
@@ -289,8 +321,8 @@ namespace StarCompanion.Features {
                         replacedEvents.Contains(native.EventID)) _refereeNativeSoundIds.Add(id);
                 }
                 SyncAnimationSoundFilter();
-                if (entries == null && _refereeCues.Count == 0 && (action.StartsWith("commentary", StringComparison.Ordinal) ||
-                    action == "show_red" || action == "show_yellow")) {
+                if (entries == null && _refereeCues.Count == 0 && (action.StartsWith("Commentary", StringComparison.OrdinalIgnoreCase) ||
+                    RefereeVoiceLists.UsesOriginalCandidates(action))) {
                     WarnRefereeAudio("裁判动作未匹配到演出声音：" + clip + "，保留原生音效。");
                 }
             } catch (Exception ex) {
