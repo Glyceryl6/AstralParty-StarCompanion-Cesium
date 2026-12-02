@@ -24,7 +24,10 @@ namespace StarCompanion.Features {
         private readonly List<ActionVoicePlayback> _refereeEffects = new List<ActionVoicePlayback>();
         private readonly HashSet<int> _refereeNativeSoundIds = new HashSet<int>();
         private readonly HashSet<string> _refereeAudioWarnings = new HashSet<string>(StringComparer.Ordinal);
+        // 有名单（包括空名单）时也由专属流程管理语音，不走通用语音回退。
         private bool _refereeHasVoice;
+        private string _refereeAudioClip = "";
+        private readonly HashSet<string> _loggedRefereeCandidates = new HashSet<string>(StringComparer.Ordinal);
         private bool _refereeActionActive;
         private float _refereeActionStart;
         private int _refereeNextCue;
@@ -147,9 +150,9 @@ namespace StarCompanion.Features {
                 key.Contains("_dialog_") || key.Contains("_dialogue_") || key.Contains("_commentary_"));
         }
 
-        private static bool TryRefereeEvent(int id, out AudioEventConfigure audio) {
+        private static bool TryRefereeEvent(int id, out AudioEventConfigure audio, bool includeBlocked = false) {
             if (!StaticConfigure.Audio.EventDict.TryGetValue(id, out audio) || audio == null ||
-                audio.EventID == 0u || (GameSettings.angelMode && audio.IsBlock)) return false;
+                audio.EventID == 0u || (!includeBlocked && GameSettings.angelMode && audio.IsBlock)) return false;
             string name = "_" + ActionLocalization.Normalize(audio.EventName) + "_";
             return !name.Contains("_stop_") && !name.Contains("_bgm_") && !name.Contains("_music_");
         }
@@ -158,16 +161,16 @@ namespace StarCompanion.Features {
             (float)Math.Max(0L, (long)time - animationStart) / 1000f;
 
         private void AddRefereePerformAudio(RefereeAudioPlan plan, PerformInfoConfigure perform,
-            string action, bool skill) {
+            string action, bool skill, string source) {
             if (!TryRefereeAnimation(perform, action, out int start, out int end, out bool first) ||
                 perform.Audio == null) return;
             foreach (var pair in perform.Audio) {
                 if ((!first && pair.Value < start) || pair.Value >= end ||
-                    !TryRefereeEvent(pair.Key, out var audio)) continue;
+                    !TryRefereeEvent(pair.Key, out var audio, includeBlocked: true)) continue;
                 bool voice = RefereeVoiceName(audio.EventName);
                 // 非技能演出的明确语音也可作为候选；不把其他解说演出的未知音效叠加到预览。
-                if (voice || skill) {
-                    plan.Add(pair.Key, audio.EventID, RefereeDelay(pair.Value, start), voice);
+                if (voice || (skill && !(GameSettings.angelMode && audio.IsBlock))) {
+                    plan.Add(pair.Key, audio.EventID, RefereeDelay(pair.Value, start), voice, source);
                 }
             }
         }
@@ -178,6 +181,7 @@ namespace StarCompanion.Features {
                 (clip == "Show" && _automaticEntranceAction && IsMultipleCompanionsVisible())) return;
             try {
                 string action = RefereeActionKey(clip);
+                _refereeAudioClip = clip;
                 var plan = new RefereeAudioPlan();
                 foreach (var pair in StaticConfigure.Perform.TriggerDict) {
                     var trigger = pair.Value;
@@ -187,18 +191,21 @@ namespace StarCompanion.Features {
                         perform == null || !TryRefereeAnimation(perform, action, out int start, out _, out _)) continue;
                     if (trigger.Audio != null) {
                         foreach (var entry in trigger.Audio) {
-                            if (!TryRefereeEvent(entry.Key, out var audio) || RefereeEffectName(audio.EventName)) continue;
+                            if (!TryRefereeEvent(entry.Key, out var audio, includeBlocked: true) || RefereeEffectName(audio.EventName)) continue;
                             // 原版 Audio 在 TimeDelay 之前安排；桌宠以动作开始为零点，提前的台词立即播放。
                             plan.Add(entry.Key, audio.EventID,
-                                RefereeDelay(entry.Value, (long)trigger.TimeDelay + start), true);
+                                RefereeDelay(entry.Value, (long)trigger.TimeDelay + start), true,
+                                "Trigger:" + pair.Key + "/Perform:" + perform.Id);
                         }
                     }
-                    AddRefereePerformAudio(plan, perform, action, false);
+                    AddRefereePerformAudio(plan, perform, action, false,
+                        "Trigger:" + pair.Key + "/Perform:" + perform.Id);
                 }
                 foreach (int skillId in RefereeSkillIds) {
                     if (StaticConfigure.Skill.InfoDict.TryGetValue(skillId, out var skill) && skill != null &&
                         StaticConfigure.Perform.InfoDict.TryGetValue(skill.PerformSelf, out var perform) && perform != null) {
-                        AddRefereePerformAudio(plan, perform, action, true);
+                        AddRefereePerformAudio(plan, perform, action, true,
+                            "Skill:" + skillId + "/Perform:" + skill.PerformSelf);
                     }
                 }
                 // 死亡等动作可能只在 Animator 的 CharacterAnimationAudio 中绑定语音。
@@ -207,23 +214,61 @@ namespace StarCompanion.Features {
                 if (animator != null) {
                     int hash = CompanionUnityCalls.FindState(animator, clip);
                     foreach (CharacterAnimationAudio native in CompanionUnityCalls.StateAnimationSounds(animator, hash)) {
-                        if (native == null || native.Debut || !TryRefereeEvent(native.audioEventID, out var audio) ||
-                            !RefereeVoiceName(audio.EventName)) continue;
-                        plan.Add(native.audioEventID, audio.EventID, 0f, true);
+                        if (native == null || native.Debut ||
+                            !TryRefereeEvent(native.audioEventID, out var audio, includeBlocked: true)) continue;
+                        if (RefereeVoiceName(audio.EventName)) {
+                            plan.Add(native.audioEventID, audio.EventID, 0f, true, "Animator:" + clip);
+                        } else if (LogActionVoiceIds) {
+                            string line = "裁判原生动作音频（未分类）：动作=" + clip + "，名单键=" + action +
+                                "，" + DescribeAudioEvent(native.audioEventID);
+                            if (_loggedRefereeCandidates.Add(line)) SdkLog.Info("StarCompanion", line);
+                        }
                     }
                 }
-                _refereeHasVoice = plan.VoiceCount > 0;
-                _refereeCues.AddRange(plan.Select(_voiceRandom, out var replacedEvents));
-                if (_refereeCues.Count > 0) {
-                    SdkLog.Info("StarCompanion", "裁判动作音频：" + clip + "，语音候选 " + plan.VoiceCount +
-                        "，技能音效 " + (_refereeCues.Count - (_refereeHasVoice ? 1 : 0)));
+                // 名单键与匹配动作使用相同的标准化规则，具体键名也会写入日志。
+                List<int> defaults = plan.DefaultVoiceIds();
+                if (LogActionVoiceIds) {
+                    foreach (var cue in plan.Discovered) {
+                        string line = "裁判音频候选：动作=" + clip + "，名单键=" + action + "，类别=" +
+                            (cue.Voice ? "语音" : "技能音效（自动分类）") + "，" + DescribeAudioEvent(cue.ConfigId) +
+                            "，来源=" + cue.Source + "，延时=" + cue.Delay.ToString("0.###") + "秒";
+                        if (_loggedRefereeCandidates.Add(line)) SdkLog.Info("StarCompanion", line);
+                    }
+                }
+                string? rosterPath = (_rootCompanion ?? this)._rosterStore?.FilePath;
+                List<int>? ids = RefereeVoiceLists.ReadOrDiscover(rosterPath, action, defaults);
+                List<RefereeAudioPlan.Cue>? voiceList = null;
+                if (ids != null || defaults.Count > 0) {
+                    voiceList = new List<RefereeAudioPlan.Cue>();
+                    foreach (int id in ids ?? defaults) {
+                        if (!TryRefereeEvent(id, out var audio, includeBlocked: true) || RefereeEffectName(audio.EventName)) {
+                            WarnRefereeAudio("裁判名单语音不可用：动作=" + action + "，配置ID=" + id);
+                            continue;
+                        }
+                        if (GameSettings.angelMode && audio.IsBlock) continue;
+                        voiceList.Add(new RefereeAudioPlan.Cue(id, audio.EventID,
+                            plan.GetDelay(audio.EventID), true, ids == null ? "自动候选:" + action : "动作名单:" + action));
+                    }
+                }
+                _refereeCues.AddRange(plan.Select(_voiceRandom, voiceList, out var replacedEvents, out int voiceCount));
+                _refereeHasVoice = voiceList != null || voiceCount > 0;
+                if (LogActionVoiceIds) {
+                    SdkLog.Info("StarCompanion", "裁判动作音频：" + clip + "，名单键=" + action +
+                        "，来源=" + (ids == null ? "自动候选" : "动作名单") + "，语音候选=" + voiceCount +
+                        "，技能音效=" + (_refereeCues.Count - (voiceCount > 0 ? 1 : 0)));
+                    foreach (var cue in _refereeCues) {
+                        if (cue.Voice) {
+                            SdkLog.Info("StarCompanion", "裁判本次选中语音：动作=" + clip + "，" +
+                                DescribeAudioEvent(cue.ConfigId));
+                        }
+                    }
                 }
                 foreach (int id in _ownAnimationSfxIds) {
                     if (StaticConfigure.Audio.EventDict.TryGetValue(id, out var native) && native != null &&
                         replacedEvents.Contains(native.EventID)) _refereeNativeSoundIds.Add(id);
                 }
                 SyncAnimationSoundFilter();
-                if (_refereeCues.Count == 0 && (action.StartsWith("commentary", StringComparison.Ordinal) ||
+                if (ids == null && _refereeCues.Count == 0 && (action.StartsWith("commentary", StringComparison.Ordinal) ||
                     action == "showred" || action == "showyellow")) {
                     WarnRefereeAudio("裁判动作未匹配到演出声音：" + clip + "，保留原生音效。");
                 }
@@ -254,9 +299,15 @@ namespace StarCompanion.Features {
                     _voicePendingEvent = cue.ConfigId;
                     AwaitActionVoice();
                     _actionVoice!.Special = true;
+                    _actionVoice.TraceMedia = LogActionVoiceIds;
+                    _actionVoice.TraceConfigId = cue.ConfigId;
+                    _actionVoice.TraceClip = _refereeAudioClip;
                     PlayPendingVoice();
                     if (_voicePlayingId == 0u) {
                         WarnRefereeAudio("裁判动作语音未能播放，事件 ID：" + cue.ConfigId);
+                    } else if (LogActionVoiceIds) {
+                        SdkLog.Info("StarCompanion", "裁判语音已提交：动作=" + _refereeAudioClip + "，" +
+                            DescribeAudioEvent(cue.ConfigId) + "，PlayingID=" + _voicePlayingId);
                     }
                 } else {
                     PlayRefereeEffect(cue.ConfigId, now);
@@ -304,6 +355,10 @@ namespace StarCompanion.Features {
                 }
                 playback.PlayingId = id;
                 _refereeEffects.Add(playback);
+                if (LogActionVoiceIds) {
+                    SdkLog.Info("StarCompanion", "裁判技能音效已提交：动作=" + _refereeAudioClip + "，" +
+                        DescribeAudioEvent(eventId) + "，PlayingID=" + id);
+                }
             } catch (Exception ex) { WarnRefereeAudio("播放裁判技能音效失败：" + ex.Message); }
         }
 
@@ -318,6 +373,7 @@ namespace StarCompanion.Features {
             _refereeNativeSoundIds.Clear();
             _refereeActionActive = false;
             _refereeHasVoice = false;
+            _refereeAudioClip = "";
             _refereeCues.Clear();
             _refereeNextCue = 0;
             if (_actionVoice?.Special == true) StopOwnVoice();

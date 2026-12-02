@@ -151,6 +151,7 @@ namespace StarCompanion.Features {
                 // 角色、皮肤、位置和独立设置迁移到 companions.xml；
                 // 不再在 SDK 中为每个桌宠注册固定编号的配置项。
                 config.SetDefault("companion.voiceEnabled", true, ConfigDoc.All("桌宠播放动作时是否播放角色原生语音"));
+                config.SetDefault("companion.logActionVoiceIds", true, ConfigDoc.All("测试用：记录裁判动作的声音候选、实际语音事件和角色战斗语音 ID"));
                 config.SetDefault("companion.linkageVoiceEnabled", true, ConfigDoc.All("是否允许联动角色语音"));
                 config.SetDefault("companion.playLinkageOnHomeEnter", false, ConfigDoc.All("多桌宠登录后首次进入首页是否播放联动语音，默认关闭以保持安静"));
                 config.SetDefault("companion.exportMissingActionTranslations", false, ConfigDoc.All("开发用：打开动作列表时导出尚未本地化的实际动作键名（不作为运行时语言文件）"));

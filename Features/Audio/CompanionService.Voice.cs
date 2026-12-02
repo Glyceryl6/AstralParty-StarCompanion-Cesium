@@ -55,6 +55,13 @@ namespace StarCompanion.Features {
             internal bool QueryUnavailable;
             internal bool DurationLogged;
             internal bool Special;
+            // 只有裁判诊断需要区分同一 Wwise 事件中的不同音频素材。
+            internal bool TraceMedia;
+            internal int TraceConfigId;
+            internal string TraceClip = "";
+            internal readonly object MediaGate = new object();
+            internal List<ulong>? MediaPairs;
+            internal int MediaLogged;
         }
         private ActionVoicePlayback? _actionVoice;
         private float _voiceBankDeadline;
@@ -81,6 +88,7 @@ namespace StarCompanion.Features {
                 _actionVoice = null;
                 return false;
             }
+            LogVoiceMedia(voice);
             // EndOfEvent 表示整个事件结束；Duration 只是当前声音的估算时长，
             // 随机台词、延迟和多个音源不能仅按它提前结束。
             if (voice.Ended) {
@@ -138,6 +146,45 @@ namespace StarCompanion.Features {
                     if (seconds > 0f && !float.IsInfinity(seconds) && !float.IsNaN(seconds))
                         voice.EstimatedSeconds = Math.Max(voice.EstimatedSeconds, seconds);
                 } catch (Exception) { /* EndOfEvent 仍然有效。 */ }
+                if (voice.TraceMedia) CaptureVoiceMedia(voice, info);
+            }
+        }
+
+        private static uint ReadDurationId(AkCallbackInfo info, string name) {
+            // 只读取公开回调成员；部分游戏的 Wwise C# 包装层没有暴露这两个字段。
+            var type = info.GetType();
+            object? value = type.GetProperty(name)?.GetValue(info, null) ?? type.GetField(name)?.GetValue(info);
+            return value is uint id ? id : 0u;
+        }
+
+        private static void CaptureVoiceMedia(ActionVoicePlayback voice, AkCallbackInfo info) {
+            try {
+                uint node = ReadDurationId(info, "audioNodeID");
+                uint media = ReadDurationId(info, "mediaID");
+                if (node == 0u && media == 0u) return;
+                ulong pair = ((ulong)node << 32) | media;
+                // 回调只复制数值，不保存 Wwise 原生对象，也不调用游戏 UI 或日志接口。
+                lock (voice.MediaGate) {
+                    if (voice.MediaPairs == null) voice.MediaPairs = new List<ulong>();
+                    if (voice.MediaPairs.Count < 64 && !voice.MediaPairs.Contains(pair)) voice.MediaPairs.Add(pair);
+                }
+            } catch {}
+        }
+
+        private void LogVoiceMedia(ActionVoicePlayback voice) {
+            if (!voice.TraceMedia || !LogActionVoiceIds || voice.PlayingId == 0u) return;
+            List<ulong>? pending = null;
+            lock (voice.MediaGate) {
+                if (voice.MediaPairs != null && voice.MediaLogged < voice.MediaPairs.Count) {
+                    pending = voice.MediaPairs.GetRange(voice.MediaLogged, voice.MediaPairs.Count - voice.MediaLogged);
+                    voice.MediaLogged = voice.MediaPairs.Count;
+                }
+            }
+            if (pending == null) return;
+            foreach (ulong pair in pending) {
+                SdkLog.Info("StarCompanion", "裁判实际音频素材：动作=" + voice.TraceClip + "，" +
+                    DescribeAudioEvent(voice.TraceConfigId) + "，PlayingID=" + voice.PlayingId +
+                    "，AudioNodeID=" + (uint)(pair >> 32) + "，MediaID=" + (uint)(pair & uint.MaxValue));
             }
         }
 
@@ -163,6 +210,17 @@ namespace StarCompanion.Features {
             }
         }
         private bool _voiceWarned;
+
+        private bool LogActionVoiceIds => _config?.GetBool("companion.logActionVoiceIds", true) ?? true;
+
+        private static string DescribeAudioEvent(int configId) {
+            try {
+                if (StaticConfigure.Audio.EventDict.TryGetValue(configId, out var audio) && audio != null) {
+                    return "配置ID=" + configId + "，Wwise EventID=" + audio.EventID + "，EventName=" + audio.EventName;
+                }
+            } catch {}
+            return "配置ID=" + configId + "（未找到音频配置）";
+        }
 
         private void SetVoiceEnabled(bool enabled) {
             if (_voiceEnabled == enabled) return;
@@ -196,6 +254,7 @@ namespace StarCompanion.Features {
 
         private void StopOwnVoice() {
             // 停止旧声后其迟到的结束回调不得完成新动作的等待。
+            if (_actionVoice != null) LogVoiceMedia(_actionVoice);
             _actionVoice = null;
             _voiceBankDeadline = 0f;
             _voiceGeneration++;
@@ -345,7 +404,10 @@ namespace StarCompanion.Features {
                     id = PostActionVoice(eventId, target, voice);
                     if (id == 0u && target != Stage.inst.gameObject) {
                         // 上次失败的回调对象不能被复用。
-                        voice = new ActionVoicePlayback { PostedAt = Realtime(), NextQueryAt = Realtime() + .5f, Special = voice.Special };
+                        voice = new ActionVoicePlayback {
+                            PostedAt = Realtime(), NextQueryAt = Realtime() + .5f, Special = voice.Special,
+                            TraceMedia = voice.TraceMedia, TraceConfigId = voice.TraceConfigId, TraceClip = voice.TraceClip
+                        };
                         _actionVoice = voice;
                         id = PostActionVoice(eventId, Stage.inst.gameObject, voice);
                     }
