@@ -42,6 +42,15 @@ namespace StarCompanion.Features {
             return _lists.TryGetValue(ActionKey(action), out var entries) ? entries : null;
         }
 
+        internal static IEnumerable<int> ConfigIds() {
+            if (_lists == null) _lists = Parse(CompiledRefereeVoices.Json);
+            foreach (var list in _lists.Values) {
+                foreach (Entry entry in list) {
+                    yield return entry.Id;
+                }
+            }
+        }
+
         private static Dictionary<string, List<Entry>> Parse(string json) {
             var result = new Dictionary<string, List<Entry>>(StringComparer.Ordinal);
             try {
@@ -67,13 +76,14 @@ namespace StarCompanion.Features {
                     foreach (object value in raw) {
                         if (!(value is Dictionary<string, object> item) ||
                             !item.TryGetValue("id", out object id) || !(id is double n) ||
-                            n < 1 || n > int.MaxValue || n != Math.Floor(n) ||
-                            !item.TryGetValue("description", out object description) || !(description is string text)) {
+                            n < 1 || n > int.MaxValue || n != Math.Floor(n)) {
                             invalid = true;
                             continue;
                         }
                         int configId = (int)n;
-                        if (seen.Add(configId)) entries.Add(new Entry(configId, text));
+                        string note = item.TryGetValue("description", out object description) && description is string text
+                            ? text : "";
+                        if (seen.Add(configId)) entries.Add(new Entry(configId, note));
                     }
                     if (invalid) Warn("内嵌裁判语音名单含无效条目：" + action);
                     // 非空但全无效的条目不要误当作人工设置的空名单。
@@ -89,7 +99,7 @@ namespace StarCompanion.Features {
         internal static string FormatCandidates(string action, List<int> ids) {
             var entries = new List<object>();
             foreach (int id in ids) {
-                entries.Add(new Dictionary<string, object> { { "id", id }, { "description", "" } });
+                entries.Add(new Dictionary<string, object> { { "id", id } });
             }
             return CesiumJson.SerializePretty(new Dictionary<string, object> { { ActionKey(action), entries } });
         }

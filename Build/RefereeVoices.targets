@@ -4,6 +4,7 @@
     <ParameterGroup>
       <SourceFile ParameterType="System.String" Required="true" />
       <OutputFile ParameterType="System.String" Required="true" />
+      <ClassName ParameterType="System.String" Required="true" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
@@ -12,7 +13,7 @@
       <Using Namespace="System.Globalization" />
       <Code Type="Fragment" Language="cs"><![CDATA[
         string json = File.ReadAllText(SourceFile, Encoding.UTF8);
-        var code = new StringBuilder("// Generated from Resources/referee_voices.json. Do not edit.\nnamespace StarCompanion.Features {\n    internal static class CompiledRefereeVoices {\n        internal const string Json = \"");
+        var code = new StringBuilder("// Generated from an embedded referee JSON resource. Do not edit.\nnamespace StarCompanion.Features {\n    internal static class " + ClassName + " {\n        internal const string Json = \"");
         foreach (char c in json) {
             if (c >= ' ' && c <= '~' && c != '\\' && c != '"') code.Append(c);
             else code.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
@@ -29,11 +30,15 @@
   <Target Name="CompileStarCompanionRefereeVoices" BeforeTargets="CoreCompile">
     <PropertyGroup>
       <_RefereeVoiceFile>$(IntermediateOutputPath)CompiledRefereeVoices.g.cs</_RefereeVoiceFile>
+      <_RefereeVoiceMediaFile>$(IntermediateOutputPath)CompiledRefereeVoiceMedia.g.cs</_RefereeVoiceMediaFile>
     </PropertyGroup>
-    <GenerateStarCompanionRefereeVoices SourceFile="$(MSBuildProjectDirectory)/Resources/referee_voices.json" OutputFile="$(_RefereeVoiceFile)" />
+    <GenerateStarCompanionRefereeVoices SourceFile="$(MSBuildProjectDirectory)/Resources/referee_voices.json" OutputFile="$(_RefereeVoiceFile)" ClassName="CompiledRefereeVoices" />
+    <GenerateStarCompanionRefereeVoices SourceFile="$(MSBuildProjectDirectory)/Resources/referee_voice_media.json" OutputFile="$(_RefereeVoiceMediaFile)" ClassName="CompiledRefereeVoiceMedia" />
     <ItemGroup>
       <Compile Include="$(_RefereeVoiceFile)" />
       <FileWrites Include="$(_RefereeVoiceFile)" />
+      <Compile Include="$(_RefereeVoiceMediaFile)" />
+      <FileWrites Include="$(_RefereeVoiceMediaFile)" />
     </ItemGroup>
   </Target>
 </Project>

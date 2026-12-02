@@ -74,7 +74,8 @@
                 code.Append("case ").Append(Quote(locale)).Append(":\nswitch (key) {\n");
                 var keys = new List<string>(map.Keys); keys.Sort(StringComparer.Ordinal);
                 foreach (string key in keys) {
-                    if (!key.StartsWith("animation.starcompanion.", StringComparison.Ordinal)) throw new FormatException("Invalid translation key: " + key);
+                    if (!key.StartsWith("animation.starcompanion.", StringComparison.Ordinal) &&
+                        !key.StartsWith("voice.starcompanion.", StringComparison.Ordinal)) throw new FormatException("Invalid translation key: " + key);
                     if (string.IsNullOrWhiteSpace(map[key])) continue;
                     code.Append("case ").Append(Quote(key)).Append(": return ").Append(Quote(map[key])).Append(";\n"); count++;
                 }

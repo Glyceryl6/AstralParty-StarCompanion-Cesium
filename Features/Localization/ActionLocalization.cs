@@ -93,6 +93,14 @@ namespace StarCompanion.Features {
             return clip;
         }
 
+        // 裁判现有台词为中文。台词本身不跟随 UI 语言切换，不编造缺失的翻译。
+        internal static string ResolveRefereeVoice(string key) {
+            string? text = CompiledActionLanguages.Find("zh_cn", key);
+            return string.IsNullOrWhiteSpace(text)
+                ? CompiledActionLanguages.Find("zh_cn", "voice.starcompanion.pending_text") ?? "台词待补充"
+                : text!;
+        }
+
         // 仅开发者主动开启时导出模板，运行时不读取此文件，也不覆盖维护者已经填好的翻译。
         internal static void ExportMissing(string? rosterPath, Dictionary<string, string> missing) {
             if (Locale() == "en_us" || string.IsNullOrEmpty(rosterPath) || missing.Count == 0) return;

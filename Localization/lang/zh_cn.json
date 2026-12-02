@@ -61,5 +61,6 @@
   "animation.starcompanion.fight_hospitalized": "战斗·住院",
   "animation.starcompanion.fight_sleep": "战斗·睡眠",
   "animation.starcompanion.fight_electricshock": "战斗·触电",
-  "animation.starcompanion.fight_electric_shock": "战斗·触电"
+  "animation.starcompanion.fight_electric_shock": "战斗·触电",
+  "voice.starcompanion.pending_text": "台词待补充"
 }

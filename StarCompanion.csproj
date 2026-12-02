@@ -62,6 +62,8 @@
   <ItemGroup>
     <None Remove="Resources/referee_voices.json" />
     <EmbeddedResource Include="Resources/referee_voices.json" LogicalName="StarCompanion.Resources.referee_voices.json" />
+    <None Remove="Resources/referee_voice_media.json" />
+    <EmbeddedResource Include="Resources/referee_voice_media.json" LogicalName="StarCompanion.Resources.referee_voice_media.json" />
   </ItemGroup>
   <Import Project="Build/ActionLanguages.targets" />
   <Import Project="Build/RefereeVoices.targets" />
