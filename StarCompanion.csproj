@@ -60,6 +60,8 @@
     <Compile Remove="Features\Companion\CompanionService.SkinScrollbar.cs" />
   </ItemGroup>
   <ItemGroup>
+    <None Remove="Resources/hero_linkage.json" />
+    <EmbeddedResource Include="Resources/hero_linkage.json" LogicalName="StarCompanion.Resources.hero_linkage.json" />
     <None Remove="Resources/referee_voices.json" />
     <EmbeddedResource Include="Resources/referee_voices.json" LogicalName="StarCompanion.Resources.referee_voices.json" />
     <None Remove="Resources/referee_voice_media.json" />

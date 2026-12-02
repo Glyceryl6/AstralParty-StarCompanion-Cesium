@@ -396,8 +396,9 @@ namespace StarCompanion.Features {
         }
 
         private int PickRandomShowVoice(CharacterVoiceConfigure config) {
-            // BattleLogic.GetHeroShowVoice：0 是普通入场，其他键是同场角色 ID。
-            // 单桌宠不能随机抽取可能属于其他角色的联动台词。
+            // 先按在场对象选择联动语音；无匹配或禁用联动时回退普通入场。
+            int special = PickPartnerShowVoice(config);
+            if (special > 0) return special;
             return config.ShowVoice != null && config.ShowVoice.TryGetValue(0, out int eventId)
                 ? eventId : 0;
         }

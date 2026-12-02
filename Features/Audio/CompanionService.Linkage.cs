@@ -26,6 +26,22 @@ namespace StarCompanion.Features {
             }
         }
 
+        private int PickPartnerShowVoice(CharacterVoiceConfigure voice) {
+            CompanionService root = _rootCompanion ?? this;
+            if (_hero == null || !root._linkageVoiceEnabled || voice.ShowVoice == null || root._rosterStore == null) return 0;
+            voice.ShowVoice.TryGetValue(0, out int ordinary);
+            var partners = new HashSet<int>();
+            var candidates = new List<int>();
+            foreach (var profile in root._rosterStore.Profiles) {
+                int partner = profile.HeroId;
+                if (profile.Kind != "hero" || !HeroLinkageCatalog.Allows(_hero.HeroId, partner) || !partners.Add(partner)) continue;
+                if (voice.ShowVoice.TryGetValue(partner, out int special) && special > 0 && special != ordinary)
+                    candidates.Add(special);
+            }
+            // 每个对象等概率，即使两个对象引用同一语音也不去重事件。
+            return candidates.Count > 0 ? candidates[_voiceRandom.Next(candidates.Count)] : 0;
+        }
+
         private void TryPlayHomeLinkageVoice() {
             if (_slotIndex != 0 || _home == null || !_shown || _host == null ||
                 !UIManager.hasInstance || UIManager.inst.currentPanel != _home ||
@@ -54,24 +70,8 @@ namespace StarCompanion.Features {
                 if (!speaker.CanPlayIndividualVoice()) continue;
                 CharacterVoiceConfigure? voice = speaker._skin!.Voice.GetVoiceConfigure();
                 if (voice == null || voice.ShowVoice == null) continue;
-                voice.ShowVoice.TryGetValue(0, out int ordinaryEvent);
-
-                foreach (CompanionService partner in members) {
-                    if (ReferenceEquals(speaker, partner) ||
-                        speaker._hero!.HeroId == partner._hero!.HeroId) continue;
-                    // 只使用明确标记了另一位在场角色的专属事件。
-                    if (!voice.ShowVoice.TryGetValue(partner._hero!.HeroId, out int specialEvent) ||
-                        specialEvent <= 0 || specialEvent == ordinaryEvent) continue;
-                    bool duplicate = false;
-                    foreach (LinkageVoiceCandidate existing in matches) {
-                        if (ReferenceEquals(existing.Speaker, speaker) && existing.EventId == specialEvent) {
-                            duplicate = true;
-                            break;
-                        }
-                    }
-                    if (!duplicate)
-                        matches.Add(new LinkageVoiceCandidate(speaker, specialEvent, voice.SoundBank));
-                }
+                int specialEvent = speaker.PickPartnerShowVoice(voice);
+                if (specialEvent > 0) matches.Add(new LinkageVoiceCandidate(speaker, specialEvent, voice.SoundBank));
             }
             if (matches.Count == 0) return; // 没有可靠联动配置时，保持完全安静。
 
@@ -90,7 +90,7 @@ namespace StarCompanion.Features {
         private void OnHomeRosterChanged() {
             CompanionService root = _rootCompanion ?? this;
             root.CancelHomeLinkageVoice();
-            // 更改角色或桌宠数量不是「进入首页」，不应重新自动播放入场语音。
+            // 更改角色或数量不重新触发登录联动，新桌宠的入场由独立队列处理。
             // 下一次重新登录后的首次首页才重新评估联动。
             root._homeLinkageEvaluated = true;
             root.ResetVoiceForSelection();
