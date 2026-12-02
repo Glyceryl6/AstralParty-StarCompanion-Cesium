@@ -339,7 +339,7 @@ namespace StarCompanion.Features {
                     }
                     _giftInventoryDirty = true;
                     if (_hero != null && _hero.HeroId == heroId) {
-                        RequestAnimation("Eat", 1.8f);
+                        RequestAnimation("Cheer", 1.8f);
                         _giftSelectedCount = 1;
                         if (GiftStock(itemId) <= 0 && _giftSelectedItemId == itemId)
                             _giftSelectedItemId = 0;

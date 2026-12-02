@@ -61,8 +61,15 @@ namespace StarCompanion.Features {
             if (delta < 0 && store.Profiles.Count <= 1) return;
             root.OnHomeRosterChanged();
             if (delta > 0) {
-                store.Profiles.Add(new CompanionRosterStore.Profile());
+                var profile = new CompanionRosterStore.Profile();
+                store.Profiles.Add(profile);
+                if (root._home != null && UI.UIManager.hasInstance &&
+                    ReferenceEquals(UI.UIManager.inst.currentPanel, root._home)) {
+                    root._addedEntranceHome = root._home;
+                    root._addedEntranceProfiles.Add(profile.Id);
+                }
             } else {
+                root._addedEntranceProfiles.Remove(store.Profiles[store.Profiles.Count - 1].Id);
                 store.Profiles.RemoveAt(store.Profiles.Count - 1);
             }
             root._companionCount = store.Profiles.Count;
@@ -78,6 +85,7 @@ namespace StarCompanion.Features {
             int index = store.Profiles.FindIndex(p => p.Id == _profile.Id);
             if (index < 1) return;
             root.OnHomeRosterChanged();
+            root._addedEntranceProfiles.Remove(_profile.Id);
             store.Profiles.RemoveAt(index);
             root._companionCount = store.Profiles.Count;
             store.Save();

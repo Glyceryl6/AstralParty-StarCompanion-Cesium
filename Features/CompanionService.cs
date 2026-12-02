@@ -31,10 +31,16 @@ namespace StarCompanion.Features {
         private bool _loginHomeSeen;
         private HomePanel? _loginEntranceHome;
         private readonly HashSet<string> _loginEntranceProfiles = new HashSet<string>(StringComparer.Ordinal);
+        private HomePanel? _addedEntranceHome;
+        private readonly HashSet<string> _addedEntranceProfiles = new HashSet<string>(StringComparer.Ordinal);
 
         private void ObserveLoginEntrance() {
             if (_slotIndex != 0 || !UIManager.hasInstance) return;
             var panel = UIManager.inst.currentPanel;
+            if (_addedEntranceHome != null && (!_shown || !ReferenceEquals(_addedEntranceHome, panel))) {
+                _addedEntranceHome = null;
+                _addedEntranceProfiles.Clear();
+            }
             if (panel is LoginPanel) {
                 _loginHomeSeen = false;
                 _loginEntranceHome = null;
@@ -55,12 +61,22 @@ namespace StarCompanion.Features {
             if (_shown) foreach (var profile in _rosterStore.Profiles) _loginEntranceProfiles.Add(profile.Id);
         }
 
+        internal void CancelAddedEntrances() {
+            _addedEntranceHome = null;
+            _addedEntranceProfiles.Clear();
+        }
+
         private void TryPlayLoginEntrance() {
             CompanionService root = _rootCompanion ?? this;
-            if (_skin == null || _profile == null || _home == null ||
-                !ReferenceEquals(root._loginEntranceHome, _home) ||
-                !root._loginEntranceProfiles.Remove(_profile.Id)) return;
-            RequestAnimation("Show", 1.6f, automaticEntrance: true);
+            if (_skin == null || _profile == null || _home == null || !UIManager.hasInstance ||
+                !ReferenceEquals(UIManager.inst.currentPanel, _home)) return;
+            if (ReferenceEquals(root._addedEntranceHome, _home) && root._addedEntranceProfiles.Remove(_profile.Id)) {
+                // 新增与登录恢复分开；新增允许播放自己的入场语音。
+                RequestAnimation("Show", 1.6f);
+                return;
+            }
+            if (ReferenceEquals(root._loginEntranceHome, _home) && root._loginEntranceProfiles.Remove(_profile.Id))
+                RequestAnimation("Show", 1.6f, automaticEntrance: true);
         }
 
 
@@ -215,6 +231,7 @@ namespace StarCompanion.Features {
                 _playLinkageOnHomeEnter = playOnHome;
                 ApplyIndividualVoiceFromConfig();
                 _shown = config.GetBool("companion.visible", true);
+                if (!_shown) CancelAddedEntrances();
                 ApplyAppearanceConfig();
                 if (_slotIndex == 0) {
                     // 热重载只同步全局开关。桌宠列表以独立的动态记录为准，

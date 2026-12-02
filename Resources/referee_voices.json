@@ -1,6 +1,35 @@
 {
-  "CommentaryNormal": null,
-  "CommentaryHappy": null,
-  "CommentaryAngry": null,
-  "CommentarySad": null
+	"Attack": null,
+	"CommentaryAngry": [
+		"Voice_1061_selfHurtCard",
+		"Voice_1061_selfHurtHigh"
+	],
+	"CommentaryHappy": [
+		"Voice_1061_BossHp50",
+		"Voice_1061_MonsterSpawn",
+		"Voice_1061_charMove10",
+		"Voice_1061_charAtkHigh",
+		"Voice_1061_charKo",
+		"Voice_1061_charLevelUp"
+	],
+	"CommentaryNormal": [
+		"Voice_1061_charBeenAtk",
+		"Voice_1061_charMove1",
+		"Voice_1061_charAtkLow",
+		"Voice_1061_charBeenKo"
+	],
+	"CommentarySad": [
+		"Voice_1061_selfHurtCard",
+		"Voice_1061_selfHurtHigh"
+	],
+	"Dodge": null,
+	"Fight-attack": null,
+	"Fight-attack-effect": null,
+	"Hit": null,
+	"Hit_01": null,
+	"Hit_02": null,
+	"Show": null,
+	"Talent": null,
+	"Walk": null,
+	"Walk-Back": null
 }

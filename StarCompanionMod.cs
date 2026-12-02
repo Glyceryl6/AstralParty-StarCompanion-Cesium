@@ -42,6 +42,7 @@ namespace StarCompanion {
         private void SceneChanged() {
             if (!_gameReady) return;
             _service?.CancelPortraitPreload();
+            _service?.CancelAddedEntrances();
             _service?.Detach();
         }
         public override void OnSceneLoaded(Scene scene, LoadSceneMode mode) => SceneChanged();
