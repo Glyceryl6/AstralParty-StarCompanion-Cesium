@@ -11,7 +11,8 @@ using Core;
 namespace StarCompanion.Features {
     /// <summary>只翻译 UI 显示名称；原动画片段、状态、语音事件均保持原始名称。</summary>
     internal static class ActionLocalization {
-        private const string Prefix = "animation.starcompanion.";
+        private const string Prefix = "animation.star_companion.";
+        private const string LegacyPrefix = "animation.starcompanion.";
         private static string? _lastLocale;
         private static bool _exportWarning;
 
@@ -57,6 +58,10 @@ namespace StarCompanion.Features {
         private static bool Find(string locale, string[] keys, out string key, out string value) {
             foreach (string candidate in keys) {
                 string? translation = CompiledActionLanguages.Find(locale, candidate);
+                // 兼容尚未迁移的自定义翻译；新键始终优先。
+                if (string.IsNullOrWhiteSpace(translation) && candidate.StartsWith(Prefix, StringComparison.Ordinal)) {
+                    translation = CompiledActionLanguages.Find(locale, LegacyPrefix + candidate.Substring(Prefix.Length));
+                }
                 if (!string.IsNullOrWhiteSpace(translation)) {
                     key = candidate;
                     value = translation!;
@@ -94,10 +99,13 @@ namespace StarCompanion.Features {
         }
 
         // 裁判现有台词为中文。台词本身不跟随 UI 语言切换，不编造缺失的翻译。
-        internal static string ResolveRefereeVoice(string key) {
+        internal static string ResolveRefereeVoice(string key, string legacyKey) {
             string? text = CompiledActionLanguages.Find("zh_cn", key);
+            if (string.IsNullOrWhiteSpace(text)) {
+                text = CompiledActionLanguages.Find("zh_cn", legacyKey);
+            }
             return string.IsNullOrWhiteSpace(text)
-                ? CompiledActionLanguages.Find("zh_cn", "voice.starcompanion.pending_text") ?? "台词待补充"
+                ? CompiledActionLanguages.Find("zh_cn", "voice.star_companion.pending_text") ?? "台词待补充"
                 : text!;
         }
 
@@ -111,20 +119,29 @@ namespace StarCompanion.Features {
                 Directory.CreateDirectory(dir);
                 string path = Path.Combine(dir, "missing_" + Locale() + ".json");
                 var entries = new Dictionary<string, object>(StringComparer.Ordinal);
+                bool changed = !File.Exists(path);
                 if (File.Exists(path)) {
                     if (!CesiumJson.TryDeserialize(File.ReadAllText(path, Encoding.UTF8), out object parsed) ||
                         !(parsed is Dictionary<string, object> existing))
                         throw new FormatException("待翻译 JSON 损坏，保留原文件");
-                    foreach (var pair in existing) entries[pair.Key] = pair.Value;
+                    foreach (var pair in existing) {
+                        if (!pair.Key.StartsWith(LegacyPrefix, StringComparison.Ordinal)) entries[pair.Key] = pair.Value;
+                    }
+                    foreach (var pair in existing) {
+                        if (!pair.Key.StartsWith(LegacyPrefix, StringComparison.Ordinal)) continue;
+                        string key = Prefix + pair.Key.Substring(LegacyPrefix.Length);
+                        if (!entries.ContainsKey(key)) entries[key] = pair.Value;
+                        changed = true;
+                    }
                 }
                 // 迁移旧导出文件中已经填写的条目，不覆盖已有 JSON 翻译。
-                bool changed = !File.Exists(path);
                 string legacy = Path.Combine(dir, "missing_" + Locale() + ".lang");
                 if (File.Exists(legacy)) {
                     foreach (string line in File.ReadAllText(legacy, Encoding.UTF8).Split('\n')) {
                         int split = line.IndexOf('=');
                         if (split <= 0 || line.TrimStart().StartsWith("#", StringComparison.Ordinal)) continue;
                         string k = line.Substring(0, split).Trim();
+                        if (k.StartsWith(LegacyPrefix, StringComparison.Ordinal)) k = Prefix + k.Substring(LegacyPrefix.Length);
                         if (k.StartsWith(Prefix, StringComparison.Ordinal) && !entries.ContainsKey(k)) {
                             entries[k] = line.Substring(split + 1).TrimEnd('\r');
                             changed = true;

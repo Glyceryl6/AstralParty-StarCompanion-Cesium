@@ -191,9 +191,10 @@ namespace StarCompanion.Features {
                 Header(group.EventName + "（" + group.Id + "）", 36f, 19);
                 List<RefereeMediaCatalog.Line> lines = RefereeMediaCatalog.GetLines(group.Id, group.EventID);
                 foreach (var line in lines) {
-                    string text = ActionLocalization.ResolveRefereeVoice(line.TranslationKey);
+                    string key = line.TranslationKey(group.EventName);
+                    string text = ActionLocalization.ResolveRefereeVoice(key, line.LegacyTranslationKey);
                     string label = line.MediaId + "（" + text + "）";
-                    Row(label, line, label + "\nAudioNodeID=" + line.AudioNodeId + "\n" + line.TranslationKey);
+                    Row(label, line, label + "\nAudioNodeID=" + line.AudioNodeId + "\n" + key);
                 }
                 if (lines.Count == 0) Header("尚未收集到素材编号", 28f, 16);
                 Row("随机试听（收集编号）", new RefereeMediaCatalog.Line(group.Id, group.EventID, 0u, 0u),

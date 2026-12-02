@@ -59,6 +59,7 @@ namespace StarCompanion.Features {
             internal bool TraceMedia;
             internal int TraceConfigId;
             internal uint TraceEventId;
+            internal string TraceEventName = "";
             internal string TraceClip = "";
             internal readonly object MediaGate = new object();
             internal List<ulong>? MediaPairs;
@@ -186,7 +187,7 @@ namespace StarCompanion.Features {
                 uint node = (uint)(pair >> 32);
                 uint media = (uint)(pair & uint.MaxValue);
                 RefereeMediaCatalog.Observe(new RefereeMediaCatalog.Line(voice.TraceConfigId,
-                    voice.TraceEventId, node, media), LogActionVoiceIds);
+                    voice.TraceEventId, node, media), voice.TraceEventName, LogActionVoiceIds);
                 if (LogActionVoiceIds) {
                     SdkLog.Info("StarCompanion", "裁判实际音频素材：动作=" + voice.TraceClip + "，" +
                         DescribeAudioEvent(voice.TraceConfigId) + "，PlayingID=" + voice.PlayingId +
@@ -205,7 +206,10 @@ namespace StarCompanion.Features {
             // 所以只有这里需要直接使用相同的 Wwise PostEvent 重载。
             if (!StaticConfigure.Audio.EventDict.TryGetValue(configId, out var config) ||
                 (GameSettings.angelMode && config.IsBlock)) return 0u;
-            if (voice.TraceMedia) voice.TraceEventId = config.EventID;
+            if (voice.TraceMedia) {
+                voice.TraceEventId = config.EventID;
+                voice.TraceEventName = config.EventName;
+            }
             try { return RawPostTimedVoice(config.EventID, target, voice); }
             catch (Exception) {
                 // 部分 HybridCLR 版本可能不支持时长回调，优先保留原版结束回调。

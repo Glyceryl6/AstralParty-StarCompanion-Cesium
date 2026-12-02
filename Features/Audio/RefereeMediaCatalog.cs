@@ -22,7 +22,10 @@ namespace StarCompanion.Features {
                 MediaId = mediaId;
             }
 
-            internal string TranslationKey => "voice.starcompanion.Monster1061." +
+            internal string TranslationKey(string eventName) => "voice.star_companion.referee_amy." +
+                eventName + "." + MediaId.ToString(CultureInfo.InvariantCulture);
+
+            internal string LegacyTranslationKey => "voice.starcompanion.Monster1061." +
                 ConfigId.ToString(CultureInfo.InvariantCulture) + "." + MediaId.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -73,7 +76,7 @@ namespace StarCompanion.Features {
             return found;
         }
 
-        internal static bool Observe(Line line, bool log) {
+        internal static bool Observe(Line line, string eventName, bool log) {
             EnsureLoaded();
             if (!Add(line)) return false;
             if (log) {
@@ -83,7 +86,7 @@ namespace StarCompanion.Features {
                         { "audio_node_id", (double)line.AudioNodeId }, { "media_id", (double)line.MediaId }
                     };
                     SdkLog.Info("StarCompanion", "裁判语音素材名单条目：" + CesiumJson.SerializePretty(item));
-                    SdkLog.Info("StarCompanion", "裁判台词本地化键：" + line.TranslationKey);
+                    SdkLog.Info("StarCompanion", "裁判台词本地化键：" + line.TranslationKey(eventName));
                 } catch (Exception) { /* 诊断输出失败不影响已收集素材。 */ }
             }
             return true;
