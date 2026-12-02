@@ -11,7 +11,8 @@ namespace StarCompanion.Features {
         private const string RefereeVoiceMenuKind = "referee_voice";
         private const float RefereeVoiceRowHeight = 46f;
         private const float RefereeVoiceViewTop = 14f;
-        private const float RefereeVoiceFixedHeight = PopupHeaderHeight + PopupBottomInset + RefereeVoiceViewTop;
+        private const float RefereeVoiceBottomGap = 20f;
+        private const float RefereeVoiceFixedHeight = PopupHeaderHeight + PopupBottomInset + RefereeVoiceViewTop + RefereeVoiceBottomGap;
         private readonly HashSet<int> _refereeMenuConfigIds = new HashSet<int>();
         private sealed class RefereeVoiceRow {
             internal readonly CompanionMenuButton Button;
@@ -203,7 +204,7 @@ namespace StarCompanion.Features {
         }
 
         private static float RefereeVoiceViewHeight(Rect usable) =>
-            Math.Max(120f, Math.Min(674f, usable.height - RefereeVoiceFixedHeight - 20f));
+            Math.Max(120f, Math.Min(654f, usable.height - RefereeVoiceFixedHeight - 20f));
 
         private void ResizeRefereeVoicePopup(GComponent panel, Rect usable, List<AudioEventConfigure> groups) {
             float width = RefereeVoicePopupWidth(usable, groups);
