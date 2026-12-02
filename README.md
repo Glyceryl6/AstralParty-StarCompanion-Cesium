@@ -45,13 +45,15 @@ CesiumLoader 的 `config.json` 位于 Mod 安装目录。以下为相关配置�
 
 选中裁判艾米桌宠后，在普通动作菜单选择解说、红牌、黄牌等动作时，会自动尝试播放游戏提供的对应语音与技能音效。若有多条可用台词，每次随机选择一条。声音仍受全局和独立桌宠的语音开关控制；切换动作、角色或离开首页时停止本次主动播放的声音。首次播放可能需要加载音频资源；缺少资源或无法匹配时保留原来的动作。GIF 预览与导出保持原有静音处理。
 
-裁判桌宠的右键菜单中新增「播放语音」，可以独立试听声音，不需要同时播放动作。窗口按声音事件分组，已收集的每条台词各占一行，显示编号及台词文本。还没有收集到编号时，可点击对应分组的「随机试听（收集编号）」逐步补充；单条试听依赖游戏的音频接口，无法确认对应素材时会停止并给出提示，不会自动换成其他台词。关闭窗口、切换角色或关闭语音会停止本次试听。
+裁判桌宠的右键菜单中新增「播放语音」，可以独立试听声音，不需要同时播放动作。窗口按声音事件分组，每条语音各占一行，以「MediaID - 台词」显示。较长的台词会自动加宽窗口，达到屏幕可用宽度后自动折行。点击分组内的「随机试听」可播放该事件中的语音；单条试听依赖游戏的音频接口，无法确认对应素材时会停止并给出提示，不会自动换成其他台词。关闭窗口、切换角色或关闭语音会停止本次试听。
 
-裁判的语音名单和已整理台词随 Mod 编译内嵌，玩家无需额外安装 JSON。新收集的编号在本次游戏运行期间可用；已确认的名单由维护者整理后随下一版 DLL 分发。动作语音仍按原有规则随机播放，技能音效独立播放。
+裁判的语音名单和已整理台词随 Mod 编译内嵌，玩家无需额外安装 JSON。随机试听由游戏音频引擎选择具体语音，新发现的编号会自动补充到列表。动作语音仍按原有规则随机播放，技能音效独立播放。
 
 普通角色攻击时会根据当前皮肤的原版攻击资源补充音效，与角色语音分开播放。切换皮肤后自动使用新皮肤的资源；没有对应音效或资源暂时不可用时仍可正常预览动作。GIF 预览与导出保持静音。
 
-维护者可将控制台输出的素材条目加入源码 `Resources/referee_voice_media.json` 的 `media_catalog` 数组，并在 `Localization/lang/zh_cn.json` 中按日志给出的键填写中文台词。重新编译后随 DLL 分发。旧版数据目录中的 `referee_voices.json`、`action_sounds.json` 不再读取或生成。开启 `companion.logActionVoiceIds` 可查看语音候选、素材名单和角色攻击音效计划，便于反馈不匹配的声音。
+维护者可开启 `companion.collectRefereeVoiceMedia`（默认关闭），将实际试听或动作播放中发现的语音编号自动去重保存到桌宠数据目录的 `referee_voice_media_collected.json`。再次开启收集时会合并已有记录；收集完成后，可将该文件用于替换源码中的 `Resources/referee_voice_media.json`。关闭收集后不再读写临时名单，普通玩家无需这个文件。
+
+中文台词在 `Localization/lang/zh_cn.json` 中维护，键名为 `voice.star_companion.referee_amy.<EventName>.<MediaID>`，事件名称使用原始大小写。重新编译后随 DLL 分发。开启 `companion.logActionVoiceIds` 可查看声音诊断日志。旧版数据目录中的 `referee_voices.json`、`action_sounds.json` 不再读取或生成。
 
 ### 动作本地化
 
@@ -59,10 +61,10 @@ CesiumLoader 的 `config.json` 位于 Mod 安装目录。以下为相关配置�
 
 ```json
 {
-  "animation.starcompanion.cheer": "欢呼",
-  "animation.starcompanion.Character1001.special_action": "角色专属动作",
-  "animation.starcompanion.Character1001.Skin2001.special_attack_02": "皮肤专属动作",
-  "animation.starcompanion.Monster1050.special_action": "怪物专属动作"
+  "animation.star_companion.cheer": "欢呼",
+  "animation.star_companion.Character1001.special_action": "角色专属动作",
+  "animation.star_companion.Character1001.Skin2001.special_attack_02": "皮肤专属动作",
+  "animation.star_companion.Monster1050.special_action": "怪物专属动作"
 }
 ```
 
