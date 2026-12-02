@@ -28,6 +28,7 @@ namespace StarCompanion.Features {
         private void PreviewHeroChoice(HeroCardData hero) {
             if (_subjectMenuRefreshPending || _submenuKind != "hero") return;
             if (!IsMonster && _hero?.HeroId == hero.HeroId) return;
+            if (SubjectInUse("hero", hero.HeroId)) { Tip("该角色已在场。"); return; }
             BeginSubjectPreview();
             // 来回预览时优先使用原选择的皮肤，而不是上一张临时角色的皮肤 ID。
             _savedSkinId = _subjectPreview!.SkinId;
@@ -39,6 +40,7 @@ namespace StarCompanion.Features {
         private void PreviewMonsterChoice(MonsterInfoConfigure monster) {
             if (_subjectMenuRefreshPending || _submenuKind != "monster") return;
             if (_monster?.Id == monster.Id || MonsterSkin(monster) == null) return;
+            if (SubjectInUse("monster", monster.Id)) { Tip("该怪物已在场。"); return; }
             BeginSubjectPreview();
             SelectMonster(monster, fromUser: true, preview: true);
             UpdateCardSelection(monster.Id);
@@ -71,6 +73,11 @@ namespace StarCompanion.Features {
         private void ConfirmSubjectPreview() {
             if (_subjectMenuRefreshPending || (_submenuKind != "hero" && _submenuKind != "monster")) return;
             if (_subjectPreview == null) { CloseSubMenu(); return; }
+            if (_hero != null && SubjectInUse("hero", _hero.HeroId) ||
+                _monster != null && SubjectInUse("monster", _monster.Id)) {
+                Tip("该桌宠已在场，请选择其他角色或怪物。");
+                return;
+            }
             // 仅此处提交临时选择。根菜单的角色/怪物分类在点击事件结束后刷新。
             SaveSelection();
             _subjectPreview = null;

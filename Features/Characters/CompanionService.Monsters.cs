@@ -102,12 +102,15 @@ namespace StarCompanion.Features {
             if (_savedKind != "monster") return false;
             List<MonsterInfoConfigure> monsters = AvailableMonsters();
             if (monsters.Count == 0) return false;
-            MonsterInfoConfigure chosen = monsters.Find(m => m.Id == _savedMonsterId) ?? monsters[0];
+            MonsterInfoConfigure? chosen = monsters.Find(m => m.Id == _savedMonsterId && !SubjectInUse("monster", m.Id))
+                ?? monsters.Find(m => !SubjectInUse("monster", m.Id));
+            if (chosen == null) return false;
             SelectMonster(chosen, false);
             return true;
         }
 
         private void SelectMonster(MonsterInfoConfigure monster, bool fromUser, bool preview = false) {
+            if (SubjectInUse("monster", monster.Id)) { if (fromUser) Tip("该怪物已在场。"); return; }
             SkinStandingPaintingConfigureItem? skin = MonsterSkin(monster);
             if (skin == null) return;
             if (fromUser && !preview) OnHomeRosterChanged();
@@ -122,7 +125,7 @@ namespace StarCompanion.Features {
             RefreshRootMenuTitle();
             RenderSelectedHero();
             if (fromUser && !preview) RequestSubjectMenuRefresh();
-            // 仅登录后的首次首页恢复才自动播放入场；换角和预览保持待机。
+            // 登录首次恢复或新桌宠才入场；换角和预览保持待机。
             if (!preview && !fromUser) TryPlayLoginEntrance();
         }
 

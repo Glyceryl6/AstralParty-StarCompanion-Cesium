@@ -54,14 +54,40 @@ namespace StarCompanion.Features {
             TryPlayHomeLinkageVoice();
         }
 
+        private bool SubjectInUse(string kind, int id, bool exceptCurrent = true) {
+            if (id <= 0) return false;
+            var store = (_rootCompanion ?? this)._rosterStore;
+            if (store == null) return false;
+            return store.Profiles.Exists(p => (!exceptCurrent || p != _profile) && p.Kind == kind &&
+                (kind == "monster" ? p.MonsterId : p.HeroId) == id);
+        }
+
+        private bool AssignUnusedSubject(CompanionRosterStore.Profile profile) {
+            var heroes = AvailableHeroes();
+            // 优先已解锁角色，再选未解锁角色，最后选怪物。身份不随皮肤变化。
+            var hero = heroes.Find(h => h.IsHas && !SubjectInUse("hero", h.HeroId, exceptCurrent: false))
+                ?? heroes.Find(h => !SubjectInUse("hero", h.HeroId, exceptCurrent: false));
+            if (hero != null) {
+                profile.Kind = "hero";
+                profile.HeroId = hero.HeroId;
+                return true;
+            }
+            var monster = AvailableMonsters().Find(m => !SubjectInUse("monster", m.Id, exceptCurrent: false));
+            if (monster == null) return false;
+            profile.Kind = "monster";
+            profile.MonsterId = monster.Id;
+            return true;
+        }
+
         private void ChangeCompanionCount(int delta) {
             CompanionService root = _rootCompanion ?? this;
             CompanionRosterStore? store = root._rosterStore;
             if (store == null || delta == 0) return;
             if (delta < 0 && store.Profiles.Count <= 1) return;
-            root.OnHomeRosterChanged();
             if (delta > 0) {
                 var profile = new CompanionRosterStore.Profile();
+                if (!AssignUnusedSubject(profile)) { Tip("没有可以新增的桌宠了。"); return; }
+                root.OnHomeRosterChanged();
                 store.Profiles.Add(profile);
                 if (root._home != null && UI.UIManager.hasInstance &&
                     ReferenceEquals(UI.UIManager.inst.currentPanel, root._home)) {
@@ -69,6 +95,7 @@ namespace StarCompanion.Features {
                     root._addedEntranceProfiles.Add(profile.Id);
                 }
             } else {
+                root.OnHomeRosterChanged();
                 root._addedEntranceProfiles.Remove(store.Profiles[store.Profiles.Count - 1].Id);
                 store.Profiles.RemoveAt(store.Profiles.Count - 1);
             }

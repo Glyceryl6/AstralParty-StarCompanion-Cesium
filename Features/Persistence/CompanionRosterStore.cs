@@ -71,6 +71,7 @@ namespace StarCompanion.Features {
                         scan = end + 1;
                     }
                     if (result.Profiles.Count == 0) result.Profiles.Add(new Profile());
+                    result.NormalizeSubjects();
                     return result;
                 } catch (Exception ex) {
                     // 禁止损坏文件覆盖，允许在本次会话中使用旧配置临时运行。
@@ -79,8 +80,22 @@ namespace StarCompanion.Features {
                 }
             }
             result.MigrateLegacy(legacy);
+            result.NormalizeSubjects();
             if (result._writesAllowed) result.Save();
             return result;
+        }
+
+        private void NormalizeSubjects() {
+            var heroes = new HashSet<int>();
+            var monsters = new HashSet<int>();
+            foreach (Profile profile in Profiles) {
+                bool monster = profile.Kind == "monster";
+                int id = monster ? profile.MonsterId : profile.HeroId;
+                if (id <= 0 || (monster ? monsters : heroes).Add(id)) continue;
+                // 保留位置、大小、朝向与语音设置；重复身份在首页分配空闲桌宠。
+                profile.HeroId = profile.MonsterId = profile.SkinId = 0;
+                profile.Kind = "hero";
+            }
         }
 
         private void MigrateLegacy(ModConfig? config) {

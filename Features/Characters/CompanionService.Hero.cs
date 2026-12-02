@@ -12,11 +12,14 @@ namespace StarCompanion.Features {
                 if (PopulateInitialMonster()) return;
                 List<HeroCardData> heroes = AvailableHeroes();
                 if (heroes.Count == 0) return;
-                List<HeroCardData> owned = heroes.FindAll(h => h.IsHas);
-                HeroCardData? chosen = heroes.Find(h => h.HeroId == _savedHeroId)
-                    ?? (owned.Count > 0 ? owned[Math.Min(_slotIndex, owned.Count - 1)] :
-                        heroes[Math.Min(_slotIndex, heroes.Count - 1)]);
-                SelectHero(chosen, fromUser: false);
+                HeroCardData? chosen = heroes.Find(h => h.HeroId == _savedHeroId && !SubjectInUse("hero", h.HeroId))
+                    ?? heroes.Find(h => h.IsHas && !SubjectInUse("hero", h.HeroId))
+                    ?? heroes.Find(h => !SubjectInUse("hero", h.HeroId));
+                if (chosen != null) SelectHero(chosen, fromUser: false);
+                else {
+                    var monster = AvailableMonsters().Find(m => !SubjectInUse("monster", m.Id));
+                    if (monster != null) SelectMonster(monster, fromUser: false);
+                }
             } catch (Exception ex) { Tip("暂时无法加载角色：" + ex.Message); }
         }
 
@@ -65,6 +68,7 @@ namespace StarCompanion.Features {
         }
 
         private void SelectHero(HeroCardData hero, bool fromUser, bool preview = false) {
+            if (SubjectInUse("hero", hero.HeroId)) { if (fromUser) Tip("该角色已在场。"); return; }
             if (fromUser && !preview) OnHomeRosterChanged();
             ResetVoiceForSelection();
             _hero = hero;
@@ -81,7 +85,7 @@ namespace StarCompanion.Features {
             RefreshRootMenuTitle();
             RenderSelectedHero();
             if (fromUser && !preview) RequestSubjectMenuRefresh();
-            // 仅登录后的首次首页恢复才自动播放入场；换角和预览保持待机。
+            // 登录首次恢复或新桌宠才入场；换角和预览保持待机。
             if (!preview && !fromUser) TryPlayLoginEntrance();
         }
 
