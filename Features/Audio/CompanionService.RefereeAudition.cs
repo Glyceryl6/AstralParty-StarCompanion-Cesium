@@ -26,22 +26,22 @@ namespace StarCompanion.Features {
         private void RequestRefereeAudition(RefereeMediaCatalog.Line line) {
             StopRefereeAudition();
             if (!CanAuditionReferee()) {
-                SetRefereeVoiceStatus("请先启用裁判桌宠的语音。", true);
+                WarnRefereeAudio("请先启用裁判桌宠的语音。");
                 return;
             }
             if (!TryRefereeEvent(line.ConfigId, out var audio) || audio.EventID != line.EventId ||
                 (!string.IsNullOrWhiteSpace(line.EventName) && !string.Equals(audio.EventName, line.EventName, StringComparison.Ordinal)) ||
                 RefereeEffectName(audio.EventName)) {
-                SetRefereeVoiceStatus("语音配置不可用或已被游戏设置过滤。", true);
+                WarnRefereeAudio("语音配置不可用或已被游戏设置过滤。");
                 return;
             }
             if (line.MediaId != 0u) {
                 if (!RefereeMediaCatalog.CanSelect(line)) {
-                    SetRefereeVoiceStatus("该素材缺少唯一的音频节点，不能精确试听。", true);
+                    WarnRefereeAudio("该素材缺少唯一的音频节点，不能精确试听。");
                     return;
                 }
                 if (RefereeNodePlayback.Get(out string reason) == null) {
-                    SetRefereeVoiceStatus("当前 Wwise 不支持单条试听：" + reason, true);
+                    WarnRefereeAudio("当前 Wwise 不支持单条试听：" + reason);
                     return;
                 }
             }
@@ -50,7 +50,6 @@ namespace StarCompanion.Features {
             StopOwnVoice();
             ClearRefereeActionAudio();
             _pendingRefereeAudition = line;
-            SetRefereeVoiceStatus("正在准备语音资源…");
         }
 
         private void TickRefereeAudition(float now) {
@@ -86,12 +85,11 @@ namespace StarCompanion.Features {
                             if (media == 0u) continue;
                             if (media != current.MediaId) {
                                 StopRefereeAudition();
-                                SetRefereeVoiceStatus("素材校验不一致，已停止；实际 MediaID=" + media, true);
+                                WarnRefereeAudio("素材校验不一致，已停止；实际 MediaID=" + media);
                                 return;
                             }
                             if (!_refereeAuditionVerified) {
                                 _refereeAuditionVerified = true;
-                                SetRefereeVoiceStatus("正在播放 " + media + "（已核对素材）");
                                 if (LogActionVoiceIds) SdkLog.Info("StarCompanion", "裁判单条语音已确认：" +
                                     DescribeAudioEvent(current.ConfigId) + "，AudioNodeID=" + node + "，MediaID=" + media);
                             }
@@ -99,7 +97,7 @@ namespace StarCompanion.Features {
                     }
                     if (!_refereeAuditionVerified && (voice.Ended || now >= voice.PostedAt + RefereeAuditionVerificationTimeout)) {
                         StopRefereeAudition();
-                        SetRefereeVoiceStatus("未收到对应素材的确认，无法验证单条试听。", true);
+                        WarnRefereeAudio("未收到对应素材的确认，无法验证单条试听。");
                         return;
                     }
                 } else {
@@ -118,23 +116,16 @@ namespace StarCompanion.Features {
                     }
                 }
                 if (voice.Ended) {
-                    bool exact = _refereeAuditionSequence != null;
-                    bool observed;
-                    lock (voice.MediaGate) {
-                        observed = voice.MediaPairs?.Exists(pair => (uint)(pair & uint.MaxValue) != 0u) == true;
-                    }
                     StopRefereeAudition(false);
-                    SetRefereeVoiceStatus(exact ? "单条语音播放结束。" : observed
-                        ? "随机试听结束，素材已记录。" : "随机试听结束，未返回素材编号。");
                     return;
                 }
                 if (now >= voice.PostedAt + RefereeAuditionTimeout) {
                     StopRefereeAudition();
-                    SetRefereeVoiceStatus("试听超时，已停止。", true);
+                    WarnRefereeAudio("试听超时，已停止。");
                 }
             } catch (Exception ex) {
                 StopRefereeAudition();
-                SetRefereeVoiceStatus("裁判语音试听失败：" + ex.GetBaseException().Message, true);
+                WarnRefereeAudio("裁判语音试听失败：" + ex.GetBaseException().Message);
             }
         }
 
@@ -142,7 +133,7 @@ namespace StarCompanion.Features {
             if (!TryRefereeEvent(line.ConfigId, out var audio) || audio.EventID != line.EventId ||
                 (!string.IsNullOrWhiteSpace(line.EventName) && !string.Equals(audio.EventName, line.EventName, StringComparison.Ordinal)) ||
                 RefereeEffectName(audio.EventName)) {
-                SetRefereeVoiceStatus("音频配置已变化，未播放。", true);
+                WarnRefereeAudio("音频配置已变化，未播放。");
                 return;
             }
             var voice = new ActionVoicePlayback {
@@ -161,13 +152,12 @@ namespace StarCompanion.Features {
                     voice.PlayingId = PostActionVoice(line.ConfigId, Stage.inst.gameObject, voice);
                 }
                 if (voice.PlayingId == 0u) {
-                    SetRefereeVoiceStatus("事件未能播放，请检查音频资源。", true);
+                    WarnRefereeAudio("事件未能播放，请检查音频资源。");
                     return;
                 }
-                SetRefereeVoiceStatus("正在随机试听 " + audio.EventName);
             } else {
                 if (!RefereeMediaCatalog.CanSelect(line)) {
-                    SetRefereeVoiceStatus("该音频节点不能唯一定位素材。", true);
+                    WarnRefereeAudio("该音频节点不能唯一定位素材。");
                     return;
                 }
                 RefereeNodePlayback? sequence = RefereeNodePlayback.Get(out string error);
@@ -175,16 +165,16 @@ namespace StarCompanion.Features {
                     OnTimedVoiceCallback(voice, type, info);
                     if ((uint)type == 2u) voice.Ended = true;
                 }, out voice.PlayingId, out error)) {
-                    SetRefereeVoiceStatus("单条试听不可用：" + error, true);
+                    WarnRefereeAudio("单条试听不可用：" + error);
                     return;
                 }
                 _refereeAuditionSequence = sequence;
-                SetRefereeVoiceStatus("正在校验 MediaID " + line.MediaId + "…");
             }
             _currentRefereeAudition = line;
             _refereeAuditionPlayback = voice;
             _refereeAuditionChecked = 0;
             _refereeAuditionVerified = false;
+            SyncRefereeVoiceButtons();
         }
 
         private void StopRefereeAudition(bool stop = true) {
@@ -196,6 +186,7 @@ namespace StarCompanion.Features {
             _currentRefereeAudition = null;
             _refereeAuditionChecked = 0;
             _refereeAuditionVerified = false;
+            SyncRefereeVoiceButtons();
             if (voice == null || voice.PlayingId == 0u) return;
             if (sequence != null) {
                 sequence.Close(voice.PlayingId, stop);

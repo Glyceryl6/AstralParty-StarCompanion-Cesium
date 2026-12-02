@@ -11,11 +11,20 @@ namespace StarCompanion.Features {
         private const string RefereeVoiceMenuKind = "referee_voice";
         private const float RefereeVoiceRowHeight = 46f;
         private const float RefereeVoiceViewTop = 14f;
-        private const float RefereeVoiceFooterHeight = 54f;
-        private const float RefereeVoiceFixedHeight = PopupHeaderHeight + PopupBottomInset +
-            RefereeVoiceViewTop + RefereeVoiceFooterHeight;
+        private const float RefereeVoiceFixedHeight = PopupHeaderHeight + PopupBottomInset + RefereeVoiceViewTop;
         private readonly HashSet<int> _refereeMenuConfigIds = new HashSet<int>();
-        private GTextField? _refereeVoiceStatus;
+        private sealed class RefereeVoiceRow {
+            internal readonly CompanionMenuButton Button;
+            internal readonly RefereeMediaCatalog.Line Line;
+
+            internal RefereeVoiceRow(CompanionMenuButton button, RefereeMediaCatalog.Line line) {
+                Button = button;
+                Line = line;
+            }
+        }
+
+        private readonly List<RefereeVoiceRow> _refereeVoiceRows = new List<RefereeVoiceRow>();
+        private CompanionMenuButton? _activeRefereeVoiceButton;
         private int _refereeMenuRevision = -1;
         private float _refereeVoiceRowWidth;
         private float _refereeVoiceViewportWidth = -1f;
@@ -115,16 +124,6 @@ namespace StarCompanion.Features {
                     context.StopPropagation();
                 });
             }
-            // 短语音无需单独的停止按钮；原有停止逻辑仍用于切换和关闭窗口。
-            float footerY = RefereeVoiceViewTop + viewHeight + 8f;
-            _refereeVoiceStatus = MakeLabel("随机试听可收集新的语音编号。", 6f, footerY,
-                body.width - 12f, 38f, 16);
-            if (panel.GetChild("StarCompanion_FallbackFrame") == null) _refereeVoiceStatus.color = Color.black;
-            _refereeVoiceStatus.align = AlignType.Center;
-            _refereeVoiceStatus.verticalAlign = VertAlignType.Middle;
-            _refereeVoiceStatus.autoSize = AutoSizeType.Shrink;
-            _refereeVoiceStatus.touchable = false;
-            body.AddChild(_refereeVoiceStatus);
             _actionScroll = 0f;
             _refereeMenuRevision = -1;
             OpenSubMenu(anchor, panel, RefereeVoiceMenuKind);
@@ -204,7 +203,7 @@ namespace StarCompanion.Features {
         }
 
         private static float RefereeVoiceViewHeight(Rect usable) =>
-            Math.Max(120f, Math.Min(620f, usable.height - RefereeVoiceFixedHeight - 20f));
+            Math.Max(120f, Math.Min(674f, usable.height - RefereeVoiceFixedHeight - 20f));
 
         private void ResizeRefereeVoicePopup(GComponent panel, Rect usable, List<AudioEventConfigure> groups) {
             float width = RefereeVoicePopupWidth(usable, groups);
@@ -246,10 +245,6 @@ namespace StarCompanion.Features {
                 viewport.rootContainer.clipRect = new Rect(0f, 0f, viewWidth, viewHeight);
                 _refereeVoiceRowWidth = Math.Max(1f, viewWidth - 10f);
             }
-            if (_refereeVoiceStatus != null && !_refereeVoiceStatus.isDisposed) {
-                _refereeVoiceStatus.SetXY(6f, RefereeVoiceViewTop + viewHeight + 8f);
-                _refereeVoiceStatus.SetSize(viewWidth, 38f);
-            }
             ScalePopupToPage(_home!.UIObject, panel);
             PositionSubMenu();
             _refereeVoiceViewportWidth = usable.width;
@@ -271,6 +266,8 @@ namespace StarCompanion.Features {
             float lastScroll = native?.scrollPane.posY ?? _actionScroll;
             List<AudioEventConfigure> groups = RefereeVoiceGroups();
             ResizeRefereeVoicePopup(_submenu!, usable, groups);
+            _refereeVoiceRows.Clear();
+            _activeRefereeVoiceButton = null;
             content.RemoveChildren(0, -1, true);
             float y = 0f;
             float rowWidth = _refereeVoiceRowWidth;
@@ -300,7 +297,10 @@ namespace StarCompanion.Features {
                 float height = Math.Max(RefereeVoiceRowHeight,
                     MeasureRefereeVoiceText(title, 18, true, Math.Max(1f, rowWidth - 14f)).y + 14f);
                 GComponent button = AddButton(content, title, 0f, y, rowWidth, height, 18);
-                if (button is CompanionMenuButton menuButton) menuButton.WrapCaption();
+                if (button is CompanionMenuButton menuButton) {
+                    menuButton.WrapCaption();
+                    _refereeVoiceRows.Add(new RefereeVoiceRow(menuButton, line));
+                }
                 button.tooltips = tooltip;
                 button.onClick.Add(() => {
                     if (!_menuDragPressed) RequestRefereeAudition(line);
@@ -330,19 +330,36 @@ namespace StarCompanion.Features {
                 content.SetXY(0f, -_actionScroll);
             }
             _refereeMenuRevision = revision;
+            SyncRefereeVoiceButtons();
         }
 
-        private void SetRefereeVoiceStatus(string text, bool warn = false) {
-            if (_refereeVoiceStatus != null && !_refereeVoiceStatus.isDisposed) {
-                _refereeVoiceStatus.text = text;
-                _refereeVoiceStatus.tooltips = text;
+        // 按实际播放实例高亮；不将等待加载或试听失败视为正在播放。
+        // 素材列表在随机试听时可能重建，按事件及素材重新查找，不持有已销毁的按钮。
+        private void SyncRefereeVoiceButtons() {
+            CompanionMenuButton? active = null;
+            if (_refereeAuditionPlayback != null && _refereeAuditionPlayback.PlayingId != 0u &&
+                !_refereeAuditionPlayback.Ended && _currentRefereeAudition.HasValue) {
+                var current = _currentRefereeAudition.Value;
+                foreach (var row in _refereeVoiceRows) {
+                    if (!row.Button.isDisposed && row.Line.ConfigId == current.ConfigId &&
+                        row.Line.EventId == current.EventId && row.Line.MediaId == current.MediaId) {
+                        active = row.Button;
+                        break;
+                    }
+                }
             }
-            if (warn) WarnRefereeAudio(text);
+            if (ReferenceEquals(active, _activeRefereeVoiceButton)) return;
+            if (_activeRefereeVoiceButton != null && !_activeRefereeVoiceButton.isDisposed) {
+                _activeRefereeVoiceButton.SetActive(false);
+            }
+            _activeRefereeVoiceButton = active;
+            active?.SetActive(true);
         }
 
         private void CloseRefereeVoiceMenu() {
             StopRefereeAudition();
-            _refereeVoiceStatus = null;
+            _refereeVoiceRows.Clear();
+            _activeRefereeVoiceButton = null;
             _refereeMenuConfigIds.Clear();
             _refereeMenuRevision = -1;
             _refereeVoiceViewportWidth = -1f;
