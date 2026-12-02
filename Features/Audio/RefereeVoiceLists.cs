@@ -1,85 +1,97 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Text;
 using CesiumLoader.SDK.Configuration;
 using CesiumLoader.SDK.Logging;
 
 namespace StarCompanion.Features {
-    // 仅用于 1061 的逐动作语音名单，不恢复旧的通用 action_sounds.json。
+    // 名单由开发者在源码中维护，编译后随 DLL 分发，不读写外部 JSON。
     internal static class RefereeVoiceLists {
+        internal sealed class Entry {
+            internal readonly int Id;
+            internal readonly string Description;
+
+            internal Entry(int id, string description) {
+                Id = id;
+                Description = description;
+            }
+        }
+
+        private static Dictionary<string, List<Entry>>? _lists;
         private static readonly HashSet<string> Warnings = new HashSet<string>(StringComparer.Ordinal);
 
-        internal static List<int>? ReadOrDiscover(string? rosterPath, string action, List<int> defaults) {
-            if (string.IsNullOrEmpty(rosterPath)) return null;
-            try {
-                string? directory = Path.GetDirectoryName(rosterPath);
-                if (string.IsNullOrEmpty(directory)) return null;
-                string path = Path.Combine(directory, "referee_voices.json");
-                var lists = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-                string? original = null;
-                if (File.Exists(path)) {
-                    original = File.ReadAllText(path, Encoding.UTF8);
-                    if (!CesiumJson.TryDeserialize(original, out object parsed) ||
-                        !(parsed is Dictionary<string, object> saved)) {
-                        Warn("裁判语音名单不是有效的 JSON 对象，保留原文件，使用当前配表候选。");
-                        return null;
-                    }
-                    foreach (var pair in saved) lists.Add(pair.Key, pair.Value);
-                }
-                if (lists.TryGetValue(action, out object entry)) {
-                    if (!(entry is List<object> raw)) {
-                        Warn("裁判语音名单项必须为 ID 数组：" + action + "，本次使用当前配表候选。");
-                        return null;
-                    }
-                    var ids = new List<int>();
-                    var seen = new HashSet<int>();
-                    foreach (object value in raw) {
-                        if (value is double n && n >= 1 && n <= int.MaxValue && n == Math.Floor(n)) {
-                            int id = (int)n;
-                            if (seen.Add(id)) ids.Add(id);
-                        } else {
-                            Warn("裁判语音名单含无效配置 ID：" + action + "，已忽略无效项。");
-                        }
-                    }
-                    return ids;
-                }
-                // 未匹配到声音不写入空名单，避免一次资源未就绪导致以后一直静音。
-                if (defaults.Count == 0) return null;
-                var generated = new List<object>();
-                foreach (int id in defaults) generated.Add(id);
-                lists[action] = generated;
-                // 读/写只发生在开始一个动作时；已有动作的人工名单不覆盖。
-                // 若编辑器在读取后修改了文件，下一次动作再读取，不覆盖外部修改。
-                if (original == null ? File.Exists(path) : !File.Exists(path) ||
-                    File.ReadAllText(path, Encoding.UTF8) != original) return null;
-                Directory.CreateDirectory(directory);
-                string temporary = path + ".tmp";
-                try {
-                    File.WriteAllText(temporary, CesiumJson.SerializePretty(lists), new UTF8Encoding(false));
-                    if (original == null) {
-                        File.Move(temporary, path);
-                    } else {
-                        if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != original) return null;
-                        try {
-                            File.Replace(temporary, path, path + ".bak");
-                        } catch (PlatformNotSupportedException) {
-                            // 与桌宠配置的保存方式一致，兼容不支持 File.Replace 的运行时。
-                            File.Copy(path, path + ".bak", true);
-                            File.Copy(temporary, path, true);
-                        }
-                    }
-                    SdkLog.Info("StarCompanion", "已生成裁判动作语音名单：" + action + "，路径=" + path);
-                } finally {
-                    try { if (File.Exists(temporary)) File.Delete(temporary); } catch {}
-                }
-                return defaults;
-            } catch (Exception ex) {
-                // 文件损坏、写入失败等不能中断原版动作。不要覆盖损坏的名单。
-                Warn("读取或保存裁判语音名单失败，使用当前配表候选：" + ex.Message);
-                return null;
+        internal static string ActionKey(string name) {
+            string key = ActionLocalization.Normalize(name);
+            // 配表也可能使用全小写、不带分隔符的旧名称。
+            switch (key.Replace("_", "")) {
+                case "commentarynormal": return "commentary_normal";
+                case "commentaryhappy": return "commentary_happy";
+                case "commentaryangry": return "commentary_angry";
+                case "commentarysad": return "commentary_sad";
+                case "showyellow": return "show_yellow";
+                case "showred": return "show_red";
+                case "dead":
+                case "death": return "die";
+                default: return key;
             }
+        }
+
+        // null / 未配置 = 配表候选；[] = 明确不主动播放名单语音；其他为经维护的白名单。
+        internal static IReadOnlyList<Entry>? Read(string action) {
+            if (_lists == null) _lists = Parse(CompiledRefereeVoices.Json);
+            return _lists.TryGetValue(ActionKey(action), out var entries) ? entries : null;
+        }
+
+        private static Dictionary<string, List<Entry>> Parse(string json) {
+            var result = new Dictionary<string, List<Entry>>(StringComparer.Ordinal);
+            try {
+                if (!CesiumJson.TryDeserialize(json, out object parsed) ||
+                    !(parsed is Dictionary<string, object> source)) {
+                    Warn("内嵌裁判语音名单无效，使用配表候选。");
+                    return result;
+                }
+                foreach (var pair in source) {
+                    if (pair.Value == null) continue;
+                    string action = ActionKey(pair.Key);
+                    if (!(pair.Value is List<object> raw)) {
+                        Warn("内嵌裁判语音名单格式错误：" + action);
+                        continue;
+                    }
+                    if (result.ContainsKey(action)) {
+                        Warn("内嵌裁判语音名单存在重复动作：" + action);
+                        continue;
+                    }
+                    var entries = new List<Entry>();
+                    var seen = new HashSet<int>();
+                    bool invalid = false;
+                    foreach (object value in raw) {
+                        if (!(value is Dictionary<string, object> item) ||
+                            !item.TryGetValue("id", out object id) || !(id is double n) ||
+                            n < 1 || n > int.MaxValue || n != Math.Floor(n) ||
+                            !item.TryGetValue("description", out object description) || !(description is string text)) {
+                            invalid = true;
+                            continue;
+                        }
+                        int configId = (int)n;
+                        if (seen.Add(configId)) entries.Add(new Entry(configId, text));
+                    }
+                    if (invalid) Warn("内嵌裁判语音名单含无效条目：" + action);
+                    // 非空但全无效的条目不要误当作人工设置的空名单。
+                    if (raw.Count == 0 || entries.Count > 0) result.Add(action, entries);
+                }
+            } catch (Exception ex) {
+                Warn("解析内嵌裁判语音名单失败：" + ex.Message);
+            }
+            return result;
+        }
+
+        // 仅供开发者从日志复制到源码清单；不在玩家的本地数据目录生成文件。
+        internal static string FormatCandidates(string action, List<int> ids) {
+            var entries = new List<object>();
+            foreach (int id in ids) {
+                entries.Add(new Dictionary<string, object> { { "id", id }, { "description", "" } });
+            }
+            return CesiumJson.SerializePretty(new Dictionary<string, object> { { ActionKey(action), entries } });
         }
 
         private static void Warn(string message) {

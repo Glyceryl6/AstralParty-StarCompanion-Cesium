@@ -59,5 +59,10 @@
     <Compile Remove="Features\Companion\CompanionService.Presentation.cs" />
     <Compile Remove="Features\Companion\CompanionService.SkinScrollbar.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <None Remove="Resources/referee_voices.json" />
+    <EmbeddedResource Include="Resources/referee_voices.json" LogicalName="StarCompanion.Resources.referee_voices.json" />
+  </ItemGroup>
   <Import Project="Build/ActionLanguages.targets" />
+  <Import Project="Build/RefereeVoices.targets" />
 </Project>

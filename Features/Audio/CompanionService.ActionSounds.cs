@@ -115,8 +115,7 @@ namespace StarCompanion.Features {
         }
 
         private static string RefereeActionKey(string name) {
-            string key = ActionLocalization.Normalize(name).Replace("_", "");
-            return key == "dead" || key == "death" ? "die" : key;
+            return RefereeVoiceLists.ActionKey(name);
         }
 
         private static bool TryRefereeAnimation(PerformInfoConfigure perform, string action,
@@ -126,7 +125,7 @@ namespace StarCompanion.Features {
             first = true;
             if (perform.Animations == null) return false;
             foreach (var pair in perform.Animations) {
-                if (RefereeActionKey(pair.Key) == action) start = Math.Min(start, pair.Value);
+                if (RefereeActionKey(pair.Key).Replace("_", "") == action.Replace("_", "")) start = Math.Min(start, pair.Value);
             }
             if (start == int.MaxValue) return false;
             foreach (var pair in perform.Animations) {
@@ -235,31 +234,46 @@ namespace StarCompanion.Features {
                         if (_loggedRefereeCandidates.Add(line)) SdkLog.Info("StarCompanion", line);
                     }
                 }
-                string? rosterPath = (_rootCompanion ?? this)._rosterStore?.FilePath;
-                List<int>? ids = RefereeVoiceLists.ReadOrDiscover(rosterPath, action, defaults);
+                IReadOnlyList<RefereeVoiceLists.Entry>? entries = RefereeVoiceLists.Read(action);
+                var descriptions = new Dictionary<int, string>();
+                var ids = new List<int>();
+                if (entries != null) {
+                    foreach (var entry in entries) {
+                        ids.Add(entry.Id);
+                        descriptions[entry.Id] = entry.Description;
+                    }
+                } else {
+                    ids.AddRange(defaults);
+                    if (LogActionVoiceIds && defaults.Count > 0) {
+                        string draft = "裁判内嵌名单候选（待试听填写 description）：" + RefereeVoiceLists.FormatCandidates(action, defaults);
+                        if (_loggedRefereeCandidates.Add(draft)) SdkLog.Info("StarCompanion", draft);
+                    }
+                }
                 List<RefereeAudioPlan.Cue>? voiceList = null;
-                if (ids != null || defaults.Count > 0) {
+                if (entries != null || defaults.Count > 0) {
                     voiceList = new List<RefereeAudioPlan.Cue>();
-                    foreach (int id in ids ?? defaults) {
+                    foreach (int id in ids) {
                         if (!TryRefereeEvent(id, out var audio, includeBlocked: true) || RefereeEffectName(audio.EventName)) {
                             WarnRefereeAudio("裁判名单语音不可用：动作=" + action + "，配置ID=" + id);
                             continue;
                         }
                         if (GameSettings.angelMode && audio.IsBlock) continue;
                         voiceList.Add(new RefereeAudioPlan.Cue(id, audio.EventID,
-                            plan.GetDelay(audio.EventID), true, ids == null ? "自动候选:" + action : "动作名单:" + action));
+                            plan.GetDelay(audio.EventID), true, entries == null ? "自动候选:" + action : "动作名单:" + action));
                     }
                 }
                 _refereeCues.AddRange(plan.Select(_voiceRandom, voiceList, out var replacedEvents, out int voiceCount));
                 _refereeHasVoice = voiceList != null || voiceCount > 0;
                 if (LogActionVoiceIds) {
                     SdkLog.Info("StarCompanion", "裁判动作音频：" + clip + "，名单键=" + action +
-                        "，来源=" + (ids == null ? "自动候选" : "动作名单") + "，语音候选=" + voiceCount +
+                        "，来源=" + (entries == null ? "自动候选" : "内嵌名单") + "，语音候选=" + voiceCount +
                         "，技能音效=" + (_refereeCues.Count - (voiceCount > 0 ? 1 : 0)));
                     foreach (var cue in _refereeCues) {
                         if (cue.Voice) {
                             SdkLog.Info("StarCompanion", "裁判本次选中语音：动作=" + clip + "，" +
-                                DescribeAudioEvent(cue.ConfigId));
+                                DescribeAudioEvent(cue.ConfigId) + "，内容=" +
+                                (descriptions.TryGetValue(cue.ConfigId, out string description) &&
+                                    !string.IsNullOrWhiteSpace(description) ? description : "待试听确认"));
                         }
                     }
                 }
@@ -268,8 +282,8 @@ namespace StarCompanion.Features {
                         replacedEvents.Contains(native.EventID)) _refereeNativeSoundIds.Add(id);
                 }
                 SyncAnimationSoundFilter();
-                if (ids == null && _refereeCues.Count == 0 && (action.StartsWith("commentary", StringComparison.Ordinal) ||
-                    action == "showred" || action == "showyellow")) {
+                if (entries == null && _refereeCues.Count == 0 && (action.StartsWith("commentary", StringComparison.Ordinal) ||
+                    action == "show_red" || action == "show_yellow")) {
                     WarnRefereeAudio("裁判动作未匹配到演出声音：" + clip + "，保留原生音效。");
                 }
             } catch (Exception ex) {
