@@ -43,7 +43,8 @@ namespace StarCompanion.Features {
                 return;
             }
             bool refereePending = UpdateRefereeActionAudio(now);
-            bool voicePending = IsActionVoicePending(now) || refereePending;
+            bool battleEffectPending = UpdateBattleEffectAudio(now);
+            bool voicePending = IsActionVoicePending(now) || refereePending || battleEffectPending;
             ArmAnimationSfxMute(.35f);
             // 必须逐帧观察动作，即使语音还没播完也要及时保存最后姿态。
             bool animationDone = HasActionReachedFinalFrame(now, voicePending);

@@ -540,6 +540,7 @@ namespace StarCompanion.Features {
             StopOwnVoice();
             ClearCheerVoice();
             ClearRefereeActionAudio();
+            ClearBattleEffectAudio();
             ResetActionProgress();
             _resumeIdleAt=0;_desiredClip="Idle";_animationDirty=false;
             if(_walkActive||_walkPreviewLoading) {

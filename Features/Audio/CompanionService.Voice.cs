@@ -241,6 +241,8 @@ namespace StarCompanion.Features {
             StopOwnVoice();
             ClearRefereeActionAudio();
             ReleaseRefereeBanks();
+            ClearBattleEffectAudio();
+            ReleaseBattleEffectBanks();
             _voicePendingEvent = 0;
             _voicePendingAutomaticEntrance = false;
             _voiceLoadingBank = 0;

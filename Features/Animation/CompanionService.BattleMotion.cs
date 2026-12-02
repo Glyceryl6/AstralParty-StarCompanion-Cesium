@@ -35,6 +35,13 @@ namespace StarCompanion.Features {
         }
 
         private AnimationClip? FindBattleAnimation(string action) {
+            return FindBattleAnimation(action, out _, out _);
+        }
+
+        private AnimationClip? FindBattleAnimation(string action, out TimelineAsset? sourceTimeline,
+            out TimelineClip? sourcePart) {
+            sourceTimeline = null;
+            sourcePart = null;
             if (_activeRoleAsset == null || _skin == null) return null;
             try {
                 BattleResourceInfoConfigure? config = _skin.CharacterBattlleRes.GetTimelineAssetName();
@@ -60,8 +67,12 @@ namespace StarCompanion.Features {
                 if (!string.IsNullOrEmpty(timelineName) && _activeRoleAsset.timelineAssets != null) {
                     foreach (TimelineAsset timeline in _activeRoleAsset.timelineAssets) {
                         if (timeline != null && timeline.name == timelineName) {
-                            AnimationClip? found = ExtractLastActorClip(timeline, action);
-                            if (found != null) return found;
+                            AnimationClip? found = ExtractLastActorClip(timeline, action, out var part);
+                            if (found != null) {
+                                sourceTimeline = timeline;
+                                sourcePart = part;
+                                return found;
+                            }
                         }
                     }
                 }
@@ -76,7 +87,9 @@ namespace StarCompanion.Features {
             return null;
         }
 
-        private static AnimationClip? ExtractLastActorClip(TimelineAsset timeline, string action) {
+        private static AnimationClip? ExtractLastActorClip(TimelineAsset timeline, string action,
+            out TimelineClip? sourcePart) {
+            sourcePart = null;
             // 原版 BattleActor.PlayDead 使用死亡 Timeline，但最后一条 AnimationTrack
             // 不一定是死亡动作：也可能是待机、收尾或者镜头切场的辅助状态。
             // 优先选择具有目标动作语义、持续时间合理的人物动画片段。
@@ -107,6 +120,7 @@ namespace StarCompanion.Features {
                     if (score > selectedScore) {
                         selectedScore = score;
                         selected = candidate;
+                        sourcePart = part;
                     }
                 }
             }

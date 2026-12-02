@@ -52,6 +52,7 @@ namespace StarCompanion.Features {
             _desiredClip = "Idle";
             _automaticEntranceAction = false;
             ClearRefereeActionAudio();
+            ClearBattleEffectAudio();
             _runningClip = "";
             _resumeIdleAt = 0f;
             _requestedActionDuration = 0f;
@@ -86,6 +87,7 @@ namespace StarCompanion.Features {
             if (_walkActive) FinishWalkPreview();
             else if (_walkPreviewLoading) ReleaseWalkPreview();
             ClearRefereeActionAudio();
+            ClearBattleEffectAudio();
             // 旧版能加载的独立 Walk 仍保留，控制器尚未就绪时也可直接播放。
             if (clip == "Walk" && _previewAnimator == null && StartWalkPreview(seconds)) {
                 _desiredClip = "Idle";
@@ -119,6 +121,7 @@ namespace StarCompanion.Features {
             if (!_animationDirty) return;
             // 裁判的语音和技能音效需要战斗 Bank；只在实际请求动作时等待资源。
             if (_desiredClip != "Idle" && !EnsureRefereeBanks()) return;
+            if (_desiredClip != "Idle" && !PrepareBattleEffectAudio(_desiredClip)) return;
             _animationDirty = false;
             if (_desiredClip == "Idle") {
                 bool walk = _walkActive || _walkPreviewLoading;
@@ -135,6 +138,7 @@ namespace StarCompanion.Features {
             if (_desiredClip == "Cheer" && !_refereeHasVoice) PrepareCheerVoice();
             if (!TryPlayControllerAction(_desiredClip)) {
                 ClearRefereeActionAudio();
+                ClearBattleEffectAudio();
                 if (_desiredClip == "Walk" && StartWalkPreview(_requestedActionDuration)) {
                     _desiredClip = "Idle";
                     return;
@@ -151,6 +155,7 @@ namespace StarCompanion.Features {
             if (!_refereeHasVoice) RequestActionVoice(_desiredClip);
             _actionStartedAt = Realtime();
             BeginRefereeActionAudio(_actionStartedAt);
+            BeginBattleEffectAudio(_actionStartedAt);
             _resumeIdleAt = _actionStartedAt + Math.Max(.001f, _requestedActionDuration);
             if (!_battleClipPlaying && _previewAnimator?.animator != null)
                 _resumeIdleAt = _actionStartedAt + Math.Max(.001f, CompanionUnityCalls.Duration(
@@ -161,6 +166,7 @@ namespace StarCompanion.Features {
             ResetActionProgress();
             ClearCheerVoice();
             ClearRefereeActionAudio();
+            ClearBattleEffectAudio();
             CharacterAnimator? character = _previewAnimator;
             if (character?.animator == null) return;
             Animator animator = character.animator;
@@ -391,6 +397,8 @@ namespace StarCompanion.Features {
         private void ReleasePreview() {
             StopBattleClip();
             _activeRoleAsset = null;
+            ClearBattleEffectAudio();
+            ReleaseBattleEffectBanks();
             ClearAnimationSoundFilter();
             CharacterAnimator? oldAnimator = _previewAnimator;
             _previewAnimator = null;
