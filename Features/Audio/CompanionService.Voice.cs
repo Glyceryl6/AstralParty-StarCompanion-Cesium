@@ -173,6 +173,12 @@ namespace StarCompanion.Features {
             } catch {}
         }
 
+        private void SyncRefereeMediaCollection() {
+            CompanionService root = _rootCompanion ?? this;
+            bool enabled = root._config?.GetBool("companion.collectRefereeVoiceMedia", false) ?? false;
+            RefereeMediaCatalog.ConfigureCollection(root._rosterStore?.FilePath, enabled);
+        }
+
         private void LogVoiceMedia(ActionVoicePlayback voice) {
             if (!voice.TraceMedia || voice.PlayingId == 0u) return;
             List<ulong>? pending = null;
@@ -183,6 +189,7 @@ namespace StarCompanion.Features {
                 }
             }
             if (pending == null) return;
+            SyncRefereeMediaCollection();
             foreach (ulong pair in pending) {
                 uint node = (uint)(pair >> 32);
                 uint media = (uint)(pair & uint.MaxValue);

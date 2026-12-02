@@ -20,6 +20,7 @@ namespace StarCompanion.Features {
         private void ShowRefereeVoiceMenu(GObject anchor) {
             if (!IsReferee || _home?.UIObject == null || RefereeVoiceMenuAlive()) return;
             CloseSubMenu();
+            SyncRefereeMediaCollection();
             _refereeMenuConfigIds.Clear();
             try {
                 // 裁判专属解说配置不依赖模型是否加载完成，直接提取明确关联的语音事件。
@@ -146,6 +147,7 @@ namespace StarCompanion.Features {
         private void RefreshRefereeVoiceMenu() {
             if (!RefereeVoiceMenuAlive() || _actionContent == null || _actionContent.isDisposed ||
                 _actionViewport == null || _actionViewport.isDisposed) return;
+            SyncRefereeMediaCollection();
             int revision = RefereeMediaCatalog.Revision;
             if (revision == _refereeMenuRevision) return;
             // 新回调只在无按压时刷新列表，避免销毁正在点击或拖动的按钮。

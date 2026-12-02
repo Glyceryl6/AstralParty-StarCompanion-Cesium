@@ -154,6 +154,7 @@ namespace StarCompanion.Features {
                 // 不再在 SDK 中为每个桌宠注册固定编号的配置项。
                 config.SetDefault("companion.voiceEnabled", true, ConfigDoc.All("桌宠播放动作时是否播放角色原生语音"));
                 config.SetDefault("companion.logActionVoiceIds", true, ConfigDoc.All("测试用：记录裁判动作的声音候选、实际语音事件和角色战斗语音 ID"));
+                config.SetDefault("companion.collectRefereeVoiceMedia", false, ConfigDoc.All("开发用：将裁判实际播放的语音素材去重写入临时 JSON，可直接替换内嵌素材名单"));
                 config.SetDefault("companion.linkageVoiceEnabled", true, ConfigDoc.All("是否允许联动角色语音"));
                 config.SetDefault("companion.playLinkageOnHomeEnter", false, ConfigDoc.All("多桌宠登录后首次进入首页是否播放联动语音，默认关闭以保持安静"));
                 config.SetDefault("companion.exportMissingActionTranslations", false, ConfigDoc.All("开发用：打开动作列表时导出尚未本地化的实际动作键名（不作为运行时语言文件）"));
@@ -210,6 +211,7 @@ namespace StarCompanion.Features {
                 if (_slotIndex == 0) {
                     // 热重载只同步全局开关。桌宠列表以独立的动态记录为准，
                     // 不能再让旧的 companion.count 覆盖新列表。
+                    SyncRefereeMediaCollection();
                     _companionCount = _rosterStore?.Profiles.Count ?? _companionCount;
                     foreach (CompanionService pet in _otherCompanions) {
                         pet._shown = _shown;
