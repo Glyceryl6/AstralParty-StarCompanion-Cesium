@@ -102,6 +102,7 @@ namespace StarCompanion.Features {
                 TickAdditionalCompanions();
                 TickMonsterPortraitWarmup();
                 TryExportHeroLinkage();
+                TryExportHeroVoiceData();
             }
         }
 
@@ -181,7 +182,8 @@ namespace StarCompanion.Features {
                 config.SetDefault("companion.collectRefereeVoiceMedia", false, ConfigDoc.All("开发用：将裁判实际播放的语音素材去重写入临时 JSON，可直接替换内嵌素材名单"));
                 config.SetDefault("companion.exportRefereeVoiceLists", false, ConfigDoc.All("开发用：打开裁判动作菜单时导出原始动作名及语音事件候选"));
                 config.SetDefault("companion.linkageVoiceEnabled", true, ConfigDoc.All("是否允许联动角色语音"));
-                config.SetDefault("companion.exportHeroLinkage", false, ConfigDoc.All("开发用：导出游戏真实角色联动名单，供替换内嵌 JSON"));
+                config.SetDefault("companion.exportHeroLinkage", false, ConfigDoc.All("开发用：导出游戏真实角色联动名单及各皮肤对应语音，供替换内嵌 JSON"));
+                config.SetDefault("companion.exportHeroVoiceData", false, ConfigDoc.All("临时开发用：进入首页时导出角色、皮肤、语音配置、音频事件、Bank 和语音文本 ID 对照 JSON"));
                 config.SetDefault("companion.playLinkageOnHomeEnter", false, ConfigDoc.All("多桌宠登录后首次进入首页是否播放联动语音，默认关闭以保持安静"));
                 config.SetDefault("companion.exportMissingActionTranslations", false, ConfigDoc.All("开发用：打开动作列表时导出尚未本地化的实际动作键名（不作为运行时语言文件）"));
                 config.SetDefault("companion.heroSort", 0, ConfigDoc.All("角色列表排序：0默认，1友情等级，2PVE等级"));
