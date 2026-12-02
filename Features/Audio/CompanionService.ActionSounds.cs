@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using CesiumLoader.SDK.Configuration;
 using Core;
@@ -226,7 +227,18 @@ namespace StarCompanion.Features {
             return plan;
         }
 
+        // 导出在菜单挂载后的更新中独立执行，先消费请求，避免异常后每帧重试。
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void ExportPendingRefereeVoiceCandidates() {
+            var actions = _pendingRefereeVoiceExport;
+            _pendingRefereeVoiceExport = null;
+            if (actions == null || !IsReferee || _submenuKind != "action" ||
+                _submenu == null || _submenu.isDisposed || _submenu.parent == null) return;
+            ExportRefereeVoiceCandidates(actions);
+        }
+
         // 开发用：导出实际动作的配表候选，不覆盖随 DLL 内嵌的人工名单。
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private void ExportRefereeVoiceCandidates(List<CompanionAction> actions) {
             CompanionService root = _rootCompanion ?? this;
             if (!IsReferee || actions.Count == 0 ||
@@ -237,10 +249,15 @@ namespace StarCompanion.Features {
                 string? directory = Path.GetDirectoryName(rosterPath);
                 if (string.IsNullOrEmpty(directory)) return;
                 var entries = new Dictionary<string, object>(StringComparer.Ordinal);
-                var clips = new SortedSet<string>(StringComparer.Ordinal);
+                // 使用项目已经广泛使用的 List/HashSet，避免引入新的 AOT 泛型集合。
+                var clips = new List<string>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var action in actions) {
-                    if (action.Clip != "Idle" && !RefereeVoiceLists.IsFixedAction(action.Clip)) clips.Add(action.Clip);
+                    if (action.Clip != "Idle" && !RefereeVoiceLists.IsFixedAction(action.Clip) && seen.Add(action.Clip)) {
+                        clips.Add(action.Clip);
+                    }
                 }
+                clips.Sort(StringComparer.Ordinal);
                 foreach (string clip in clips) {
                     List<object> names = RefereeVoiceLists.CandidateNames(CollectRefereeAudioPlan(clip).DefaultVoiceIds());
                     entries.Add(clip, names.Count == 0 ? null! : names);

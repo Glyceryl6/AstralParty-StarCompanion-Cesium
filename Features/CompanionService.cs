@@ -130,6 +130,13 @@ namespace StarCompanion.Features {
                 RefreshGiftInventoryIfNeeded();
                 RefreshHeroGridAfterSort();
                 RefreshSubjectMenuAfterSelection();
+                if (_pendingRefereeVoiceExport != null) {
+                    try { ExportPendingRefereeVoiceCandidates(); }
+                    catch (Exception ex) {
+                        _pendingRefereeVoiceExport = null;
+                        SdkLog.Warn("StarCompanion", "裁判语音候选导出失败，动作窗口不受影响：\n" + ex);
+                    }
+                }
                 PumpMonsterPortraitQueue();
             } catch (Exception ex) {
                 if (!_warned) {

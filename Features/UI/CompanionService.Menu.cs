@@ -1,6 +1,8 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using CesiumLoader.SDK.Logging;
 using FairyGUI;
 using GameLogic;
 using UI;
@@ -73,9 +75,9 @@ namespace StarCompanion.Features {
             _heroMenuAnchor = AddRootCategory(menu, "切换角色", row++, anchor => ShowHeroMenu(anchor));
             AddRootCategory(menu, "切换怪物", row++, anchor => ShowMonsterMenu(anchor));
             if (!IsMonster) AddRootCategory(menu, "切换皮肤", row++, anchor => ShowSkinMenu(anchor));
-            AddRootCategory(menu, "播放动作", row++, anchor => ShowActionMenu(anchor));
+            AddRootCategory(menu, "播放动作", row++, anchor => OpenActionMenuSafely(anchor, false), diagnose: true);
             if (IsReferee) AddRootCategory(menu, "播放语音", row++, ShowRefereeVoiceMenu);
-            AddRootCategory(menu, "导出动作 GIF", row++, anchor => ShowActionMenu(anchor, true));
+            AddRootCategory(menu, "导出动作 GIF", row++, anchor => OpenActionMenuSafely(anchor, true), diagnose: true);
             _giftMenuAnchor = null;
             if (!IsMonster) _giftMenuAnchor = AddRootCategory(menu,
                 CanGiveGift(_hero) ? "投喂礼物" : "投喂礼物（友情已满或未解锁）",
@@ -138,7 +140,7 @@ namespace StarCompanion.Features {
         }
 
         private GComponent AddRootCategory(GComponent menu, string label, int index,
-            Action<GObject> open, bool enabled = true) {
+            Action<GObject> open, bool enabled = true, bool diagnose = false) {
             GComponent body = PopupBody(menu);
             var row = AddButton(body, label + "   ›", 4f, MenuRowTop + MenuRowHeight * index,
                 body.width - 8f, MenuRowHeight - 9f, 19);
@@ -148,16 +150,27 @@ namespace StarCompanion.Features {
             if (enabled) {
                 // 只有点击才切换；悬停只由按钮负责视觉高亮，不能打开或替换子窗口。
                 row.onClick.Add(() => {
-                    if (_menuDragPressed) return;
+                    if (diagnose) SdkLog.Info("StarCompanion", "收到菜单点击：" + label);
+                    if (_menuDragPressed) {
+                        if (diagnose) SdkLog.Warn("StarCompanion", label + "：菜单仍在拖动，暂不打开。");
+                        return;
+                    }
                     if (ReferenceEquals(_submenuAnchor, row) && _submenu != null &&
                         !_submenu.isDisposed && _submenu.parent != null) {
                         CloseSubMenu();
                         return;
                     }
                     // 先取消旧选择页的临时角色，再根据正式角色构造其他子菜单（皮肤、礼物等）。
-                    if (_subjectMenuRefreshPending) return;
-                    if (_subjectPreview != null) CloseSubMenu();
-                    open(row);
+                    if (_subjectMenuRefreshPending) {
+                        if (diagnose) SdkLog.Warn("StarCompanion", label + "：正在切换桌宠，请在列表刷新后重试。");
+                        return;
+                    }
+                    try {
+                        if (_subjectPreview != null) CloseSubMenu();
+                        open(row);
+                    } catch (Exception ex) {
+                        SdkLog.Warn("StarCompanion", "菜单操作失败：" + label + "\n" + ex);
+                    }
                 });
             }
             return row;
@@ -263,12 +276,52 @@ namespace StarCompanion.Features {
             else _actionContent.SetXY(0f, -_actionScroll);
         }
 
-        private void ShowActionMenu(GObject anchor, bool gif = false) {
+        private string _actionMenuStage = "";
+        private GComponent? _actionMenuDraft;
+        private List<CompanionAction>? _pendingRefereeVoiceExport;
+
+        private void OpenActionMenuSafely(GObject anchor, bool gif) {
+            string title = gif ? "导出动作 GIF" : "播放动作";
+            _actionMenuStage = "进入窗口创建方法";
+            _actionMenuDraft = null;
+            try {
+                ShowActionMenu(anchor, gif);
+                string kind = gif ? "gif" : "action";
+                if (_submenuKind == kind && _submenu != null && !_submenu.isDisposed && _submenu.parent != null) {
+                    SdkLog.Info("StarCompanion", title + "窗口已打开：" + _actionMenuStage);
+                } else {
+                    SdkLog.Warn("StarCompanion", title + "窗口未挂载：" + _actionMenuStage);
+                }
+            } catch (Exception ex) {
+                SdkLog.Warn("StarCompanion", title + "窗口创建失败，阶段=" + _actionMenuStage + "\n" + ex);
+                // 窗口尚未挂载时，GIF 底部控件也可能已部分创建。
+                if (gif && _actionMenuDraft != null && !ReferenceEquals(_submenu, _actionMenuDraft)) {
+                    try { CloseGifMenu(); }
+                    catch (Exception cleanup) { SdkLog.Warn("StarCompanion", "清理未完成的 GIF 窗口失败：" + cleanup); }
+                }
+                try { CloseSubMenu(); }
+                catch (Exception cleanup) { SdkLog.Warn("StarCompanion", "清理未完成的子窗口失败：" + cleanup); }
+                Tip(title + "窗口打开失败，请查看控制台日志。");
+            } finally {
+                GComponent? draft = _actionMenuDraft;
+                _actionMenuDraft = null;
+                if (draft != null && !ReferenceEquals(_submenu, draft) && !draft.isDisposed) {
+                    try { draft.Dispose(); }
+                    catch (Exception ex) { SdkLog.Warn("StarCompanion", "释放未挂载的动作窗口失败：" + ex); }
+                }
+            }
+        }
+
+        // 隔离窗口创建入口；可选的语音候选导出不参与菜单构建。
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void ShowActionMenu(GObject anchor, bool gif) {
             string kind = gif ? "gif" : "action";
             if (_submenuKind == kind && _submenu?.parent != null) return;
+            _actionMenuStage = "关闭旧子窗口";
             CloseSubMenu();
+            _actionMenuStage = "读取可用动作";
             List<CompanionAction> actions = AvailableActions(gif);
-            if (!gif) ExportRefereeVoiceCandidates(actions);
+            _actionMenuStage = "计算窗口布局";
             // 动作超过两列时使用三列按钮，避免 30+ 个动作纵向排成很长的两列。
             const int columns = 3;
             const float rowHeight = 56f;
@@ -288,10 +341,13 @@ namespace StarCompanion.Features {
                 : Math.Max(3, Math.Min(8, rows)) * rowHeight + 15f;
             float viewHeight = Math.Max(90f, Math.Min(desiredViewHeight, usable.height - 12f - fixedHeight));
             float height = fixedHeight + viewHeight;
+            _actionMenuStage = "创建窗口外框";
             var panel = MakePopup((gif ? "导出动作 GIF（" : "可用动作（") + actions.Count + "）", width, height);
+            _actionMenuDraft = panel;
             GComponent body = PopupBody(panel);
             float viewWidth = Math.Max(160f, body.width - 12f);
             float columnWidth = (viewWidth - (columns - 1) * 10f - 28f) / columns;
+            _actionMenuStage = "创建动作按钮列表（" + actions.Count + " 项）";
             GList? list = CreateNativeChoiceList(false);
             if (list != null) {
                 list.name = "StarCompanion_ActionNativeList";
@@ -358,9 +414,16 @@ namespace StarCompanion.Features {
             _actionScroll = 0f;
             _actionMaxScroll = Math.Max(0f, rows * rowHeight - viewHeight);
             float footerY = actionListTop + viewHeight + actionFooterGap;
+            _actionMenuStage = gif ? "创建 GIF 导出控件" : "创建大小及朝向控件";
             if (gif) BuildGifFooter(body, footerY);
             else BuildActionAppearanceFooter(body, footerY);
+            _actionMenuStage = "挂载窗口";
             OpenSubMenu(anchor, panel, kind);
+            _actionMenuStage = "动作数=" + actions.Count;
+            if (!gif && IsReferee && ReferenceEquals(_submenu, panel) && panel.parent != null) {
+                // 下一次更新再执行开发用导出，失败也不会中断这次菜单点击。
+                _pendingRefereeVoiceExport = actions;
+            }
         }
 
         private void ShowCardMenu(GObject anchor, string title, string kind, List<MenuChoice> choices) {
@@ -536,6 +599,7 @@ namespace StarCompanion.Features {
         private void CloseSubMenu() => CloseSubMenuCore(false);
 
         private void CloseSubMenuCore(bool preserveSubjectPreview) {
+            _pendingRefereeVoiceExport = null;
             if (_submenuKind == "gif") CloseGifMenu();
             if (_submenuKind == "referee_voice") CloseRefereeVoiceMenu();
             if (!preserveSubjectPreview) CancelSubjectPreview();
